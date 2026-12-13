@@ -1,4 +1,4 @@
-<!-- fabrica: v0.1.1 -->
+<!-- fabrica: v0.1.2 -->
 # Regras comuns a todo produto da fábrica
 
 ## Regras que você NUNCA quebra
