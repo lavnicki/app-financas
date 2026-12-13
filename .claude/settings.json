@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "blockReadsOutsideWorkingDirectories": true,
+    "deny": [
+      "Read(**/.env)",
+      "Read(**/.env.*)",
+      "Read(!**/.env.example)",
+      "Edit(**/.env)",
+      "Edit(**/.env.*)",
+      "Edit(!**/.env.example)",
+      "Read(**/*.pem)",
+      "Read(**/*.key)",
+      "Read(**/*.p12)",
+      "Read(**/client_secret*.json)",
+      "Read(**/*credentials*.json)",
+      "Read(**/*service-account*.json)",
+      "Read(**/*.tfstate)",
+      "Read(**/*.tfstate.*)",
+      "Read(**/dump-shape/**)",
+      "Read(~/.config/gcloud/**)",
+      "Read(~/AppData/Roaming/gcloud/**)",
+      "Read(~/.codex/auth.json)",
+      "Read(~/.claude/.credentials.json)",
+      "Bash(gcloud secrets *)",
+      "Bash(gcloud auth print-access-token *)",
+      "Bash(gcloud auth print-identity-token *)",
+      "Bash(gcloud auth application-default print-access-token *)",
+      "Bash(supabase db dump *)",
+      "Bash(psql *)",
+      "Bash(pg_dump *)",
+      "Bash(printenv *)",
+      "Bash(printenv)",
+      "Bash(env)"
+    ]
+  }
+}
