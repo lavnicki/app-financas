@@ -1,4 +1,4 @@
-# fabrica: v0.1.2
+# fabrica: v0.1.3
 # Configuração do Codex CLI para repositórios da fábrica (copiar para .codex/config.toml do produto).
 #
 # ATENÇÃO: o Codex só lê o .codex/config.toml do projeto se o projeto (ou o worktree) estiver

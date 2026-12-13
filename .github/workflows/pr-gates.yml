@@ -1,4 +1,4 @@
-# fabrica: v0.1.2 (copiado de templates/pr-gates.yml)
+# fabrica: v0.1.3 (copiado de templates/pr-gates.yml)
 # Gates G3 (review cruzado) e G4 (tamanho). GitHub Free em repositório privado não tem
 # branch protection: os jobs ficam vermelhos no PR e o dono só faz merge com tudo verde (FQ7).
 # O revisor publica o veredito como review do PR (`gh pr review <n> --comment --body-file ...`).
@@ -22,14 +22,14 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha }}
-      - uses: lavnicki/fabrica/actions/pr-size@v0.1.2
+      - uses: lavnicki/fabrica/actions/pr-size@v0.1.3
         with:
           base: origin/${{ github.event.pull_request.base.ref }}
 
   review:
     runs-on: ubuntu-latest
     steps:
-      - uses: lavnicki/fabrica/actions/review-gate@v0.1.2
+      - uses: lavnicki/fabrica/actions/review-gate@v0.1.3
         with:
           repo: ${{ github.repository }}
           pr: ${{ github.event.pull_request.number }}
