@@ -5,7 +5,7 @@ title: "T-xx "
 labels: ["cycle:0"]
 ---
 
-<!-- fabrica: v0.1.0 -->
+<!-- fabrica: v0.1.1 -->
 
 ## Tarefa (copiada do tasks.md)
 

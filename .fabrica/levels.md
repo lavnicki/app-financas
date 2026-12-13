@@ -1,4 +1,4 @@
-<!-- fabrica: v0.1.0 -->
+<!-- fabrica: v0.1.1 -->
 # Nível de autonomia deste produto
 
 Nível atual: 0
