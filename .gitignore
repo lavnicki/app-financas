@@ -1,0 +1,16 @@
+# Pareceres do revisor (publicados no PR, nunca versionados)
+.review/
+# Segredos e dados reais
+.env
+.env.*
+!.env.example
+dump-shape/
+*.tfstate*
+.terraform/
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage

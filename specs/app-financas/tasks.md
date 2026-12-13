@@ -1,0 +1,285 @@
+# App de finanças pessoais — Tasks
+
+> Fase 4 do SDD. **E1 (núcleo) detalhada**; E2 e E3 como épicos, detalhados depois do primeiro mês fechado.
+> Cada tarefa precisa ser executável por um agente **sem acesso à conversa** que gerou as specs. Antes de qualquer tarefa, leia `AGENTS.md` e as seções de `spec.md`/`design.md` citadas.
+> Pré-requisito: **F-T10** da fábrica (camada fina no repositório) concluída.
+> Tiers: `light`, `standard`, `strong` (sessão principal), `human` (dono + sessão principal; exceção FF2-7 da fábrica).
+> Convenções: pacote `finapp` em `src/finapp/`; Python 3.12; dinheiro em `decimal.Decimal` (nunca `float`); datas `datetime.date`; testes em `tests/` espelhando `src/`.
+
+## Ordem e paralelismo
+```
+A-T1 → A-T2 → A-T3 → A-T4
+A-T1 → A-T5 → (A-T6 ∥ A-T7)
+A-T5 → (A-T9 ∥ A-T10 ∥ A-T11 ∥ A-T12)      # regras puras, todas em paralelo
+A-T3, A-T7, A-T9..A-T12 → A-T13 → A-T14
+A-T3 → A-T15 → (A-T16 ∥ A-T17 ∥ A-T18 ∥ A-T19 ∥ A-T20) → A-T21
+A-T1 → A-T22 → A-T23 → A-T24
+A-T23 + A-T30 → A-T25 (human) → A-T8 (human) → A-T26 (human)
+A-T13 → A-T27
+A-T1 → A-T28 (cedo: as tarefas seguintes usam o logger)
+A-T3 → A-T30;  A-T13 + A-T15 → A-T29
+```
+
+## Fundação
+
+- [ ] **A-T1 Esqueleto do pacote e Postgres local** — covers [NF18, ADR-12] — tier: light
+  - files: criar `pyproject.toml`, `src/finapp/__init__.py`, `src/finapp/cli.py`, `src/finapp/config.py`, `docker-compose.yml`, `scripts/check.py`, `.gitignore`, `.env.example`, `tests/test_smoke.py`
+  - inputs/outputs:
+    - `pyproject.toml` (hatchling, `name="finapp"`, `requires-python=">=3.12"`). Dependências: `fastapi>=0.115`, `uvicorn>=0.30`, `jinja2>=3.1`, `httpx>=0.27`, `pydantic>=2.8`, `pydantic-settings>=2.4`, `psycopg[binary,pool]>=3.2`, `pyyaml>=6.0`, `google-auth>=2.30`. Extra `dev`: `pytest>=8.3`, `pytest-cov>=5.0`, `respx>=0.21`, `ruff>=0.7`, `mypy>=1.13`, `types-PyYAML`. ruff/mypy/pytest com a mesma configuração do repositório `fabrica` (F-T1). `[project.scripts] finapp = "finapp.cli:main"`.
+    - `config.py`: `class Settings(BaseSettings)` com `env: Literal["dev","test","prod"] = "dev"`, `db_url: str`, `pluggy_client_id: str | None`, `pluggy_client_secret: str | None`, `resend_api_key: str | None`, `iap_audience: str | None`, `secrets_dir: str | None` (lê arquivos montados) e prefixo `FINAPP_`.
+    - `cli.py`: `main()` com `argparse`, subcomandos registrados (`migrate`, `sync`, `dev`, `user`, `report`, `dump-shape`), cada um devolvendo "não implementado" até a sua tarefa.
+    - `docker-compose.yml`: serviço `db` com `postgres:16`, porta `5433:5432`, usuário/senha `finapp`/`finapp` (só local) e volume nomeado.
+    - `scripts/check.py`: cópia do `scripts/check.py` do repositório `fabrica`, trocando `--cov=fabrica_tools` por `--cov=finapp` (sem `make`: não existe no Windows do dono). Banco local: `docker compose up -d db` / `docker compose down` / `docker compose exec db psql -U finapp`, documentados no README.
+    - `.env.example`: só nomes (`FINAPP_ENV`, `FINAPP_DB_URL=postgresql://finapp:finapp@localhost:5433/finapp`, `FINAPP_PLUGGY_CLIENT_ID=`, `FINAPP_PLUGGY_CLIENT_SECRET=`, `FINAPP_RESEND_API_KEY=`, `FINAPP_IAP_AUDIENCE=`).
+  - follow: AGENTS.md; design, seção "Componentes"
+  - do not touch: `specs/`, `.github/workflows/pr-gates.yml`, `.fabrica/`
+  - done when: `docker compose up -d db && python scripts/check.py` passa — test: `python scripts/check.py`
+
+- [ ] **A-T2 Migração 0001: schema da E1 com RLS** — covers [R1–R9, R13, R14, NF8, NF12, NF17, ADR-02, ADR-12] — tier: strong — (depends on A-T1)
+  - files: criar `src/finapp/db/migrations/0001_e1_schema.sql`, `src/finapp/db/migrations/0000_roles.sql`, `src/finapp/db/migrate.py`, `tests/db/test_migrate.py`; editar `src/finapp/cli.py` (`migrate`)
+  - inputs/outputs:
+    - `0000_roles.sql`: cria (se não existirem) os papéis `finapp_app` (`LOGIN NOBYPASSRLS`, senha via `:'app_password'`, ou sem senha no ambiente `test`) e `finapp_migrator`. Revoga tudo de `anon` e `authenticated` se esses papéis existirem (bloco `DO`).
+    - `0001_e1_schema.sql`: tabelas exatamente como em `design.md` → "Modelo de dados": `users`, `connections`, `accounts`, `raw_records`, `transactions`, `bills`, `loans`, `categories`, `provider_category_map`, `category_rules`, `alert_log`, `sync_runs` (deixar `households`, `household_members`, `shares`, `budgets` e `recurring` para E2/E3). `uuid` com `gen_random_uuid()`, `numeric(14,2)`, `timestamptz default now()`, as constraints `unique` listadas no design e `on delete cascade` a partir de `users`.
+    - Em **toda** tabela com `user_id`: `ENABLE` + `FORCE ROW LEVEL SECURITY` e policy `p_owner` `FOR ALL USING (user_id = current_setting('app.user_id', true)::uuid) WITH CHECK (mesma condição)`. `provider_category_map`: leitura das linhas com `user_id is null` permitida a todos; escrita só onde `user_id` = sessão. `users`: policy `id = current_setting('app.user_id', true)::uuid`, e uma função `SECURITY DEFINER finapp_user_by_email(email citext) returns uuid` com `EXECUTE` só para `finapp_app` (o login precisa achar o id antes de existir `app.user_id`). `sync_runs`: sem RLS, grant `INSERT/UPDATE/SELECT` a `finapp_app`.
+    - Grants: `finapp_app` com `SELECT, INSERT, UPDATE, DELETE` nas tabelas e `USAGE` no schema. O dono das tabelas é `finapp_migrator`.
+    - `migrate.py`: `apply(conn, migrations_dir) -> list[str]`; tabela `schema_migrations(version text pk, applied_at)`; aplica os arquivos `NNNN_*.sql` em ordem, cada um numa transação; é idempotente.
+  - follow: ADR-02, ADR-12; design, "Modelo de dados"
+  - do not touch: qualquer arquivo fora da lista
+  - done when: `finapp migrate` aplica do zero e, rodado de novo, não faz nada — test: `pytest tests/db/test_migrate.py -q` (usa o Postgres do compose)
+
+- [ ] **A-T3 Camada de acesso `finapp.db` com `user_session`** — covers [R19, NF17, ADR-02] — tier: strong — (depends on A-T2)
+  - files: criar `src/finapp/db/__init__.py`, `src/finapp/db/session.py`, `src/finapp/db/repos/` (`users.py`, `connections.py`, `accounts.py`, `transactions.py`, `categories.py`, `rules.py`, `alerts.py`, `sync_runs.py`), `tests/db/test_session.py`, `tests/test_architecture.py`
+  - inputs/outputs:
+    - `session.py`: `init_pool(db_url: str) -> None`; `@contextmanager user_session(user_id: UUID) -> Iterator[Connection]` (abre a transação, `SELECT set_config('app.user_id', %s, true)`, commit no sucesso e rollback no erro); `@contextmanager system_session() -> Iterator[Connection]`, usado **só** por `sync_runs` e `finapp_user_by_email`.
+    - Repositórios: funções tipadas que recebem `conn` e usam SQL parametrizado (nunca f-string com valor). Modelos de retorno em Pydantic. Cada repositório expõe só o que as tarefas A-T13…A-T21 precisam: `upsert_*` por chave do provedor, `list_*` por mês e `set_category(tx_id, category_id, source)`.
+    - `tests/test_architecture.py`: falha se `psycopg` for importado fora de `src/finapp/db/`, se `httpx` for importado fora de `providers/pluggy.py` e `notify/resend.py`, ou se qualquer módulo em `rules/` importar `finapp.db`, `httpx` ou `psycopg` (análise com `ast`).
+  - follow: ADR-02; AGENTS.md (regras do produto)
+  - do not touch: `migrations/`
+  - done when: `user_session` aplica o RLS (teste com dois usuários) e o teste de arquitetura passa — test: `pytest tests/db/test_session.py tests/test_architecture.py -q`
+
+- [ ] **A-T4 Suíte de isolamento por tabela + job de banco no CI** — covers [R19, NF17, RK4] — tier: strong — (depends on A-T3)
+  - files: criar `tests/db/test_isolation.py`, `tests/db/conftest.py`; editar `.github/workflows/ci.yml` (criar se não existir: job `quality` = `python scripts/check.py` sem banco, e job `db` com `services: postgres:16`, `finapp migrate` e `pytest tests/db`)
+  - inputs/outputs:
+    - `conftest.py`: aplica as migrações num banco descartável e cria os usuários A e B com 1 linha em cada tabela com `user_id`.
+    - `test_isolation.py`: lista as tabelas com coluna `user_id` via `information_schema` e, para **cada uma**, conectado como `finapp_app`: (1) com `app.user_id = A`, não vê linhas de B; (2) não consegue `UPDATE`/`DELETE`/`INSERT` com `user_id = B`; (3) sem `app.user_id`, vê 0 linhas; (4) `relforcerowsecurity = true` em `pg_class`. Uma tabela nova com `user_id` e sem fixture no `conftest` → falha com a mensagem "adicione a tabela ao teste de isolamento".
+    - `ci.yml`: o job `db` roda com `paths` filtrando `src/finapp/db/**`, `tests/db/**` e `migrations` **e também** em `push` na `main` (sempre). Incluir `uses: <OWNER>/fabrica/actions/scan-sensitive@<versão de .fabrica/version>` no job `quality`.
+  - follow: ADR-02; design, "Qualidade e testes"
+  - do not touch: `src/finapp/db/migrations/`
+  - done when: todas as tabelas passam nas 4 verificações; o CI tem os jobs `quality` e `db` — test: `pytest tests/db/test_isolation.py -q`
+
+## Conector de dados
+
+- [ ] **A-T5 Interface `DataProvider` e modelos neutros** — covers [NF1, ADR-03] — tier: standard — (depends on A-T1)
+  - files: criar `src/finapp/providers/__init__.py`, `src/finapp/providers/base.py`, `tests/providers/test_base.py`
+  - inputs/outputs (Pydantic, `frozen=True`):
+    - `ProviderItem(id: str, institution: str, status: Literal["ok","login_error","outdated","error"], updated_at: datetime | None)`
+    - `ProviderAccount(id: str, item_id: str, kind: Literal["checking","credit_card","loan","investment","other"], name: str, balance: Decimal, credit_limit: Decimal | None)`
+    - `ProviderTransaction(id: str, account_id: str, date: date, amount: Decimal, description: str, category: str | None, status: Literal["pending","posted"], installment_no: int | None, installment_total: int | None, bill_id: str | None)`, em que `amount < 0` é saída **para todos os tipos de conta** (o adapter normaliza o sinal).
+    - `ProviderBill(id: str, account_id: str, close_date: date | None, due_date: date, total: Decimal)`
+    - `ProviderLoan(id: str, account_id: str | None, outstanding: Decimal | None, installment_amount: Decimal | None, installments_paid: int | None, installments_total: int | None, end_date: date | None)`
+    - `class DataProvider(Protocol)`: `get_item(item_id)`, `list_accounts(item_id)`, `list_transactions(account_id, since: date)`, `list_bills(account_id)`, `list_loans(item_id)`, `create_connect_token(client_user_id: str) -> str`, `delete_item(item_id) -> None`.
+  - follow: ADR-03
+  - do not touch: qualquer outro módulo
+  - done when: os modelos validam e rejeitam `float` em dinheiro (validador que exige `Decimal` ou `str`) — test: `pytest tests/providers/test_base.py -q`
+
+- [ ] **A-T6 Fixtures fictícias e `FakeProvider`** — covers [NF18, G2] — tier: standard — (depends on A-T5) — [parallel with A-T7]
+  - files: criar `tests/fixtures/pluggy/` (`item.json`, `accounts.json`, `transactions_checking.json`, `transactions_card.json`, `bills.json`, `loans.json`), `src/finapp/providers/fake.py`, `tests/providers/test_fake.py`
+  - inputs/outputs:
+    - Fixtures **no formato da API da Pluggy** (conferir os campos na referência pública: `docs.pluggy.ai/reference`), com dados 100% inventados: nomes "Banco Exemplo", e-mails `@example.com` e nenhum CPF. Cobrir 2 meses com: compras comuns; uma compra em 12x (parcelas 3/12 e 4/12); um pagamento de fatura na conta corrente com valor = total da fatura; uma transferência entre duas contas do mesmo usuário; um estorno; uma transação `PENDING` que vira `POSTED`; descrições com prefixos `PAG*`, `MP*` e `PIX`.
+    - `FakeProvider(fixtures_dir: Path)` implementa `DataProvider` lendo as fixtures e convertendo com as **mesmas funções** de conversão de `pluggy.py` (importá-las de `finapp.providers.pluggy_mapping`, criado aqui com as funções puras `to_account`, `to_transaction`, `to_bill`, `to_loan`, `to_item`).
+  - follow: ADR-03; design, "Qualidade e testes" (G2)
+  - do not touch: `base.py`
+  - done when: `FakeProvider` devolve os modelos neutros com sinais corretos (saída negativa no cartão) — test: `pytest tests/providers/test_fake.py -q`
+
+- [ ] **A-T7 `PluggyProvider` (HTTP) + testes de contrato** — covers [R1, R2, R4, NF1, NF3, ADR-03] — tier: standard — (depends on A-T5) — [parallel with A-T6]
+  - files: criar `src/finapp/providers/pluggy.py`, `tests/providers/test_pluggy_contract.py`
+  - inputs/outputs:
+    - `PluggyProvider(client_id: str, client_secret: str, base_url: str = "https://api.pluggy.ai")`: `POST /auth` → `apiKey`, reutilizado até expirar (não autenticar por chamada; limite do `/auth`); paginação de `GET /transactions?accountId&from&page`; `GET /items/{id}`, `GET /accounts?itemId`, `GET /bills?accountId`, `GET /loans?itemId`, `POST /connect_token` com `clientUserId`, `DELETE /items/{id}`. Conversão via `pluggy_mapping`.
+    - HTTP 429: respeitar `Retry-After` com até 3 tentativas. Timeout de 30 s. Mensagens de erro **sem** ids, valores ou descrições.
+    - Contrato: `respx` simula a Pluggy devolvendo as fixtures de A-T6 e verifica rotas, paginação, reuso da `apiKey` e tratamento do 429.
+  - follow: ADR-03; NF3
+  - do not touch: `base.py`, `fake.py`
+  - done when: os testes de contrato passam sem rede — test: `pytest tests/providers/test_pluggy_contract.py -q`
+
+- [ ] **A-T8 Dump de estrutura com a conta real (RK2)** — covers [RK2, Q2] — tier: human — (depends on A-T25)
+  - files: criar `src/finapp/providers/shape.py`, `tests/providers/test_shape.py` (**a parte de código é `standard`, feita antes por um agente**); a execução com dados reais é do dono
+  - inputs/outputs:
+    - Função pura `shape(obj) -> obj`, que troca todo valor folha pelo nome do tipo (`"str"`, `"int"`, `"float"`, `"bool"`, `"null"`) mantendo chaves e listas (lista → um elemento de exemplo). CLI `finapp dump-shape --out dump-shape/`, que usa o `PluggyProvider` com as credenciais do dono e grava só a forma de cada endpoint (`dump-shape/` está no `.gitignore`).
+    - O dono roda localmente e confere o resultado. A sessão principal compara a forma real com as fixtures e abre um PR corrigindo `pluggy_mapping` e as fixtures (ainda fictícias). Responde à Q2 (empréstimos/parcelas/histórico).
+  - done when: `test_shape.py` garante que nenhum valor original sobrevive; a Q2 fica respondida no `spec.md` — test: `pytest tests/providers/test_shape.py -q`
+
+## Regras puras (`src/finapp/rules/`, sem I/O, cobertura ≥ 95%)
+
+- [ ] **A-T9 Normalização de estabelecimento** — covers [R7] — tier: standard — (depends on A-T5) — [parallel with A-T10, A-T11, A-T12]
+  - files: criar `src/finapp/rules/__init__.py`, `src/finapp/rules/merchant.py`, `config/merchant_prefixes.yaml`, `tests/rules/test_merchant.py`
+  - inputs/outputs: `normalize(description: str, prefixes: Sequence[str]) -> str`, conforme `design.md` → "Normalização de estabelecimento" (maiúsculas, sem acento, sem prefixos da lista, sem sufixo de parcela `PARC 03/12` ou ` 3/12`, sem datas `dd/mm`, sem números com ≥ 4 dígitos, espaços colapsados, `strip`). `load_prefixes(path) -> list[str]`. Prefixos iniciais: `PAG*`, `MP*`, `PG *`, `IFD*`, `PIX `, `EC *`, `PAYPAL *`, `DL*`.
+  - follow: ADR-05
+  - done when: ≥ 15 casos parametrizados, incluindo `"PAG*JoaoRestaurante 03/12" → "JOAORESTAURANTE"` e entrada vazia — test: `pytest tests/rules/test_merchant.py -q --cov=finapp.rules.merchant --cov-fail-under=95`
+
+- [ ] **A-T10 Parcelas e mês de competência** — covers [R9, R12, ADR-07] — tier: strong — [parallel with A-T9, A-T11, A-T12]
+  - files: criar `src/finapp/rules/installments.py`, `tests/rules/test_installments.py`
+  - inputs/outputs:
+    - `competence_month(kind: Literal["checking","credit_card"], tx_date: date, bill_due: date | None, card_close_day: int | None) -> date` (sempre o dia 1 do mês). Cartão: mês de `bill_due`; sem fatura, estima pelo `card_close_day` (compra depois do fechamento → fatura do mês seguinte + vencimento). Conta corrente: mês de `tx_date`.
+    - `purchase_key(account_id: str, merchant_norm: str, installment_amount: Decimal, installment_total: int, installment_no: int, tx_date: date) -> str` (sha256 truncado), com a data da 1ª parcela estimada = `tx_date` − (`installment_no` − 1) meses.
+    - `project_future(installments: list[InstallmentRef], from_month: date, months: int) -> dict[date, Decimal]`: soma das parcelas restantes por mês, a partir de `installment_no`/`installment_total`.
+  - follow: ADR-07
+  - done when: casos de virada de ano, compra no dia do fechamento, 1/1 (à vista) e 12/12 — test: `pytest tests/rules/test_installments.py -q --cov=finapp.rules.installments --cov-fail-under=95`
+
+- [ ] **A-T11 Movimentações internas** — covers [R8, NF9, ADR-06] — tier: strong — [parallel with A-T9, A-T10, A-T12]
+  - files: criar `src/finapp/rules/internal.py`, `tests/rules/test_internal.py`
+  - inputs/outputs:
+    - Entrada: `TxView(id, account_id, account_kind, date, amount, provider_category, internal_kind, internal_source)` e `BillView(id, account_id, due_date, total)`.
+    - `detect(txs: list[TxView], bills: list[BillView]) -> list[InternalMark]`, em que `InternalMark(tx_id, kind: Literal["bill_payment","transfer"], pair_id: str | None)`. Regras exatas de `design.md` → "Movimentação interna": fatura com |valor| = total e data em [`due − 10`, `due + 3`], **ou** `provider_category` na lista `BILL_PAYMENT_CATEGORIES` (constante, inicialmente `["Credit card payment"]`, ajustada em A-T8); transferência com valor oposto exato, contas diferentes do mesmo usuário, ≤ 3 dias, cada transação em no máximo um par (escolher o par de menor distância de datas; empate → menor id). Marca também o crédito de "pagamento recebido" no cartão.
+    - **Nunca** devolve marca para uma transação com `internal_source == "user"`.
+  - follow: ADR-06
+  - done when: casos de pagamento total, parcial com categoria, duas transferências de mesmo valor no mesmo dia, sem par e já desfeita pelo usuário — test: `pytest tests/rules/test_internal.py -q --cov=finapp.rules.internal --cov-fail-under=95`
+
+- [ ] **A-T12 Categorização e categorias padrão** — covers [R6, R7, ADR-05] — tier: standard — [parallel with A-T9, A-T10, A-T11]
+  - files: criar `src/finapp/rules/categorize.py`, `config/default_categories.yaml`, `config/provider_category_map.yaml`, `tests/rules/test_categorize.py`
+  - inputs/outputs:
+    - `default_categories.yaml`: Mercado, Restaurante, Delivery, Transporte, Combustível, Moradia, Contas (luz/água/internet), Saúde, Educação, Lazer, Assinaturas, Compras, Viagem, Impostos e taxas, Pets, Presentes, Investimento (aporte), Salário, Outras receitas, Outros.
+    - `provider_category_map.yaml`: categoria da Pluggy → nome acima. Conferir a lista de categorias na referência pública da Pluggy (`/categories`) e mapear todas; sem equivalente → `Outros`.
+    - `decide(current: CategoryState, merchant_norm: str, provider_category: str | None, user_rules: Mapping[str, UUID], user_map: Mapping[str, UUID], global_map: Mapping[str, UUID], fallback: UUID) -> Decision(category_id, source)`, com a ordem manual > regra > mapa do usuário > mapa global > fallback.
+    - `rule_from_correction(merchant_norm: str, category_id: UUID) -> RuleUpsert` e `reapply(rule, txs) -> list[tx_id]` (só transações com `source != "user"` do mês corrente em diante).
+  - follow: ADR-05
+  - done when: cada passo da ordem testado + a reaplicação não toca edições manuais — test: `pytest tests/rules/test_categorize.py -q --cov=finapp.rules.categorize --cov-fail-under=95`
+
+## Sincronização e alertas
+
+- [ ] **A-T13 Rodada de sincronização** — covers [R2, R3, R4, R5, R7, R8, R9, NF6, NF8, NF12, ADR-04] — tier: strong — (depends on A-T3, A-T7, A-T9, A-T10, A-T11, A-T12)
+  - files: criar `src/finapp/sync/__init__.py`, `src/finapp/sync/runner.py`, `src/finapp/sync/seed.py`, `tests/sync/test_runner.py`; editar `src/finapp/cli.py` (`sync [--connection ID] [--provider fake|pluggy]`)
+  - inputs/outputs:
+    - `run(provider: DataProvider, today: date) -> RunStats`, seguindo os passos 1–6 de `design.md` → "Rodada de sincronização". Janela: 1ª vez = `today − 365 dias`; depois, `last_success_at − 10 dias`. Transação ausente no provedor dentro da janela → `removed_at`. Ignorar contas `investment`/`other`. Cada conexão em `try/except`: o erro vai para `connections.last_error` (mensagem genérica) e não interrompe as outras.
+    - `seed.py`: na 1ª conexão de um usuário, cria as categorias padrão e o mapa global (idempotente).
+    - Gravar em `raw_records` antes de normalizar. Nunca sobrescrever `category_source='user'` nem `internal_source='user'`.
+  - follow: ADR-04; AGENTS.md (acesso só por `user_session`)
+  - done when: com `FakeProvider` + Postgres local, (1) a 1ª rodada importa tudo, (2) a 2ª rodada não muda nada (idempotência: contagens iguais e nenhum `updated`), (3) pending → posted atualiza a mesma linha, (4) o estorno ganha `removed_at`, (5) a edição manual sobrevive, (6) a conexão com erro não bloqueia a outra — test: `pytest tests/sync/test_runner.py -q`
+
+- [ ] **A-T14 E-mail e alerta de falha de conexão** — covers [R5, NF20, ADR-09] — tier: standard — (depends on A-T13)
+  - files: criar `src/finapp/notify/__init__.py`, `src/finapp/notify/resend.py`, `src/finapp/notify/alerts.py`, `src/finapp/templates/email/connection_error.txt`, `tests/notify/test_alerts.py`
+  - inputs/outputs:
+    - `resend.send(api_key: str, to: str, subject: str, text: str) -> None` (`POST https://api.resend.com/emails`). É o único módulo que envia e-mail.
+    - `alerts.connection_errors(conn, user_id, sender: Callable) -> int`: para cada conexão em erro sem `alert_log` (`kind='connection_error'`, `dedupe_key=<connection_id>:<data do último erro>`), envia um e-mail com a instituição e a data e grava o log. Chamado ao fim de `sync.run`.
+    - Em `env != "prod"`, o `sender` padrão só registra num log local (não envia).
+  - follow: ADR-09
+  - done when: o mesmo erro em duas rodadas gera **um** e-mail; um erro novo depois do sucesso gera outro — test: `pytest tests/notify/test_alerts.py -q`
+
+## Web (E1)
+
+- [ ] **A-T15 App web: base, autenticação IAP e health** — covers [R22, NF14, NF22, ADR-01, ADR-08] — tier: strong — (depends on A-T3)
+  - files: criar `src/finapp/web/__init__.py`, `src/finapp/web/main.py`, `src/finapp/web/auth.py`, `src/finapp/web/deps.py`, `src/finapp/web/templates/base.html`, `src/finapp/web/static/` (Pico.css, HTMX e Chart.js **baixados e versionados**, sem CDN), `tests/web/test_auth.py`, `tests/web/test_health.py`
+  - inputs/outputs:
+    - `auth.py`: `verify_iap(token: str, audience: str) -> str` (e-mail), usando `google.oauth2.id_token.verify_token` com os certificados do IAP (`https://www.gstatic.com/iap/verify/public_key-jwk`) e o issuer `https://cloud.google.com/iap`. Em `env == "dev"` **e só nele**, aceita o cabeçalho `X-Dev-User: <email>`. Em `test`/`prod` esse cabeçalho é ignorado (testar).
+    - `deps.py`: `current_user()` → `finapp_user_by_email` → 403 se não houver usuário; `db_session()` → `user_session(user.id)`.
+    - `main.py`: FastAPI com o Jinja2 configurado (autoescape ligado), CSP `default-src 'self'` e cabeçalhos `X-Content-Type-Options` e `Referrer-Policy`; rotas `/healthz` (processo) e `/readyz` (`SELECT 1` com `system_session`), ambas fora da autenticação; `GET /` → template com a navegação das telas (Início, Gastos, Conexões, Categorias).
+    - `base.html`: layout responsivo com Pico.css e menu inferior no celular.
+  - follow: ADR-01, ADR-08
+  - done when: token inválido/ausente → 401; e-mail não cadastrado → 403; `X-Dev-User` ignorado fora de `dev` — test: `pytest tests/web -q`
+
+- [ ] **A-T16 Tela Início: saldo líquido** — covers [R14] — tier: standard — (depends on A-T15) — [parallel with A-T17…A-T20]
+  - files: criar `src/finapp/web/routes/home.py`, `src/finapp/web/templates/home.html`, `src/finapp/rules/networth.py`, `tests/rules/test_networth.py`, `tests/web/test_home.py`
+  - inputs/outputs: `net_worth(accounts: list[AccountView]) -> NetWorth(total, by_kind, stale: bool)` = Σ saldos `checking` − Σ fatura em aberto `credit_card` − Σ `outstanding` dos empréstimos. `stale` = alguma conexão sem sucesso há > 36 h. A tela mostra o total, a lista por conta com `balance_at` e um aviso se `stale`.
+  - follow: R14; design, "Front-end"
+  - done when: o cálculo é testado (incluindo uma conta desatualizada) e a tela renderiza com o seed — test: `pytest tests/rules/test_networth.py tests/web/test_home.py -q`
+
+- [ ] **A-T17 Tela Gastos por categoria** — covers [R13] — tier: standard — [parallel with A-T16, A-T18, A-T19, A-T20]
+  - files: criar `src/finapp/web/routes/spending.py`, `src/finapp/web/templates/spending.html`, `src/finapp/web/templates/_tx_list.html`, `src/finapp/rules/spending.py`, `tests/rules/test_spending.py`, `tests/web/test_spending.py`
+  - inputs/outputs: `by_category(txs, month) -> list[CategoryTotal]`, só com `amount < 0`, `internal_kind is null`, `removed_at is null` e `competence_month = month`; `compare(a, b) -> list[Delta]`. Rota `GET /gastos?mes=AAAA-MM` com gráfico de barras (Chart.js), tabela por categoria e lista de transações expansível (HTMX `hx-get` por categoria).
+  - done when: o total exclui internas e estornos; o mês do cartão segue `competence_month` — test: `pytest tests/rules/test_spending.py tests/web/test_spending.py -q`
+
+- [ ] **A-T18 Corrigir categoria e desfazer movimentação interna** — covers [R7, R8, R9] — tier: standard — [parallel with A-T16, A-T17, A-T19, A-T20]
+  - files: criar `src/finapp/web/routes/transactions.py`, `src/finapp/web/templates/_tx_row.html`, `tests/web/test_transactions.py`
+  - inputs/outputs: `POST /tx/{id}/categoria` (form `category_id`) → `set_category(..., source="user")` + `rule_from_correction` + `reapply` + a mesma categoria para as transações com o mesmo `purchase_key`; responde com a linha atualizada (HTMX `hx-swap="outerHTML"`). `POST /tx/{id}/interna/desfazer` → `internal_kind=null`, `internal_source="user"` (e o par também). Filtro `GET /gastos?revisar=internas` lista as transações com `provider_category` de pagamento/transferência sem par.
+  - done when: a correção cria a regra, propaga para as parcelas e não altera transações de outro usuário (teste com dois usuários) — test: `pytest tests/web/test_transactions.py -q`
+
+- [ ] **A-T19 Tela Categorias (criar, renomear, arquivar, juntar)** — covers [R6] — tier: standard — [parallel with A-T16, A-T17, A-T18, A-T20]
+  - files: criar `src/finapp/web/routes/categories.py`, `src/finapp/web/templates/categories.html`, `tests/web/test_categories.py`
+  - inputs/outputs: CRUD; `POST /categorias/{a}/juntar` (form `destino=b`) move, numa transação, as transações, as regras e o mapa do usuário de A para B e arquiva A. Nomes únicos por usuário, sem diferenciar maiúsculas.
+  - done when: juntar move tudo e A fica arquivada — test: `pytest tests/web/test_categories.py -q`
+
+- [ ] **A-T20 Tela Conexões + fluxo do Pluggy Connect** — covers [R1, R3, R5] — tier: standard — [parallel with A-T16…A-T19]
+  - files: criar `src/finapp/web/routes/connections.py`, `src/finapp/web/templates/connections.html`, `src/finapp/web/static/connect.js`, `tests/web/test_connections.py`
+  - inputs/outputs: `GET /conexoes` lista as conexões (instituição, status, `last_success_at`, erro genérico). `POST /conexoes/token` → `create_connect_token(client_user_id=str(user.id))` → JSON com o token. `connect.js` abre o widget oficial `pluggy-connect` (script versionado em `static/`; conferir o nome do pacote/arquivo na doc da Pluggy) e, no `onSuccess`, faz `POST /conexoes` com o `itemId`, que grava `connections` para o usuário atual. A tela mostra "Dados atualizados 1x por dia pelo provedor" (R3).
+  - done when: com o provider fake, o POST do itemId cria a conexão do usuário certo; o token não aparece em logs — test: `pytest tests/web/test_connections.py -q`
+
+- [ ] **A-T21 Relatório do mês (M1, M2, NF10)** — covers [R7, R13, NF10, M1, M2] — tier: standard — (depends on A-T17, A-T18)
+  - files: criar `src/finapp/rules/report.py`, `src/finapp/web/routes/report.py`, `src/finapp/web/templates/report.html`, `tests/rules/test_report.py`; editar `src/finapp/cli.py` (`report --month AAAA-MM --user EMAIL`)
+  - inputs/outputs: `month_report(...) -> MonthReport(total_spent, correction_rate, reconciliation: list[BillCheck(bill_id, total, sum_lines, diff)])`, em que `correction_rate` = transações do mês com `category_source='user'` ÷ total de transações não internas. A tela `/relatorio?mes=` mostra M1 (meta ≤ 10%) e M2 (diferença por fatura = 0).
+  - done when: a fixture de fatura concilia com diff 0; a taxa é calculada corretamente — test: `pytest tests/rules/test_report.py -q`
+
+## Infra e entrega
+
+- [ ] **A-T22 Dockerfile** — covers [NF16] — tier: light — (depends on A-T1)
+  - files: criar `Dockerfile`, `.dockerignore`; editar `.github/workflows/ci.yml` (job `container`)
+  - inputs/outputs: `python:3.12-slim`, instala o pacote sem o extra dev, usuário não root uid 10001, `ENTRYPOINT ["finapp"]`, `CMD ["serve"]` (adicionar `serve` ao CLI = `uvicorn finapp.web.main:app --host 0.0.0.0 --port 8080`). `.dockerignore` exclui `.env*` (exceto `.env.example`), `.data`, `dump-shape`, `tests`, `.git`. O job `container` faz o build e verifica que `/app/.env` e `/app/dump-shape` não existem na imagem. Modelo: `D:\projects\linkedin-job-agent\Dockerfile`.
+  - done when: a imagem builda e `docker run --rm img --help` funciona — test: job `container` verde
+
+- [ ] **A-T23 Terraform** — covers [ADR-01, ADR-04, ADR-10, ADR-11, NF23] — tier: strong — (depends on A-T22)
+  - files: criar `infra/` (`versions.tf`, `variables.tf`, `apis.tf`, `state.tf`, `service_accounts.tf`, `iam.tf`, `wif.tf`, `registry.tf`, `secrets.tf`, `run.tf` (service `finapp-web` + jobs `finapp-sync` e `finapp-migrate`), `scheduler.tf`, `monitoring.tf`, `budget.tf`, `outputs.tf`, `terraform.tfvars.example`, `README.md`), `infra/scripts/plan_summary.py`; editar `.github/workflows/ci.yml` (job `terraform`: fmt, validate) e criar `.github/workflows/infra.yml` (plan no PR com resumo sem valores; apply na `main` com o environment `prod`)
+  - inputs/outputs: seguir o padrão de `D:\projects\linkedin-job-agent\infra\` (app.tf, run.tf, scheduler.tf, wif.tf, secrets.tf) e de `D:\projects\roadmap-site\infra\` (state, plan_summary), com estas diferenças: região `us-east1`; `finapp-web` com `iap_enabled = true`, `min=0`, `max=1`, `cpu_idle=true`; jobs sem retry; Scheduler `0 6,11,16,21 * * *` em `America/Sao_Paulo` para `finapp-sync`; secrets (só containers): `pluggy-client-id`, `pluggy-client-secret`, `db-url-app`, `db-url-migrator`, `resend-api-key`; SAs `finapp-web` e `finapp-sync` (acesso só aos seus secrets) e `finapp-migrate` (só `db-url-migrator`); alerta no Monitoring para falha do job ou nenhuma execução com sucesso em 26 h; `google_billing_budget` de US$ 1 (se a identidade de apply não puder, documentar no `infra/README.md`); variável `iap_members` (lista de e-mails) → `roles/iap.httpsResourceAccessor`.
+  - follow: ADR-01, ADR-04, ADR-10, ADR-11
+  - do not touch: `src/`
+  - done when: `terraform fmt -check` e `terraform validate` passam no CI; o plan resumido no PR não mostra valores — test: job `terraform` verde
+
+- [ ] **A-T24 Deploy com migração, canário e rollback (G5)** — covers [ADR-12, F-ADR-05] — tier: standard — (depends on A-T23)
+  - files: criar `.github/workflows/deploy.yml`, `docs/deploy.md`
+  - inputs/outputs: gatilho `workflow_run` do CI na `main` (sucesso) + `workflow_dispatch`; environment `prod`; WIF. Passos: build → push no Artifact Registry → `gcloud run jobs update finapp-migrate --image <digest>` + `gcloud run jobs execute finapp-migrate --wait` → `gcloud run deploy finapp-web --image <digest> --no-traffic --tag canary` → smoke test em `/healthz` e `/readyz` da URL `canary` com ID token (audience = OAuth client do IAP, secret `IAP_CLIENT_ID` do GitHub) → `gcloud run services update-traffic finapp-web --to-latest`; se o smoke falhar, sair com 1 sem mover o tráfego → `gcloud run jobs update finapp-sync --image <digest>`. Modelo: `D:\projects\linkedin-job-agent\.github\workflows\deploy.yml`. `docs/deploy.md` explica o rollback manual (`update-traffic --to-revisions=<anterior>=100`).
+  - follow: ADR-12, F-ADR-05
+  - done when: o workflow é válido (`actionlint`) e o primeiro deploy real (A-T25) passa — test: `actionlint .github/workflows/deploy.yml`
+
+- [ ] **A-T25 Bootstrap de contas e infraestrutura** — covers [ADR-01, ADR-02, ADR-09, ADR-10] — tier: human (sessão principal + dono; exceção FF2-7)
+  - passos (registrar cada um em `docs/bootstrap.md`, **sem valores**):
+    1. GCP: criar o projeto dedicado, vincular o billing e aplicar o bootstrap do state/WIF localmente com a conta do dono (como em `roadmap-site/docs/infra-bootstrap.md`).
+    2. OAuth client do IAP criado à mão no Google Auth Platform (público External, modo teste; *test users* = dono, depois os convidados), como no job-agent (design da spec 012, "T-140 results").
+    3. Supabase: projeto na região `us-east-1`; **desligar a Data API**; criar as senhas de `finapp_app` e `finapp_migrator` (o **dono** gera e digita); obter as URLs do pooler em modo transaction.
+    4. Pluggy: conta no dashboard, Development Application e conector MeuPluggy adicionado; o dono conecta os próprios bancos no meu.pluggy.ai.
+    5. Resend: conta e chave de API (domínio de teste no piloto).
+    6. O dono grava os valores com `gcloud secrets versions add <nome> --data-file=-` **no próprio terminal**.
+    7. `terraform apply` via `infra.yml` (aprovação no `prod`); 1º deploy (A-T24); `finapp user invite <e-mail do dono> --owner` (A-T30), executado como um Cloud Run Job avulso com `db-url-migrator`.
+  - done when: o dono abre o app pelo celular, passa pelo IAP e vê a tela Início vazia — test: verificação manual + `/readyz` 200
+
+- [ ] **A-T26 Primeiro mês real (aceite da E1)** — covers [M1, M2] — tier: human — (depends on A-T25, A-T8)
+  - passos: conectar os bancos pelo app (R1); esperar a 1ª rodada; usar durante o mês, corrigindo categorias; no fechamento, rodar `/relatorio` e registrar M1 (correção ≤ 10%?) e M2 (diff de fatura = 0?) no `spec.md`, seção "Questões em aberto", como resultado do piloto.
+  - também medir NF7: abrir Início e Gastos no celular em 4G e anotar o tempo (meta ≤ 2 s com a instância já quente; anotar o cold start à parte).
+  - done when: M1, M2 e NF7 medidos e registrados; problemas viram tarefas novas
+
+- [ ] **A-T27 Backup semanal (RK3)** — covers [RK3] — tier: standard — (depends on A-T13, A-T23)
+  - files: criar `src/finapp/backup.py`, `tests/test_backup.py`; editar `src/finapp/cli.py` (`backup`), `infra/run.tf` (job `finapp-backup` com o SA `finapp-migrate` + bucket `finapp-backups` com retenção de 8 versões), `infra/scheduler.tf` (domingo 03:00)
+  - inputs/outputs: `finapp backup` roda `pg_dump --format=custom` com `db-url-migrator` e envia para `gs://<bucket>/AAAA-MM-DD.dump`. A imagem precisa do `postgresql-client` (editar o `Dockerfile`).
+  - done when: teste com o Postgres local gera um dump restaurável (`pg_restore --list`) — test: `pytest tests/test_backup.py -q`
+
+- [ ] **A-T28 Logs estruturados sem dados sensíveis** — covers [NF15, design "Observabilidade"] — tier: standard — (depends on A-T1)
+  - files: criar `src/finapp/logging.py`, `tests/test_logging.py`
+  - inputs/outputs: `configure(env)`: logs JSON em `prod` (campos `severity`, `message`, `event`, `run_id`) e texto em `dev`. Um `logging.Filter` que **remove** (troca por `[redacted]`) valores parecidos com dinheiro (`R$`/decimais com 2 casas), e-mails, UUIDs de provedor e qualquer chave de `extra` fora da allowlist (`event`, `run_id`, `count`, `duration_ms`, `status`, `connection_ref` com hash curto). Usado por web, sync e jobs.
+  - done when: teste prova que valores, e-mails e descrições logados por engano saem redigidos — test: `pytest tests/test_logging.py -q`
+
+- [ ] **A-T29 Modo local `finapp dev`** — covers [NF18, ADR-10] — tier: standard — (depends on A-T13, A-T15)
+  - files: editar `src/finapp/cli.py` (`dev`); criar `tests/test_cli_dev.py`
+  - inputs/outputs: `finapp dev` = `migrate` no banco do compose + cria o usuário `dev@example.com` + `sync --provider fake` + sobe o uvicorn com `FINAPP_ENV=dev` (o cabeçalho `X-Dev-User` é aceito só aqui, A-T15). Recusa rodar se `FINAPP_DB_URL` não apontar para `localhost`/`127.0.0.1`.
+  - done when: em ambiente limpo, `finapp dev` sobe o app com 2 meses de dados fictícios; recusa uma URL remota — test: `pytest tests/test_cli_dev.py -q`
+
+- [ ] **A-T30 Gestão de usuários pelo CLI** — covers [R18 (parcial E1), R21 (base)] — tier: standard — (depends on A-T3)
+  - files: editar `src/finapp/cli.py` (`user invite EMAIL [--name] [--owner]`, `user list`); criar `src/finapp/users.py`, `tests/test_users.py`
+  - inputs/outputs: `invite` cria a linha em `users` (e-mail normalizado em minúsculas) e imprime o lembrete "adicione o e-mail em `iap_members` (Terraform) e como test user do OAuth". Usa `system_session` só para o `INSERT` em `users` (adicionar uma policy de INSERT para o `finapp_migrator` se necessário, **numa migração nova `0002_users_admin.sql`**, nunca editando a 0001).
+  - done when: `invite` é idempotente; e-mails com caixa diferente não duplicam — test: `pytest tests/test_users.py -q`
+
+## Épicos E2 e E3 (detalhar depois do aceite da E1)
+
+- [ ] **E2-1 Orçamento por categoria** — [R10] — migração `budgets`, `rules/budget.py`, tela Orçamento
+- [ ] **E2-2 Alertas de orçamento por e-mail** — [R11, NF20] — limiares 80%/100% em `notify/alerts.py`
+- [ ] **E2-3 Futuro: parcelas do cartão** — [R12] — tela Futuro usando `project_future`
+- [ ] **E2-4 Financiamento** — [R15] — tela e edição manual de `loans` (depende da Q2)
+- [ ] **E2-5 Recorrentes** — [R16] — migração `recurring`, `rules/recurring.py`, confirmar/rejeitar
+- [ ] **E2-6 Previsão de saldo do mês** — [R17] — `rules/forecast.py`
+- [ ] **E3-0 Resposta da Pluggy sobre terceiros (Q3/RK1)** — human — pré-requisito da E3
+- [ ] **E3-1 Convite de usuários + IAP** — [R18] — `finapp user invite`, `iap_members`
+- [ ] **E3-2 Grupo "casa" e compartilhamento** — [R20] — migração `households`/`shares` + policies de leitura compartilhada + testes de isolamento atualizados (strong)
+- [ ] **E3-3 Consentimento, exportação e exclusão** — [R21, NF19] — termo, CSV e exclusão em cascata + `delete_item` na Pluggy
+
+## Contagem por tier (E1)
+- light: 2 (A-T1, A-T22)
+- standard: 17 (A-T5, A-T6, A-T7, A-T9, A-T12, A-T14, A-T16, A-T17, A-T18, A-T19, A-T20, A-T21, A-T24, A-T27, A-T28, A-T29, A-T30)
+- strong: 8 (A-T2, A-T3, A-T4, A-T10, A-T11, A-T13, A-T15, A-T23)
+- human: 3 (A-T8 execução, A-T25, A-T26)
+
+> Nota: A-T8 tem parte de código `standard` (função `shape`) e a execução `human`.
