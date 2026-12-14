@@ -32,7 +32,9 @@ alter table provider_category_map
   add constraint provider_category_map_key unique nulls not distinct (user_id, provider_category);
 
 -- `installment`: categoria herdada de outra parcela da compra (protegida, fora do M1).
-alter table transactions drop constraint transactions_category_source_check,
+-- `user_category_at`: só a edição direta do usuário avança (a última escolha vence, R9).
+alter table transactions add column user_category_at timestamptz,
+  drop constraint transactions_category_source_check,
   add constraint transactions_category_source_check check (
     category_source in ('map', 'rule', 'user', 'default', 'installment'));
 
