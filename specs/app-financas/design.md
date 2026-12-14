@@ -81,7 +81,7 @@ As tabelas compartilháveis (`accounts`, `transactions`, `bills`, `budgets`) tam
 | `households` | `id`, `created_at` | Grupo "casa" (máx. 2 membros, por constraint/trigger) |
 | `household_members` | `household_id`, `user_id`, `joined_at` | pk composta |
 | `shares` | `id`, `user_id` (dono), `household_id`, `resource_type` (`account`/`budget`), `resource_id` | Compartilhamento seletivo (R20) |
-| `connections` | `id`, `user_id`, `provider` (`pluggy`), `provider_item_id`, `institution`, `status`, `provider_updated_at`, `last_success_at`, `last_error`, `error_notified_at` | `provider_item_id` é sensível: nunca vai para logs |
+| `connections` | `id`, `user_id`, `provider` (`pluggy`), `provider_item_id`, `institution`, `status`, `provider_updated_at` (data do item na última importação com sucesso), `last_success_at`, `last_error`, `error_since` (início do episódio de erro, 0003), `error_notified_at` | unique (`user_id`, `provider_item_id`) (0003). `provider_item_id` é sensível: nunca vai para logs |
 | `accounts` | `id`, `user_id`, `connection_id`, `provider_account_id`, `kind` (`checking`/`credit_card`/`loan`), `name`, `balance`, `credit_limit`, `balance_at` | unique (`connection_id`, `provider_account_id`) |
 | `raw_records` | `id`, `user_id`, `connection_id`, `entity` (`transaction`/`bill`/`loan`/`account`), `provider_id`, `payload jsonb`, `fetched_at` | Camada bruta (NF12). unique (`connection_id`, `entity`, `provider_id`), upsert |
 | `transactions` | `id`, `user_id`, `account_id`, `provider_tx_id`, `date`, `amount` (negativo = saída), `description`, `merchant_norm`, `provider_category`, `status` (`pending`/`posted`), `bill_id`, `competence_month date`, `installment_no`, `installment_total`, `purchase_key`, `category_id`, `category_source` (`map`/`rule`/`user`/`default`), `internal_kind` (null/`bill_payment`/`transfer`), `internal_source` (`auto`/`user`), `internal_pair_id`, `removed_at` | unique (`account_id`, `provider_tx_id`) → R4/NF8 |
@@ -112,7 +112,7 @@ As tabelas compartilháveis (`accounts`, `transactions`, `bills`, `budgets`) tam
 
 ### Rodada de sincronização (`finapp-sync`, Scheduler 4x/dia: 06h, 11h, 16h, 21h, America/Sao_Paulo)
 Para cada usuário, em transação própria com `app.user_id`, e para cada conexão:
-1. `GET item`. Se o status for de erro de login/consentimento → R5 (marca, avisa uma vez). Se `provider_updated_at` não mudou → pula (barato).
+1. `GET item`. Se o status for de erro de login/consentimento → R5 (marca, avisa uma vez). Pula (barato) só se já houve sucesso, não há episódio de erro aberto e a data do item é conhecida e igual à `provider_updated_at` gravada no último sucesso; na dúvida, importa.
 2. Busca contas, transações (primeira vez: 12 meses; depois: desde `last_success_at − 10 dias` de sobreposição), faturas e empréstimos.
 3. Upsert em `raw_records` e normalização → upsert em `accounts`/`transactions`/`bills`/`loans` (chave = id do provedor). Transações que sumiram do provedor ganham `removed_at` (estorno, R4).
 4. Regras puras em ordem: `merchant` → `installments` (competência) → `internal` (pares) → `categorize` → `recurring` (sugestões).
