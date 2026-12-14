@@ -105,6 +105,15 @@ def test_consultas(conn: psycopg.Connection, conta: uuid.UUID) -> None:
     assert [t.id for t in txs.list_month(conn, date(2026, 12, 1))] == [dez]
     assert [t.id for t in txs.list_month(conn, date(2027, 1, 1))] == [parcela]
     assert [t.id for t in txs.list_by_purchase_key(conn, "compra-x")] == [parcela]
+    for t in (nov, dez):
+        txs.set_derived(conn, t, "padaria exemplo", None, None)
+    txs.set_derived(conn, parcela, "padaria exemplo", date(2027, 1, 1), "compra-x")
+    assert [
+        t.id for t in txs.list_by_merchant_from(conn, "padaria exemplo", date(2026, 12, 9))
+    ] == [
+        dez,
+        parcela,
+    ]
     achada = txs.get_by_provider_id(conn, conta, "t3")
     assert achada is not None
     assert achada.id == dez

@@ -177,6 +177,20 @@ def list_by_purchase_key(conn: Connection[Any], key: str) -> list[Transaction]:
         ).fetchall()
 
 
+def list_by_merchant_from(
+    conn: Connection[Any], merchant_norm: str, from_month: date
+) -> list[Transaction]:
+    """Transações do estabelecimento com competência a partir do mês dado (reapply, A-T18)."""
+    with conn.cursor(row_factory=class_row(Transaction)) as cur:
+        return cur.execute(
+            "select * from transactions where merchant_norm = %s"
+            " and coalesce(competence_month, date_trunc('month', date)::date)"
+            " >= date_trunc('month', %s::date)::date"
+            " order by date, id",
+            (merchant_norm, from_month),
+        ).fetchall()
+
+
 def active_provider_ids(conn: Connection[Any], account_id: UUID, since: date) -> set[str]:
     """Ids do provedor ainda ativos na janela: os que sumirem do provedor viram estorno (R4)."""
     rows = conn.execute(
