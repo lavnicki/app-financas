@@ -1,0 +1,80 @@
+"""Smoke tests do esqueleto (A-T1): pacote importa, configuração lê FINAPP_* e a CLI existe."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from finapp import __version__
+from finapp.cli import COMMANDS, main
+from finapp.config import Settings, get_settings
+
+
+def _limpa_ambiente(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in list(os.environ):
+        if name.startswith("FINAPP_"):
+            monkeypatch.delenv(name)
+
+
+def test_pacote_tem_versao() -> None:
+    assert __version__ == "0.1.0"
+
+
+def test_db_url_e_obrigatoria(monkeypatch: pytest.MonkeyPatch) -> None:
+    _limpa_ambiente(monkeypatch)
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+def test_settings_defaults_com_db_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    _limpa_ambiente(monkeypatch)
+    monkeypatch.setenv("FINAPP_DB_URL", "postgresql://finapp:finapp@localhost:5433/finapp")
+    settings = Settings()
+    assert settings.env == "dev"
+    assert settings.pluggy_client_id is None
+    assert settings.pluggy_client_secret is None
+    assert settings.resend_api_key is None
+    assert settings.iap_audience is None
+    assert settings.secrets_dir is None
+
+
+def test_settings_le_variaveis_fini_app(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FINAPP_ENV", "test")
+    monkeypatch.setenv("FINAPP_DB_URL", "postgresql://u:p@host:1/db")
+    monkeypatch.setenv("FINAPP_IAP_AUDIENCE", "aud-x")
+    settings = Settings()
+    assert settings.env == "test"
+    assert settings.db_url == "postgresql://u:p@host:1/db"
+    assert settings.iap_audience == "aud-x"
+
+
+def test_settings_rejeita_ambiente_desconhecido(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FINAPP_ENV", "staging")
+    with pytest.raises(ValidationError, match="env"):
+        Settings()
+
+
+def test_get_settings_le_arquivos_montados(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _limpa_ambiente(monkeypatch)
+    secrets = tmp_path / "secrets"
+    secrets.mkdir()
+    (secrets / "FINAPP_RESEND_API_KEY").write_text("re_fake_value", encoding="utf-8")
+    (secrets / "FINAPP_DB_URL").write_text("postgresql://x:y@h:1/db", encoding="utf-8")
+    monkeypatch.setenv("FINAPP_SECRETS_DIR", str(secrets))
+    settings = get_settings()
+    assert settings.secrets_dir == str(secrets)
+    assert settings.resend_api_key == "re_fake_value"
+
+
+def test_cli_subcomandos_registrados() -> None:
+    assert set(COMMANDS) == {"migrate", "sync", "dev", "user", "report", "dump-shape"}
+
+
+@pytest.mark.parametrize("comando", ["migrate", "sync", "dev", "user", "report", "dump-shape"])
+def test_cli_devolve_nao_implementado(comando: str, capsys: pytest.CaptureFixture[str]) -> None:
+    codigo = main([comando])
+    assert codigo != 0
+    assert "não implementado" in capsys.readouterr().err
