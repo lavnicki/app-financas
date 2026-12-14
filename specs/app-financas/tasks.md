@@ -41,11 +41,11 @@ A-T3 → A-T30;  A-T13 + A-T15 → A-T29
   - inputs/outputs:
     - `0000_roles.sql`: cria (se não existirem) a extensão `citext` e os papéis `finapp_app` (`LOGIN NOBYPASSRLS`, senha via `:'app_password'`, ou sem senha no ambiente `test`) e `finapp_migrator` (com `USAGE, CREATE` no schema `public`). Revoga tudo de `anon` e `authenticated` se esses papéis existirem (bloco `DO`).
     - `migrate.py`: `apply(conn, migrations_dir, params) -> list[str]`; tabela `schema_migrations(version text pk, applied_at)`; aplica os arquivos `NNNN_*.sql` em ordem, cada um numa transação; é idempotente. Parâmetros `:'nome'` viram literais escapados (`None` → `NULL`); parâmetro faltando é erro, sem mostrar valores.
-    - `cli.py`: `finapp migrate` lê `FINAPP_DB_URL` e a senha do `finapp_app` em `FINAPP_APP_DB_PASSWORD` (opcional só em `FINAPP_ENV=test`).
+    - `cli.py`: `finapp migrate` lê `FINAPP_DB_URL` e a senha do `finapp_app` em `FINAPP_APP_DB_PASSWORD`. A senha só é exigida enquanto a `0000` estiver pendente (primeira aplicação, no bootstrap da A-T25); com a `0000` já registrada, o comando roda sem ela (é o caso do job `finapp-migrate`, que só tem `db-url-migrator`). Em `FINAPP_ENV=test` a falta da senha vira `NULL`.
     - `tests/db/conftest.py`: fixtures de banco descartável no Postgres do compose; sem Postgres os testes são pulados, exceto com `FINAPP_REQUIRE_DB=1`.
   - follow: ADR-02, ADR-12; design, "Modelo de dados" → Papéis
   - do not touch: qualquer arquivo fora da lista
-  - done when: `finapp migrate` aplica do zero e, rodado de novo, não faz nada — test: `pytest tests/db/test_migrate.py -q` (usa o Postgres do compose)
+  - done when: `finapp migrate` aplica do zero e, rodado de novo **sem** `FINAPP_APP_DB_PASSWORD`, não faz nada — test: `pytest tests/db/test_migrate.py -q` (usa o Postgres do compose)
 
 - [ ] **A-T2b Migração 0001: usuários, conexões, contas e camada bruta, com RLS** — covers [R1–R4, NF12, NF17, ADR-02] — tier: strong — (depends on A-T2a)
   - files: criar `src/finapp/db/migrations/0001_e1_core.sql`, `tests/db/test_schema_core.py`
@@ -61,7 +61,7 @@ A-T3 → A-T30;  A-T13 + A-T15 → A-T29
 - [ ] **A-T2c Migração 0002: transações, faturas, categorias, alertas e sync, com RLS** — covers [R5–R9, R13, R14, NF8, NF17, ADR-02] — tier: strong — (depends on A-T2b)
   - files: criar `src/finapp/db/migrations/0002_e1_finance.sql`, `tests/db/test_schema_finance.py`
   - inputs/outputs:
-    - Tabelas exatamente como em `design.md` → "Modelo de dados": `transactions`, `bills`, `loans`, `categories`, `provider_category_map`, `category_rules`, `alert_log`, `sync_runs` (deixar `households`, `household_members`, `shares`, `budgets` e `recurring` para E2/E3). Mesmas regras de tipos, `unique`, cascade e FKs compostas da A-T2b.
+    - Tabelas exatamente como em `design.md` → "Modelo de dados": `transactions`, `bills`, `loans`, `categories`, `provider_category_map`, `category_rules`, `alert_log`, `sync_runs` (deixar `households`, `household_members`, `shares`, `budgets` e `recurring` para E2/E3). Mesmas regras de tipos, `unique`, cascade e FKs compostas da A-T2b, e o `finapp_migrator` é o dono de **todas** as tabelas (o teste confere em `pg_tables`).
     - RLS e `p_owner` como na A-T2b. `provider_category_map`: leitura das linhas com `user_id is null` permitida a todos; escrita só onde `user_id` = sessão. `sync_runs`: sem RLS, grant `INSERT/UPDATE/SELECT` a `finapp_app`.
     - Grants: `finapp_app` com `SELECT, INSERT, UPDATE, DELETE` nas tabelas novas.
   - follow: ADR-02, ADR-12; design, "Modelo de dados"
@@ -79,9 +79,9 @@ A-T3 → A-T30;  A-T13 + A-T15 → A-T29
   - done when: `user_session` aplica o RLS (teste com dois usuários) e o teste de arquitetura passa — test: `pytest tests/db/test_session.py tests/test_architecture.py -q`
 
 - [ ] **A-T4 Suíte de isolamento por tabela + job de banco no CI** — covers [R19, NF17, RK4] — tier: strong — (depends on A-T3)
-  - files: criar `tests/db/test_isolation.py`, `tests/db/conftest.py`; editar `.github/workflows/ci.yml` (criar se não existir: job `quality` = `python scripts/check.py` sem banco, e job `db` com `services: postgres:16`, `finapp migrate` e `pytest tests/db`)
+  - files: criar `tests/db/test_isolation.py`; editar `tests/db/conftest.py` (criado na A-T2a: reaproveitar as fixtures de banco descartável) e `.github/workflows/ci.yml` (criar se não existir: job `quality` = `python scripts/check.py` sem banco, e job `db` com `services: postgres:16`, `finapp migrate` e `pytest tests/db`)
   - inputs/outputs:
-    - `conftest.py`: aplica as migrações num banco descartável e cria os usuários A e B com 1 linha em cada tabela com `user_id`.
+    - `conftest.py`: sobre as fixtures da A-T2a (banco descartável já migrado), cria os usuários A e B com 1 linha em cada tabela com `user_id`.
     - `test_isolation.py`: lista as tabelas com coluna `user_id` via `information_schema` e, para **cada uma**, conectado como `finapp_app`: (1) com `app.user_id = A`, não vê linhas de B; (2) não consegue `UPDATE`/`DELETE`/`INSERT` com `user_id = B`; (3) sem `app.user_id`, vê 0 linhas; (4) `relforcerowsecurity = true` em `pg_class`. Uma tabela nova com `user_id` e sem fixture no `conftest` → falha com a mensagem "adicione a tabela ao teste de isolamento".
     - `ci.yml`: o job `db` roda com `paths` filtrando `src/finapp/db/**`, `tests/db/**` e `migrations` **e também** em `push` na `main` (sempre). Incluir `uses: <OWNER>/fabrica/actions/scan-sensitive@<versão de .fabrica/version>` no job `quality`.
   - follow: ADR-02; design, "Qualidade e testes"
@@ -252,7 +252,7 @@ A-T3 → A-T30;  A-T13 + A-T15 → A-T29
   - passos (registrar cada um em `docs/bootstrap.md`, **sem valores**):
     1. GCP: criar o projeto dedicado, vincular o billing e aplicar o bootstrap do state/WIF localmente com a conta do dono (como em `roadmap-site/docs/infra-bootstrap.md`).
     2. OAuth client do IAP criado à mão no Google Auth Platform (público External, modo teste; *test users* = dono, depois os convidados), como no job-agent (design da spec 012, "T-140 results").
-    3. Supabase: projeto na região `us-east-1`; **desligar a Data API**; criar as senhas de `finapp_app` e `finapp_migrator` (o **dono** gera e digita); obter as URLs do pooler em modo transaction.
+    3. Supabase: projeto na região `us-east-1`; **desligar a Data API**; criar as senhas de `finapp_app` e `finapp_migrator` (o **dono** gera e digita); obter as URLs do pooler em modo transaction. **Bootstrap do banco (uma vez):** o dono roda `finapp migrate` com a URL do papel administrador (`postgres`) e `FINAPP_APP_DB_PASSWORD`, para aplicar a `0000` (papéis, `citext`, grants); daí em diante o job `finapp-migrate` aplica o resto com `db-url-migrator`, sem a senha.
     4. Pluggy: conta no dashboard, Development Application e conector MeuPluggy adicionado; o dono conecta os próprios bancos no meu.pluggy.ai.
     5. Resend: conta e chave de API (domínio de teste no piloto).
     6. O dono grava os valores com `gcloud secrets versions add <nome> --data-file=-` **no próprio terminal**.
@@ -281,7 +281,7 @@ A-T3 → A-T30;  A-T13 + A-T15 → A-T29
 
 - [ ] **A-T30 Gestão de usuários pelo CLI** — covers [R18 (parcial E1), R21 (base)] — tier: standard — (depends on A-T3)
   - files: editar `src/finapp/cli.py` (`user invite EMAIL [--name] [--owner]`, `user list`); criar `src/finapp/users.py`, `tests/test_users.py`
-  - inputs/outputs: `invite` cria a linha em `users` (e-mail normalizado em minúsculas) e imprime o lembrete "adicione o e-mail em `iap_members` (Terraform) e como test user do OAuth". Usa `system_session` só para o `INSERT` em `users` (adicionar uma policy de INSERT para o `finapp_migrator` se necessário, **numa migração nova `0002_users_admin.sql`**, nunca editando a 0001).
+  - inputs/outputs: `invite` cria a linha em `users` (e-mail normalizado em minúsculas) e imprime o lembrete "adicione o e-mail em `iap_members` (Terraform) e como test user do OAuth". Usa `system_session` só para o `INSERT` em `users` (adicionar uma policy de INSERT para o `finapp_migrator` se necessário, **numa migração nova `0003_users_admin.sql`** (ou o próximo número livre), nunca editando as anteriores).
   - done when: `invite` é idempotente; e-mails com caixa diferente não duplicam — test: `pytest tests/test_users.py -q`
 
 ## Épicos E2 e E3 (detalhar depois do aceite da E1)
