@@ -1,0 +1,125 @@
+"""A-T2b: papéis do Postgres (migração 0000) e bootstrap com administrador não superusuário."""
+
+from __future__ import annotations
+
+import os
+import uuid
+from pathlib import Path
+
+import psycopg
+import pytest
+from psycopg import sql
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
+
+from finapp.db import migrate
+from finapp.db.migrate import MIGRATIONS_DIR, apply
+
+SENHA = "senha-ficticia-de-teste"
+
+
+def _0000(valor: str | None) -> bytes:
+    texto = (MIGRATIONS_DIR / "0000_roles.sql").read_text(encoding="utf-8")
+    return migrate.render(texto, {"app_password": valor}).encode()
+
+
+def test_papeis_e_dono_da_schema_migrations(conn: psycopg.Connection) -> None:
+    rows = conn.execute(
+        "select rolname, rolcanlogin, rolbypassrls, rolsuper from pg_roles"
+        " where rolname in ('finapp_app', 'finapp_migrator') order by 1"
+    ).fetchall()
+    assert rows == [("finapp_app", True, False, False), ("finapp_migrator", True, False, False)]
+    assert conn.execute(
+        "select has_schema_privilege('finapp_migrator', 'public', 'CREATE'),"
+        " (select tableowner from pg_tables where tablename = 'schema_migrations')"
+    ).fetchone() == (True, "finapp_migrator")
+
+
+def test_reaplicar_sem_senha_nao_faz_nada(db_url: str, migrated: list[str]) -> None:
+    assert migrated[0] == "0000"
+    assert migrate.run(db_url, {}) == []
+
+
+def test_senha_aparece_uma_vez_no_sql() -> None:
+    assert _0000(SENHA).decode().count(SENHA) == 1
+
+
+def test_senha_nula_nao_altera_e_senha_informada_altera(conn: psycopg.Connection) -> None:
+    def hash_atual() -> object:
+        row = conn.execute(
+            "select rolpassword from pg_authid where rolname = 'finapp_app'"
+        ).fetchone()
+        return row[0] if row else None
+
+    antes = hash_atual()
+    conn.execute(_0000(None))
+    assert hash_atual() == antes
+    conn.execute(_0000(SENHA))  # desfeito no rollback do fixture
+    assert hash_atual() not in (None, antes)
+
+
+def test_0000_revoga_grants_de_anon_e_authenticated(conn: psycopg.Connection) -> None:
+    """Simula o Supabase: os papéis existem e têm grants; rodar a 0000 tira todos."""
+    conn.execute("create table t_exposta (x int)")
+    for papel in ("anon", "authenticated"):
+        conn.execute(
+            sql.SQL(
+                "do $$ begin if not exists (select from pg_roles where rolname = {p})"
+                " then execute format('create role %I nologin', {p}); end if; end $$"
+            ).format(p=sql.Literal(papel))
+        )
+        conn.execute(sql.SQL("grant select on t_exposta to {}").format(sql.Identifier(papel)))
+    conn.execute(_0000(None))
+    assert (
+        conn.execute(
+            "select grantee from information_schema.role_table_grants"
+            " where table_schema = 'public' and grantee in ('anon', 'authenticated')"
+        ).fetchall()
+        == []
+    )
+
+
+def test_bootstrap_por_admin_nao_superusuario(migrated: list[str], tmp_path: Path) -> None:
+    """Perfil do Supabase: o admin tem CREATEROLE e, como criador dos papéis no Postgres 16,
+    só ADMIN sobre o migrator (sem SET nem INHERIT). Depois do bootstrap, o migrator aplica
+    uma migração nova e, rodado de novo, não faz nada."""
+    admin_url = os.environ.get("FINAPP_DB_URL", "postgresql://finapp:finapp@localhost:5433/finapp")
+    sufixo = uuid.uuid4().hex[:8]
+    papel, banco = f"boot_admin_{sufixo}", f"finapp_boot_{sufixo}"
+    with psycopg.connect(admin_url, autocommit=True) as su:
+        if su.info.server_version < 160000:
+            pytest.skip("cenário de membership do Postgres 16+")
+        su.execute(
+            sql.SQL("create role {} login createrole password {}").format(
+                sql.Identifier(papel), sql.Literal(SENHA)
+            )
+        )
+        su.execute(
+            sql.SQL("grant finapp_migrator to {} with admin true, inherit false, set false").format(
+                sql.Identifier(papel)
+            )
+        )
+        su.execute(
+            sql.SQL("create database {} owner {}").format(*map(sql.Identifier, (banco, papel)))
+        )
+        try:
+            partes = conninfo_to_dict(admin_url) | {
+                "user": papel,
+                "password": SENHA,
+                "dbname": banco,
+            }
+            for p in migrate.list_migrations(MIGRATIONS_DIR):
+                (tmp_path / p.name).write_text(p.read_text(encoding="utf-8"), encoding="utf-8")
+            with psycopg.connect(make_conninfo(**partes), autocommit=True) as c:
+                assert apply(c, tmp_path, {"app_password": None}) == migrated
+                (tmp_path / "9999_nova.sql").write_text("create table t_nova (x int);", "utf-8")
+                c.execute("set role finapp_migrator")  # como o job, depois do bootstrap
+                assert apply(c, tmp_path, {}) == ["9999"]
+                assert apply(c, tmp_path, {}) == []
+                assert c.execute(
+                    "select tableowner from pg_tables where tablename = 't_nova'"
+                ).fetchone() == ("finapp_migrator",)
+        finally:
+            su.execute(
+                sql.SQL("drop database if exists {} with (force)").format(sql.Identifier(banco))
+            )
+            su.execute(sql.SQL("drop role if exists {}").format(sql.Identifier(papel)))
