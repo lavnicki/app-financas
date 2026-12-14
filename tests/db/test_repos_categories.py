@@ -174,3 +174,47 @@ def test_juncoes_inversas_concorrentes(db_url: str, migrated: list[str]) -> None
     finally:
         with psycopg.connect(db_url, autocommit=True) as su:
             su.execute("delete from users where id = %s", (uid,))
+
+
+def test_juncao_e_gravacao_concorrentes(db_url: str, migrated: list[str]) -> None:
+    """A rodada leu o id de Mercado; a junção em Restaurante espera a gravação ou a recusa."""
+    with psycopg.connect(db_url, autocommit=True) as su:
+        u = su.execute("insert into users (email) values ('d@example.com') returning id").fetchone()
+        assert u is not None
+    uid = u[0]
+
+    def abrir() -> psycopg.Connection:
+        c = psycopg.connect(db_url)
+        c.execute("set role finapp_app")
+        c.execute("select set_config('app.user_id', %s, false)", (str(uid),))
+        return c
+
+    try:
+        with abrir() as c:
+            cx = connections.upsert_connection(c, "item-j", None, "UPDATED")
+            conta = accounts.upsert_account(c, cx.id, "a", "checking", None, None, None, None).id
+            t1, t2 = (_tx(c, conta, p, date(2026, 11, 2)) for p in ("j1", "j2"))
+            m1, r1, m2, r2 = (categories.create_category(c, n).id for n in ("M1", "R1", "M2", "R2"))
+        with abrir() as rodada:  # grava antes: a junção espera e depois move a compra
+            assert txs.set_category(rodada, t1, m1, "map")
+            juncao = threading.Thread(target=_juntar, args=(abrir, m1, r1))
+            juncao.start()
+            juncao.join(0.5)
+            assert juncao.is_alive()
+        juncao.join()
+        with abrir() as rodada:  # junção antes: a gravação com o id lido é recusada
+            categories.merge_categories(rodada, m2, r2)
+            rodada.commit()
+            with pytest.raises(LookupError):
+                txs.set_category(rodada, t2, m2, "map")
+        with abrir() as c:
+            lidas = [txs.get_transaction(c, t) for t in (t1, t2)]
+            assert [x.category_id for x in lidas if x] == [r1, None]
+    finally:
+        with psycopg.connect(db_url, autocommit=True) as su:
+            su.execute("delete from users where id = %s", (uid,))
+
+
+def _juntar(abrir: Callable[[], psycopg.Connection], origem: uuid.UUID, destino: uuid.UUID) -> None:
+    with abrir() as c:
+        categories.merge_categories(c, origem, destino)
