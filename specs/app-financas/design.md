@@ -96,10 +96,12 @@ As tabelas compartilháveis (`accounts`, `transactions`, `bills`, `budgets`) tam
 | `sync_runs` | `id`, `started_at`, `finished_at`, `status`, `stats jsonb` | Sem dado financeiro; só contagens |
 
 **Papéis do Postgres:**
-- `finapp_app` (LOGIN, `NOBYPASSRLS`, não é dono das tabelas): usado pelo web e pelo sync, com DML só nas tabelas do app.
+- `finapp_app` (LOGIN, `NOBYPASSRLS`, não é dono das tabelas): usado pelo web, com DML só nas tabelas do app.
+- `finapp_sync` (LOGIN, `NOBYPASSRLS`, membro de `finapp_app`; 0003): usado só pelo job `finapp-sync`. Além do DML herdado, é o único que executa `finapp_sync_user_ids`.
 - `finapp_migrator` (LOGIN, com `USAGE, CREATE` em `public`; dono das tabelas do app e da `schema_migrations`, não do schema `public`): usado pelo job `finapp-migrate` e, por exceção administrativa, pelo `finapp user invite` (A-T30, job avulso). Com o RLS forçado, o dono das tabelas também passa pelas policies, então o backup (A-T27) não usa este papel sem um procedimento próprio. O bootstrap (A-T25) roda uma vez com o administrador do Supabase.
 - Os papéis `anon` e `authenticated` do Supabase ficam **sem nenhum grant**, e a Data API fica desligada no painel (ADR-02).
-- Funções `security definer` liberadas ao `finapp_app` (as únicas leituras fora do `app.user_id`): `finapp_user_by_email` (login, 0001) e `finapp_sync_user_ids` (lista de ids para a rodada de sincronização, 0003). Ambas devolvem só ids.
+- Funções `security definer` (as únicas leituras fora do `app.user_id`; donas `finapp_migrator`, `search_path` fixo, sem `EXECUTE` para `PUBLIC`): `finapp_user_by_email` (login, 0001; `finapp_app`) e `finapp_sync_user_ids` (ids para a rodada de sincronização, 0003; só `finapp_sync`, para uma sessão web não enumerar usuários). Ambas devolvem só ids.
+- Migração que cria papel (0000, 0003) roda com o administrador no bootstrap (A-T25); o job `finapp-migrate` (`finapp_migrator`, sem `CREATEROLE`) só aplica as que não criam papel.
 
 ## Fluxos
 
@@ -171,7 +173,7 @@ Jinja2 + HTMX, com CSS *classless* responsivo (Pico.css, servido localmente, sem
 ## Segurança e governança
 - **Projeto GCP dedicado** `finapp-*` (ADR-01), com budget de US$ 1 e alerta.
 - **Acesso:** IAP com OAuth client próprio (criado à mão, como em JA-ADR-0022), público *External* em modo de teste com os convidados como *test users*, e `roles/iap.httpsResourceAccessor` por e-mail convidado. O app também valida o JWT e confere `users`.
-- **Segredos** no Secret Manager, montados em runtime: `pluggy-client-id`, `pluggy-client-secret`, `db-url-app`, `db-url-migrator`, `resend-api-key`. O Terraform cria só os containers; os valores são colocados pelo dono à mão (JA-ADR-0017). **Agentes nunca recebem esses valores.**
+- **Segredos** no Secret Manager, montados em runtime: `pluggy-client-id`, `pluggy-client-secret`, `db-url-app`, `db-url-sync`, `db-url-migrator`, `resend-api-key`. O Terraform cria só os containers; os valores são colocados pelo dono à mão (JA-ADR-0017). **Agentes nunca recebem esses valores.**
 - **CI/CD sem chave:** WIF preso ao repositório e à `main` (deploy/apply). Os PRs só rodam testes, com Postgres local e dados fictícios.
 - **Banco:** TLS obrigatório, RLS forçado, `finapp_app` sem BYPASSRLS, Data API do Supabase desligada, `anon`/`authenticated` sem grants.
 - **LGPD mínima (R21):** termo de consentimento na primeira entrada (versão gravada em `users.consent_at`). `finapp user export` e uma tela de exportação (CSV). A exclusão apaga as linhas do usuário em cascata e revoga as conexões na Pluggy (`DELETE item`).

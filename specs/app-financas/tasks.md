@@ -11,7 +11,7 @@
 A-T1 → A-T2a → A-T2b → A-T2c → A-T2d → A-T3a → A-T3b → A-T3c → A-T3d → A-T3e → A-T4
 A-T1 → A-T5 → (A-T6 ∥ A-T7)
 A-T5 → (A-T9 ∥ A-T10 ∥ A-T11 ∥ A-T12)      # regras puras, todas em paralelo
-A-T3e, A-T7, A-T9..A-T12 → A-T13 → A-T14
+A-T3e, A-T6, A-T7, A-T9..A-T12 → A-T13 → A-T14
 A-T3e → A-T15 → (A-T16 ∥ A-T17 ∥ A-T18 ∥ A-T19 ∥ A-T20) → A-T21
 A-T1 → A-T22 → A-T23 → A-T24
 A-T23 + A-T30 → A-T25 (human) → A-T8 (human) → A-T26 (human)
@@ -81,23 +81,27 @@ A-T3e → A-T30;  A-T13 + A-T15 → A-T29
   - Quebra da antiga A-T3 (G4: o PR único passava de 400 linhas). Vale o mesmo `follow` em A-T3a…A-T3e: ADR-02; AGENTS.md (regras do produto).
   - files: criar `src/finapp/db/__init__.py`, `src/finapp/db/session.py`, `tests/db/test_session.py`, `tests/test_architecture.py`; editar `src/finapp/cli.py` (trocar `import psycopg` por `finapp.db.DatabaseError`)
   - inputs/outputs:
-    - `session.py`: `init_pool(db_url: str) -> None` e `close_pool() -> None` (pool do `psycopg_pool`, `prepare_threshold=None` por causa do pooler em modo *transaction*); `@contextmanager user_session(user_id: UUID) -> Iterator[Connection]` (abre a transação, `SELECT set_config('app.user_id', %s, true)`, commit no sucesso e rollback no erro; `user_id` que não seja `UUID` → `TypeError`); `@contextmanager system_session() -> Iterator[Connection]` (transação sem `app.user_id`), usado **só** por `sync_runs`, `finapp_user_by_email` e `finapp_sync_user_ids`.
+    - `session.py`: `init_pool(db_url: str) -> None` e `close_pool() -> None` (pool do `psycopg_pool`, `prepare_threshold=None` por causa do pooler em modo *transaction*); `@contextmanager user_session(user_id: UUID) -> Iterator[Connection]` (abre a transação, `SELECT set_config('app.user_id', %s, true)`, commit no sucesso e rollback no erro; `user_id` que não seja `UUID` → `TypeError`); `@contextmanager system_session() -> Iterator[Connection]` (transação sem `app.user_id`), usado **só** por `sync_runs`, `finapp_user_by_email`, `finapp_sync_user_ids` (pool do sync) e o `SELECT 1` do `/readyz` (A-T15).
     - `db/__init__.py`: reexporta `init_pool`, `close_pool`, `user_session`, `system_session` e `DatabaseError` (= `psycopg.Error`), para nada fora de `db/` importar `psycopg`.
-    - `tests/db/test_session.py`: conecta **de verdade** como `finapp_app` (a fixture põe uma senha fictícia gerada no teste e a remove no fim). Dois usuários: cada sessão só vê as linhas do seu usuário; erro dentro da sessão desfaz tudo; o `app.user_id` não vaza para a sessão seguinte na mesma conexão do pool; `system_session` não vê linhas de usuário.
+    - `tests/db/test_session.py`: conecta **de verdade** por um papel de login temporário criado pela fixture (`NOBYPASSRLS`, membro de `finapp_app`, senha fictícia gerada no teste) e apagado no fim; o teste **não** altera `finapp_app` nem outro papel compartilhado da instância. Dois usuários: cada sessão só vê as linhas do seu usuário; erro dentro da sessão desfaz tudo; o `app.user_id` não vaza para a sessão seguinte na mesma conexão do pool; `system_session` não vê linhas de usuário.
     - `tests/test_architecture.py`: falha se `psycopg`/`psycopg_pool` for importado fora de `src/finapp/db/`, se `httpx` for importado fora de `providers/pluggy.py` e `notify/resend.py`, ou se qualquer módulo em `rules/` importar `finapp.db`, `httpx` ou `psycopg` (análise com `ast`).
   - do not touch: `src/finapp/db/migrations/`
   - done when: `user_session` aplica o RLS (teste com dois usuários) e o teste de arquitetura passa — test: `pytest tests/db/test_session.py tests/test_architecture.py -q`
 
-- [ ] **A-T3b Migração 0003 e repositórios de usuários, conexões e camada bruta** — covers [R1, R5, NF12, ADR-02, ADR-04] — tier: strong — (depends on A-T3a)
-  - files: criar `src/finapp/db/migrations/0003_e1_access.sql`, `src/finapp/db/repos/__init__.py`, `src/finapp/db/repos/users.py`, `src/finapp/db/repos/connections.py`, `src/finapp/db/repos/raw.py`, `tests/db/test_repos_core.py`
+- [ ] **A-T3b Migração 0003 e repositórios de usuários, conexões e camada bruta** — covers [R1, R5, R19, NF12, NF17, ADR-02, ADR-04] — tier: strong — (depends on A-T3a)
+  - files: criar `src/finapp/db/migrations/0003_e1_access.sql`, `src/finapp/db/repos/__init__.py`, `src/finapp/db/repos/users.py`, `src/finapp/db/repos/connections.py`, `src/finapp/db/repos/raw.py`, `tests/db/test_repos_core.py`, `tests/db/test_access.py`
   - inputs/outputs:
-    - `0003_e1_access.sql` (migração nova; nunca editar as anteriores): `unique (user_id, provider_item_id)` em `connections`; `unique nulls not distinct (user_id, provider_category)` em `provider_category_map` (o seed da A-T13 precisa ser idempotente); função `finapp_sync_user_ids() returns setof uuid`, `security definer` com `search_path` fixo, `execute` só para `finapp_app` (a rodada de sincronização percorre os usuários antes de existir `app.user_id`; devolve só ids).
+    - `0003_e1_access.sql` (migração nova; nunca editar as anteriores). Roda no bootstrap da A-T25 com o administrador, como a `0000`:
+      - papel `finapp_sync` (`LOGIN NOBYPASSRLS`, membro de `finapp_app` para herdar o DML; criado se não existir, sem senha: o **dono** define a senha na A-T25, como a do migrator). É o papel do job `finapp-sync`; o web continua com `finapp_app`.
+      - o resto como `finapp_migrator` (`set local role`): `unique (user_id, provider_item_id)` em `connections`; coluna `connections.error_since timestamptz` (início do episódio de erro atual, para a deduplicação da A-T14); `unique nulls not distinct (user_id, provider_category)` em `provider_category_map` (o seed da A-T13 precisa ser idempotente).
+      - função `finapp_sync_user_ids() returns setof uuid`: dona `finapp_migrator` (lê `users` pela `p_login_lookup` da 0001), `security definer`, `set search_path = pg_catalog, public, pg_temp`, referência a `public.users`; `revoke execute ... from public` e `grant execute` **só** a `finapp_sync`. Devolve só ids.
+    - `tests/db/test_access.py`: atributos de `finapp_sync`; dona, `search_path`, `prosecdef` e grants efetivos da função (`finapp_sync` executa; `finapp_app`, `PUBLIC`, `anon` e `authenticated` não); o retorno é só `uuid`; reaplicar a 0003 sobre papéis que já existem não falha.
     - Regras de todos os repositórios (A-T3b…A-T3e): funções tipadas que recebem `conn` e usam SQL parametrizado (nunca f-string com valor); retornos em modelos Pydantic; o `user_id` gravado vem de `current_setting('app.user_id')` no próprio SQL, nunca de parâmetro.
-    - `users.py`: `id_by_email(conn, email) -> UUID | None` (via `finapp_user_by_email`), `sync_user_ids(conn) -> list[UUID]` (via `finapp_sync_user_ids`), `get_current(conn) -> User | None`.
-    - `connections.py`: `upsert_connection(conn, provider_item_id, institution, status, provider_updated_at) -> Connection` (chave `provider_item_id`), `list_connections(conn)`, `get_connection(conn, id)`, `mark_success(conn, id, at)`, `mark_error(conn, id, message)`, `set_error_notified(conn, id, at)`.
+    - `users.py`: `id_by_email(conn, email) -> UUID | None` (via `finapp_user_by_email`), `sync_user_ids(conn) -> list[UUID]` (via `finapp_sync_user_ids`; só no pool do sync), `get_current(conn) -> User | None`.
+    - `connections.py`: `upsert_connection(conn, provider_item_id, institution, status, provider_updated_at) -> Connection` (chave `provider_item_id`), `list_connections(conn)`, `get_connection(conn, id)`, `mark_success(conn, id, at)` (limpa `last_error` e `error_since`), `mark_error(conn, id, message, at)` (grava `last_error` e `error_since = coalesce(error_since, at)`: o episódio continua até o próximo sucesso), `set_error_notified(conn, id, at)`.
     - `raw.py`: `upsert_raw(conn, connection_id, entity, provider_id, payload) -> None` (chave `(connection_id, entity, provider_id)`; atualiza `payload` e `fetched_at`).
   - do not touch: `0000`…`0002`
-  - done when: `upsert_connection` duas vezes com o mesmo item dá uma linha; um usuário não vê nem altera a conexão do outro; `sync_user_ids` devolve os dois usuários em `system_session` — test: `pytest tests/db/test_repos_core.py -q`
+  - done when: `upsert_connection` duas vezes com o mesmo item dá uma linha; um usuário não vê nem altera a conexão do outro; `sync_user_ids` devolve os dois usuários em `system_session` como `finapp_sync` e falha como `finapp_app`; `error_since` não muda entre falhas seguidas e zera no sucesso — test: `pytest tests/db/test_repos_core.py tests/db/test_access.py -q`
 
 - [ ] **A-T3c Repositório de contas, faturas e empréstimos** — covers [R2, R14, R15, ADR-04] — tier: strong — (depends on A-T3b)
   - files: criar `src/finapp/db/repos/accounts.py`, `tests/db/test_repos_accounts.py`
@@ -107,19 +111,19 @@ A-T3e → A-T30;  A-T13 + A-T15 → A-T29
 - [ ] **A-T3d Repositório de transações** — covers [R4, R7, R8, R9, NF8, ADR-04] — tier: strong — (depends on A-T3c)
   - files: criar `src/finapp/db/repos/transactions.py`, `tests/db/test_repos_transactions.py`
   - inputs/outputs:
-    - `upsert_transaction(conn, account_id, tx: TxIn) -> Literal["inserted", "updated", "unchanged"]` (chave `(account_id, provider_tx_id)`). Grava só os campos do provedor (`date`, `amount`, `description`, `provider_category`, `status`, `bill_id`, `installment_no`, `installment_total`) e limpa `removed_at`; "unchanged" quando nada mudou (idempotência da A-T13).
+    - `upsert_transaction(conn, account_id, tx: TxIn) -> Upserted` (`id: UUID` local + `outcome: Literal["inserted", "updated", "unchanged"]`; chave `(account_id, provider_tx_id)`). Grava só os campos do provedor (`date`, `amount`, `description`, `provider_category`, `status`, `bill_id`, `installment_no`, `installment_total`) e limpa `removed_at`; "unchanged" quando nada mudou (idempotência da A-T13).
     - `set_derived(conn, tx_id, merchant_norm, competence_month, purchase_key)`; `set_category(conn, tx_id, category_id, source)` e `set_internal(conn, tx_id, kind, source, pair_id)`: com `source` diferente de `"user"`, **não** sobrescrevem uma escolha `user` (devolvem `False`).
-    - `get_transaction(conn, id)`, `list_month(conn, month) -> list[Transaction]` (por `coalesce(competence_month, mês de date)`), `list_by_purchase_key(conn, key)`, `active_provider_ids(conn, account_id, since) -> set[str]`, `mark_removed(conn, account_id, provider_tx_ids) -> int`.
-  - done when: upsert repetido devolve "unchanged"; pending → posted atualiza a mesma linha; a categoria `user` sobrevive a `set_category(..., "rule")`; `mark_removed` marca só as do usuário — test: `pytest tests/db/test_repos_transactions.py -q`
+    - `get_transaction(conn, id)`, `get_by_provider_id(conn, account_id, provider_tx_id)`, `list_month(conn, month) -> list[Transaction]` (por `coalesce(competence_month, mês de date)`), `list_by_purchase_key(conn, key)`, `active_provider_ids(conn, account_id, since) -> set[str]`, `mark_removed(conn, account_id, provider_tx_ids) -> int`.
+  - done when: upsert repetido devolve "unchanged" e o mesmo `id`, inclusive depois de `set_derived` mudar a competência; pending → posted atualiza a mesma linha; a categoria `user` sobrevive a `set_category(..., "rule")`; `mark_removed` marca só as do usuário — test: `pytest tests/db/test_repos_transactions.py -q`
 
 - [ ] **A-T3e Repositórios de categorias, regras, alertas e rodadas** — covers [R6, R7, R9, NF20, ADR-04] — tier: strong — (depends on A-T3d)
   - files: criar `src/finapp/db/repos/categories.py`, `src/finapp/db/repos/rules.py`, `src/finapp/db/repos/alerts.py`, `src/finapp/db/repos/sync_runs.py`, `tests/db/test_repos_misc.py`
   - inputs/outputs:
-    - `categories.py`: `ensure_categories(conn, names, is_default) -> dict[str, UUID]` (idempotente, sem diferenciar maiúsculas), `list_categories(conn, include_archived=False)`, `create_category`, `rename_category`, `archive_category`; `upsert_provider_map(conn, provider_category, category_name)` e `provider_map(conn) -> dict[str, str]` (mapa do usuário por cima do global).
+    - `categories.py`: `ensure_categories(conn, names, is_default) -> dict[str, UUID]` (idempotente, sem diferenciar maiúsculas), `list_categories(conn, include_archived=False)`, `create_category`, `rename_category`, `archive_category`, `merge_categories(conn, origem, destino) -> None` (numa transação, move para o destino as transações, as regras e as linhas do mapa **do usuário** da origem, em todo o histórico, e arquiva a origem; o mapa global não muda); `upsert_provider_map(conn, provider_category, category_name)` e `provider_map(conn) -> dict[str, str]` (mapa do usuário por cima do global).
     - `rules.py`: `upsert_rule(conn, merchant_norm, category_id, source_tx_id) -> Rule` (chave `(user_id, merchant_norm)`), `list_rules(conn)`.
     - `alerts.py`: `record_alert(conn, kind, dedupe_key) -> bool` (`True` só na primeira vez: `on conflict do nothing`).
     - `sync_runs.py` (só `system_session`): `start_run(conn) -> UUID`, `finish_run(conn, id, status, stats: dict[str, int])` (só contagens: NF6).
-  - done when: `ensure_categories` repetido não duplica; `record_alert` devolve `True` uma vez só; o mapa do usuário vence o global — test: `pytest tests/db/test_repos_misc.py -q`
+  - done when: `ensure_categories` repetido não duplica; `record_alert` devolve `True` uma vez só; o mapa do usuário vence o global; `merge_categories` move transações de dois meses e regras, arquiva a origem, não toca no outro usuário nem no mapa global — test: `pytest tests/db/test_repos_misc.py -q`
 
 - [ ] **A-T4 Suíte de isolamento por tabela + job de banco no CI** — covers [R19, NF17, RK4] — tier: strong — (depends on A-T3e)
   - files: criar `tests/db/test_isolation.py`; editar `tests/db/conftest.py` (criado na A-T2a: reaproveitar as fixtures de banco descartável) e `.github/workflows/ci.yml` (criar se não existir: job `quality` = `python scripts/check.py` sem banco, e job `db` com `services: postgres:16`, `finapp migrate` e `pytest tests/db`)
@@ -210,23 +214,23 @@ A-T3e → A-T30;  A-T13 + A-T15 → A-T29
 
 ## Sincronização e alertas
 
-- [ ] **A-T13 Rodada de sincronização** — covers [R2, R3, R4, R5, R7, R8, R9, NF6, NF8, NF12, ADR-04] — tier: strong — (depends on A-T3e, A-T7, A-T9, A-T10, A-T11, A-T12)
+- [ ] **A-T13 Rodada de sincronização** — covers [R2, R3, R4, R5, R7, R8, R9, NF6, NF8, NF12, ADR-04] — tier: strong — (depends on A-T3e, A-T6, A-T7, A-T9, A-T10, A-T11, A-T12)
   - files: criar `src/finapp/sync/__init__.py`, `src/finapp/sync/runner.py`, `src/finapp/sync/seed.py`, `tests/sync/test_runner.py`; editar `src/finapp/cli.py` (`sync [--connection ID] [--provider fake|pluggy]`)
   - inputs/outputs:
-    - `run(provider: DataProvider, today: date) -> RunStats`, seguindo os passos 1–6 de `design.md` → "Rodada de sincronização". Janela: 1ª vez = `today − 365 dias`; depois, `last_success_at − 10 dias`. Transação ausente no provedor dentro da janela → `removed_at`. Ignorar contas `investment`/`other`. Cada conexão em `try/except`: o erro vai para `connections.last_error` (mensagem genérica) e não interrompe as outras.
+    - `run(provider: DataProvider, today: date) -> RunStats`, seguindo os passos 1–6 de `design.md` → "Rodada de sincronização". O job conecta como `finapp_sync` (`FINAPP_DB_URL` = secret `db-url-sync`): lista os usuários com `users.sync_user_ids` em `system_session` e processa cada um em `user_session`. Janela: 1ª vez = `today − 365 dias`; depois, `last_success_at − 10 dias`. Transação ausente no provedor dentro da janela → `removed_at`. Ignorar contas `investment`/`other`. Cada conexão em `try/except`: o erro vai para `connections.last_error` (mensagem genérica) e não interrompe as outras.
     - `seed.py`: na 1ª conexão de um usuário, cria as categorias padrão e o mapa do `provider_category_map.yaml` **para esse usuário** (`user_id` = usuário; o app não grava linhas globais, A-T2d) (idempotente).
     - Gravar em `raw_records` antes de normalizar. Nunca sobrescrever `category_source='user'` nem `internal_source='user'`.
   - follow: ADR-04; AGENTS.md (acesso só por `user_session`)
   - done when: com `FakeProvider` + Postgres local, (1) a 1ª rodada importa tudo, (2) a 2ª rodada não muda nada (idempotência: contagens iguais e nenhum `updated`), (3) pending → posted atualiza a mesma linha, (4) o estorno ganha `removed_at`, (5) a edição manual sobrevive, (6) a conexão com erro não bloqueia a outra — test: `pytest tests/sync/test_runner.py -q`
 
 - [ ] **A-T14 E-mail e alerta de falha de conexão** — covers [R5, NF20, ADR-09] — tier: standard — (depends on A-T13)
-  - files: criar `src/finapp/notify/__init__.py`, `src/finapp/notify/resend.py`, `src/finapp/notify/alerts.py`, `src/finapp/templates/email/connection_error.txt`, `tests/notify/test_alerts.py`
+  - files: criar `src/finapp/notify/__init__.py`, `src/finapp/notify/resend.py`, `src/finapp/notify/alerts.py`, `src/finapp/templates/email/connection_error.txt`, `tests/notify/test_alerts.py`; editar `src/finapp/sync/runner.py` (chamar os alertas no fim da rodada)
   - inputs/outputs:
     - `resend.send(api_key: str, to: str, subject: str, text: str) -> None` (`POST https://api.resend.com/emails`). É o único módulo que envia e-mail.
-    - `alerts.connection_errors(conn, user_id, sender: Callable) -> int`: para cada conexão em erro sem `alert_log` (`kind='connection_error'`, `dedupe_key=<connection_id>:<data do último erro>`), envia um e-mail com a instituição e a data e grava o log. Chamado ao fim de `sync.run`.
+    - `alerts.connection_errors(conn, user_id, sender: Callable) -> int`: para cada conexão em erro sem `alert_log` (`kind='connection_error'`, `dedupe_key=<connection_id>:<error_since em ISO 8601>`, ou seja, um por episódio de erro, que só termina num sucesso: A-T3b), envia um e-mail com a instituição e a data e grava o log. Chamado ao fim de `sync.run` (esta tarefa edita `src/finapp/sync/runner.py` só para essa chamada).
     - Em `env != "prod"`, o `sender` padrão só registra num log local (não envia).
   - follow: ADR-09
-  - done when: o mesmo erro em duas rodadas gera **um** e-mail; um erro novo depois do sucesso gera outro — test: `pytest tests/notify/test_alerts.py -q`
+  - done when: o mesmo erro em duas rodadas gera **um** e-mail, mesmo atravessando a meia-noite; um erro novo depois do sucesso gera outro, mesmo no mesmo dia — test: `pytest tests/notify/test_alerts.py -q`
 
 ## Web (E1)
 
@@ -280,7 +284,7 @@ A-T3e → A-T30;  A-T13 + A-T15 → A-T29
 
 - [ ] **A-T23 Terraform** — covers [ADR-01, ADR-04, ADR-10, ADR-11, NF23] — tier: strong — (depends on A-T22)
   - files: criar `infra/` (`versions.tf`, `variables.tf`, `apis.tf`, `state.tf`, `service_accounts.tf`, `iam.tf`, `wif.tf`, `registry.tf`, `secrets.tf`, `run.tf` (service `finapp-web` + jobs `finapp-sync` e `finapp-migrate`), `scheduler.tf`, `monitoring.tf`, `budget.tf`, `outputs.tf`, `terraform.tfvars.example`, `README.md`), `infra/scripts/plan_summary.py`; editar `.github/workflows/ci.yml` (job `terraform`: fmt, validate) e criar `.github/workflows/infra.yml` (plan no PR com resumo sem valores; apply na `main` com o environment `prod`)
-  - inputs/outputs: seguir o padrão de `D:\projects\linkedin-job-agent\infra\` (app.tf, run.tf, scheduler.tf, wif.tf, secrets.tf) e de `D:\projects\roadmap-site\infra\` (state, plan_summary), com estas diferenças: região `us-east1`; `finapp-web` com `iap_enabled = true`, `min=0`, `max=1`, `cpu_idle=true`; jobs sem retry; Scheduler `0 6,11,16,21 * * *` em `America/Sao_Paulo` para `finapp-sync`; secrets (só containers): `pluggy-client-id`, `pluggy-client-secret`, `db-url-app`, `db-url-migrator`, `resend-api-key`; SAs `finapp-web` e `finapp-sync` (acesso só aos seus secrets) e `finapp-migrate` (só `db-url-migrator`); alerta no Monitoring para falha do job ou nenhuma execução com sucesso em 26 h; `google_billing_budget` de US$ 1 (se a identidade de apply não puder, documentar no `infra/README.md`); variável `iap_members` (lista de e-mails) → `roles/iap.httpsResourceAccessor`.
+  - inputs/outputs: seguir o padrão de `D:\projects\linkedin-job-agent\infra\` (app.tf, run.tf, scheduler.tf, wif.tf, secrets.tf) e de `D:\projects\roadmap-site\infra\` (state, plan_summary), com estas diferenças: região `us-east1`; `finapp-web` com `iap_enabled = true`, `min=0`, `max=1`, `cpu_idle=true`; jobs sem retry; Scheduler `0 6,11,16,21 * * *` em `America/Sao_Paulo` para `finapp-sync`; secrets (só containers): `pluggy-client-id`, `pluggy-client-secret`, `db-url-app`, `db-url-sync`, `db-url-migrator`, `resend-api-key`; SAs `finapp-web` (`db-url-app`) e `finapp-sync` (`db-url-sync`), cada uma com acesso só aos seus secrets e `finapp-migrate` (só `db-url-migrator`); alerta no Monitoring para falha do job ou nenhuma execução com sucesso em 26 h; `google_billing_budget` de US$ 1 (se a identidade de apply não puder, documentar no `infra/README.md`); variável `iap_members` (lista de e-mails) → `roles/iap.httpsResourceAccessor`.
   - follow: ADR-01, ADR-04, ADR-10, ADR-11
   - do not touch: `src/`
   - done when: `terraform fmt -check` e `terraform validate` passam no CI; o plan resumido no PR não mostra valores — test: job `terraform` verde
@@ -295,7 +299,7 @@ A-T3e → A-T30;  A-T13 + A-T15 → A-T29
   - passos (registrar cada um em `docs/bootstrap.md`, **sem valores**):
     1. GCP: criar o projeto dedicado, vincular o billing e aplicar o bootstrap do state/WIF localmente com a conta do dono (como em `roadmap-site/docs/infra-bootstrap.md`).
     2. OAuth client do IAP criado à mão no Google Auth Platform (público External, modo teste; *test users* = dono, depois os convidados), como no job-agent (design da spec 012, "T-140 results").
-    3. Supabase: projeto na região `us-east-1`; **desligar a Data API**; gerar as senhas de `finapp_app` e `finapp_migrator` (o **dono** gera e digita; os papéis só passam a existir no bootstrap abaixo); obter as URLs do pooler em modo transaction. **Bootstrap do banco (uma vez):** o dono roda `finapp migrate` com a URL do papel administrador (`postgres`) e `FINAPP_APP_DB_PASSWORD`. Isso aplica **todas** as migrações pendentes: a `0000` cria os papéis e passa a `schema_migrations` para o `finapp_migrator`, e as seguintes já criam as tabelas como `finapp_migrator` (`set local role`). Em seguida o dono define a senha do migrator (`alter role finapp_migrator password ...`, digitada por ele no SQL Editor) e **valida a conexão pelo pooler** com `db-url-migrator` antes do 1º deploy. Daí em diante o job `finapp-migrate` conecta como `finapp_migrator` e aplica só as novas, sem a senha do app.
+    3. Supabase: projeto na região `us-east-1`; **desligar a Data API**; gerar as senhas de `finapp_app`, `finapp_migrator` e `finapp_sync` (o **dono** gera e digita; os papéis só passam a existir no bootstrap abaixo); obter as URLs do pooler em modo transaction. **Bootstrap do banco (uma vez):** o dono roda `finapp migrate` com a URL do papel administrador (`postgres`) e `FINAPP_APP_DB_PASSWORD`. Isso aplica **todas** as migrações pendentes: a `0000` cria os papéis e passa a `schema_migrations` para o `finapp_migrator`, e as seguintes já criam as tabelas como `finapp_migrator` (`set local role`). Em seguida o dono define as senhas do migrator e do sync (`alter role finapp_migrator password ...` e `alter role finapp_sync password ...`, digitadas por ele no SQL Editor) e **valida a conexão pelo pooler** com `db-url-migrator` antes do 1º deploy. Daí em diante o job `finapp-migrate` conecta como `finapp_migrator` e aplica só as novas, sem a senha do app.
     4. Pluggy: conta no dashboard, Development Application e conector MeuPluggy adicionado; o dono conecta os próprios bancos no meu.pluggy.ai.
     5. Resend: conta e chave de API (domínio de teste no piloto).
     6. O dono grava os valores com `gcloud secrets versions add <nome> --data-file=-` **no próprio terminal**.
@@ -324,8 +328,10 @@ A-T3e → A-T30;  A-T13 + A-T15 → A-T29
   - done when: em ambiente limpo, `finapp dev` sobe o app com 2 meses de dados fictícios; recusa uma URL remota — test: `pytest tests/test_cli_dev.py -q`
 
 - [ ] **A-T30 Gestão de usuários pelo CLI** — covers [R18 (parcial E1), R21 (base)] — tier: standard — (depends on A-T3e)
-  - files: editar `src/finapp/cli.py` (`user invite EMAIL [--name] [--owner]`, `user list`); criar `src/finapp/users.py`, `tests/test_users.py` e, só se a policy for necessária, `src/finapp/db/migrations/0004_users_admin.sql` (ou o próximo número livre)
-  - inputs/outputs: `invite` cria a linha em `users` (e-mail normalizado em minúsculas) e imprime o lembrete "adicione o e-mail em `iap_members` (Terraform) e como test user do OAuth". Usa `system_session` só para o `INSERT` em `users` (adicionar uma policy de INSERT para o `finapp_migrator` se necessário, **numa migração nova `0004_users_admin.sql`** (ou o próximo número livre), nunca editando as anteriores).
+  - files: editar `src/finapp/cli.py` (`user invite EMAIL [--name] [--owner]`, `user list`); criar `src/finapp/db/admin.py`, `src/finapp/db/migrations/0004_users_admin.sql`, `src/finapp/users.py`, `tests/test_users.py`
+  - inputs/outputs: `invite` cria a linha em `users` (e-mail normalizado em minúsculas) e imprime o lembrete "adicione o e-mail em `iap_members` (Terraform) e como test user do OAuth". Roda como job avulso com `db-url-migrator` (exceção administrativa, design "Papéis do Postgres").
+    - `db/admin.py`: `admin_session(db_url)` (conexão própria, fora do pool do app, só para o CLI), `invite_user(conn, email, display_name, role) -> User` (`on conflict` no e-mail: idempotente) e `list_users(conn) -> list[User]`. Só `users.py`/`cli.py` usam este módulo.
+    - `0004_users_admin.sql`: como `finapp_migrator`, policy `p_admin_insert on users for insert to finapp_migrator with check (true)` (a `p_login_lookup` da 0001 só dá `SELECT`); sem `UPDATE`/`DELETE`.
   - done when: `invite` é idempotente; e-mails com caixa diferente não duplicam — test: `pytest tests/test_users.py -q`
 
 ## Épicos E2 e E3 (detalhar depois do aceite da E1)
