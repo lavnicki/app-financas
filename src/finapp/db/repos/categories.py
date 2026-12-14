@@ -116,6 +116,10 @@ def merge_categories(conn: Connection[Any], origem: UUID, destino: UUID) -> None
         conn.execute(
             "update transactions set category_id = %s where category_id = %s", (destino, origem)
         )
+        conn.execute(  # a escolha direta guardada (0005, A-T3g) também segue a junção
+            "update transactions set user_category_id = %s where user_category_id = %s",
+            (destino, origem),
+        )
         conn.execute(
             "update category_rules set category_id = %s where category_id = %s",
             (destino, origem),
