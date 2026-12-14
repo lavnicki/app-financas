@@ -31,11 +31,8 @@ def upsert_connection(
     institution: str | None,
     status: str,
 ) -> ProviderConnection:
-    """Cria ou atualiza pela chave `(usuário, provider_item_id)`.
-
-    Não mexe em `provider_updated_at`: só `mark_success` grava a data do item importada, senão
-    recadastrar um item faria a próxima rodada pular a importação (A-T13).
-    """
+    """Cria ou atualiza pela chave `(usuário, provider_item_id)`. Não mexe em
+    `provider_updated_at` (só `mark_success`): recadastrar não faz a rodada pular o item."""
     with conn.cursor(row_factory=class_row(ProviderConnection)) as cur:
         row = cur.execute(
             "insert into connections"

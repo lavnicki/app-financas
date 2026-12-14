@@ -31,6 +31,11 @@ alter table connections add column error_since timestamptz,
 alter table provider_category_map
   add constraint provider_category_map_key unique nulls not distinct (user_id, provider_category);
 
+-- `installment`: categoria herdada de outra parcela da compra (protegida, fora do M1).
+alter table transactions drop constraint transactions_category_source_check,
+  add constraint transactions_category_source_check check (
+    category_source in ('map', 'rule', 'user', 'default', 'installment'));
+
 -- ---------------------------------------------------------------- lista de usuários do sync
 
 -- A rodada percorre os usuários antes de existir `app.user_id`. Dona `finapp_migrator`, que lê
