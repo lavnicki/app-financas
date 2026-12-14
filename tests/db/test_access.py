@@ -48,11 +48,13 @@ def test_so_o_sync_executa_a_funcao(conn: psycopg.Connection) -> None:
 
 
 def test_chaves_novas(conn: psycopg.Connection) -> None:
-    nomes = conn.execute(
-        "select conname from pg_constraint where conname in"
-        " ('connections_user_item_key', 'provider_category_map_key') order by 1"
-    ).fetchall()
-    assert nomes == [("connections_user_item_key",), ("provider_category_map_key",)]
+    chaves = (
+        "categories_user_default_key",
+        "connections_user_item_key",
+        "provider_category_map_key",
+    )
+    sql_ = "select count(*) from pg_constraint where conname = any(%s)"
+    assert conn.execute(sql_, (list(chaves),)).fetchone() == (3,)
     # `nulls not distinct`: nem as linhas globais (user_id nulo) duplicam.
     conn.execute("insert into provider_category_map values ('x', 'X', null)")
     with pytest.raises(psycopg.errors.UniqueViolation):

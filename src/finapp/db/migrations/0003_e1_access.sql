@@ -23,11 +23,13 @@ set local role finapp_migrator;
 
 -- ---------------------------------------------------------------- chaves e colunas
 
-alter table connections
+-- `error_since`: início do episódio de erro atual; igual entre falhas seguidas, zera no sucesso.
+alter table connections add column error_since timestamptz,
   add constraint connections_user_item_key unique (user_id, provider_item_id);
 
--- Início do episódio de erro atual: igual entre falhas seguidas, zera no sucesso (A-T14).
-alter table connections add column error_since timestamptz;
+-- Chave estável da categoria padrão: o seed acha a categoria mesmo depois de renomeada.
+alter table categories add column default_key text,
+  add constraint categories_user_default_key unique (user_id, default_key);
 
 -- `nulls not distinct`: também não duplica as linhas globais (user_id nulo).
 alter table provider_category_map

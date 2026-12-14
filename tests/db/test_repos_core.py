@@ -25,19 +25,14 @@ def dois_usuarios(conn: psycopg.Connection) -> None:
     )
 
 
-def test_login_por_email_sem_sessao_de_usuario(conn: psycopg.Connection, as_app: AsApp) -> None:
-    as_app(None)
+def test_login_por_email_e_usuario_da_sessao(conn: psycopg.Connection, as_app: AsApp) -> None:
+    as_app(None)  # antes de existir `app.user_id`
     assert users.id_by_email(conn, "A@Example.com") == A
     assert users.id_by_email(conn, "ninguem@example.com") is None
-
-
-def test_usuario_da_sessao(conn: psycopg.Connection, as_app: AsApp) -> None:
-    as_app(None)
     assert users.get_current(conn) is None
     as_app(B)
     atual = users.get_current(conn)
-    assert atual is not None
-    assert (atual.id, atual.email) == (B, "b@example.com")
+    assert (atual.id, atual.email) == (B, "b@example.com")  # type: ignore[union-attr]
 
 
 def test_lista_do_sync_so_para_o_finapp_sync(conn: psycopg.Connection) -> None:
@@ -79,27 +74,26 @@ def test_conexao_de_outro_usuario_fica_invisivel(conn: psycopg.Connection, as_ap
     assert intacta.last_success_at is intacta.last_error is intacta.error_notified_at is None
 
 
+def _estado(conn: psycopg.Connection, id: uuid.UUID) -> tuple[object, ...]:
+    c = connections.get_connection(conn, id)
+    assert c is not None
+    return (c.last_error, c.error_since, c.last_success_at, c.error_notified_at)
+
+
 def test_episodio_de_erro(conn: psycopg.Connection, as_app: AsApp) -> None:
     as_app(A)
     c = connections.upsert_connection(conn, "item-e", None, "LOGIN_ERROR", None)
+    t1, t2, t3 = (T0 + timedelta(hours=h) for h in (1, 2, 3))
     # Falhas seguidas, atravessando a meia-noite: o episódio é o mesmo.
     assert connections.mark_error(conn, c.id, "falha de login", T0)
-    assert connections.mark_error(conn, c.id, "falha de login", T0 + timedelta(hours=1))
-    lida = connections.get_connection(conn, c.id)
-    assert lida is not None
-    assert (lida.last_error, lida.error_since) == ("falha de login", T0)
+    assert connections.mark_error(conn, c.id, "falha de login", t1)
+    assert _estado(conn, c.id) == ("falha de login", T0, None, None)
     # Sucesso encerra; a falha seguinte abre outro episódio, mesmo no mesmo dia.
-    assert connections.mark_success(conn, c.id, T0 + timedelta(hours=2))
-    lida = connections.get_connection(conn, c.id)
-    assert lida is not None
-    assert (lida.last_error, lida.error_since) == (None, None)
-    assert lida.last_success_at == T0 + timedelta(hours=2)
-    connections.mark_error(conn, c.id, "outra", T0 + timedelta(hours=3))
-    connections.set_error_notified(conn, c.id, T0 + timedelta(hours=3))
-    lida = connections.get_connection(conn, c.id)
-    assert lida is not None
-    assert lida.error_since == T0 + timedelta(hours=3)
-    assert lida.error_notified_at == T0 + timedelta(hours=3)
+    assert connections.mark_success(conn, c.id, t2)
+    assert _estado(conn, c.id) == (None, None, t2, None)
+    connections.mark_error(conn, c.id, "outra", t3)
+    connections.set_error_notified(conn, c.id, t3)
+    assert _estado(conn, c.id) == ("outra", t3, t2, t3)
 
 
 def test_upsert_da_camada_bruta(conn: psycopg.Connection, as_app: AsApp) -> None:
