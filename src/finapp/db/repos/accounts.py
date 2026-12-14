@@ -133,6 +133,7 @@ def open_bill(conn: Connection[Any], account_id: UUID, today: date) -> Bill | No
 
 def upsert_loan(
     conn: Connection[Any],
+    connection_id: UUID,
     account_id: UUID,
     provider_loan_id: str,
     outstanding: Decimal | None,
@@ -141,29 +142,29 @@ def upsert_loan(
     installments_total: int | None,
     end_date: date | None,
 ) -> Loan:
-    """Atualiza só os campos do provedor: `manual_overrides` (edição do usuário) fica como está."""
+    """Acha o empréstimo pela conexão e pelo id do provedor, em qualquer conta da conexão.
+
+    Se existir, atualiza a mesma linha (inclusive movendo para `account_id`: o provedor pode
+    deixar de informar a conta, A-T13), preservando o `id` e `manual_overrides`. Assim a
+    dívida nunca aparece duas vezes (R14).
+    """
+    campos = (outstanding, installment_amount, installments_paid, installments_total, end_date)
     with conn.cursor(row_factory=class_row(Loan)) as cur:
         row = cur.execute(
-            "insert into loans (user_id, account_id, provider_loan_id, outstanding,"
-            " installment_amount, installments_paid, installments_total, end_date)"
-            " values (nullif(current_setting('app.user_id', true), '')::uuid,"
-            " %s, %s, %s, %s, %s, %s, %s)"
-            " on conflict (account_id, provider_loan_id) do update set"
-            " outstanding = excluded.outstanding,"
-            " installment_amount = excluded.installment_amount,"
-            " installments_paid = excluded.installments_paid,"
-            " installments_total = excluded.installments_total, end_date = excluded.end_date"
-            " returning *",
-            (
-                account_id,
-                provider_loan_id,
-                outstanding,
-                installment_amount,
-                installments_paid,
-                installments_total,
-                end_date,
-            ),
+            "update loans l set account_id = %s, outstanding = %s, installment_amount = %s,"
+            " installments_paid = %s, installments_total = %s, end_date = %s"
+            " from accounts a where a.id = l.account_id and a.connection_id = %s"
+            " and l.provider_loan_id = %s returning l.*",
+            (account_id, *campos, connection_id, provider_loan_id),
         ).fetchone()
+        if row is None:
+            row = cur.execute(
+                "insert into loans (user_id, account_id, provider_loan_id, outstanding,"
+                " installment_amount, installments_paid, installments_total, end_date)"
+                " values (nullif(current_setting('app.user_id', true), '')::uuid,"
+                " %s, %s, %s, %s, %s, %s, %s) returning *",
+                (account_id, provider_loan_id, *campos),
+            ).fetchone()
     assert row is not None
     return row
 

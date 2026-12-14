@@ -70,24 +70,41 @@ def test_fatura_em_aberto_e_upsert(conn: psycopg.Connection, conta_de_a: account
 def test_emprestimo_preserva_edicao_manual(
     conn: psycopg.Connection, conta_de_a: accounts.Account
 ) -> None:
-    acc = conta_de_a.id
-    loan = accounts.upsert_loan(conn, acc, "l-1", Decimal("900"), Decimal("100"), 1, 10, None)
+    acc, cx = conta_de_a.id, conta_de_a.connection_id
+    loan = accounts.upsert_loan(conn, cx, acc, "l-1", Decimal("900"), Decimal("100"), 1, 10, None)
     conn.execute(
         'update loans set manual_overrides = \'{"end_date": "2030-01-01"}\' where id = %s',
         (loan.id,),
     )
-    de_novo = accounts.upsert_loan(conn, acc, "l-1", Decimal("800"), Decimal("100"), 2, 10, None)
+    de_novo = accounts.upsert_loan(
+        conn, cx, acc, "l-1", Decimal("800"), Decimal("100"), 2, 10, None
+    )
     assert de_novo.id == loan.id
     assert de_novo.outstanding == Decimal("800")
     assert de_novo.manual_overrides == {"end_date": "2030-01-01"}
     assert [x.id for x in accounts.list_loans(conn)] == [loan.id]
 
 
+def test_emprestimo_muda_de_conta_sem_duplicar(
+    conn: psycopg.Connection, conta_de_a: accounts.Account
+) -> None:
+    cx = conta_de_a.connection_id
+    sintetica = accounts.upsert_account(conn, cx, "loan:l-1", "loan", None, None, None, None)
+    real = accounts.upsert_loan(conn, cx, conta_de_a.id, "l-1", Decimal("900"), *[None] * 4)
+    # Conta informada → nula (vai para a sintética) → informada de novo: sempre a mesma linha.
+    for conta, saldo in ((sintetica.id, "800"), (conta_de_a.id, "700")):
+        movido = accounts.upsert_loan(conn, cx, conta, "l-1", Decimal(saldo), *[None] * 4)
+        assert (movido.id, movido.account_id) == (real.id, conta)
+    assert [(x.id, x.outstanding) for x in accounts.list_loans(conn)] == [(real.id, Decimal("700"))]
+
+
 def test_outro_usuario_nao_ve_nem_grava(
     conn: psycopg.Connection, as_app: AsApp, conta_de_a: accounts.Account
 ) -> None:
     accounts.upsert_bill(conn, conta_de_a.id, "b-1", None, date(2026, 12, 10), None)
-    accounts.upsert_loan(conn, conta_de_a.id, "l-1", None, None, None, None, None)
+    accounts.upsert_loan(
+        conn, conta_de_a.connection_id, conta_de_a.id, "l-1", None, None, None, None, None
+    )
     as_app(B)
     assert accounts.list_accounts(conn) == []
     assert accounts.list_bills(conn, conta_de_a.id) == []
