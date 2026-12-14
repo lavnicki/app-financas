@@ -38,7 +38,7 @@ def conta(conn: psycopg.Connection, as_app: AsApp) -> uuid.UUID:
         "insert into users (id, email) values (%s, 'a@example.com'), (%s, 'b@example.com')", (A, B)
     )
     as_app(A)
-    c = connections.upsert_connection(conn, "item-a", None, "UPDATED", None)
+    c = connections.upsert_connection(conn, "item-a", None, "UPDATED")
     return accounts.upsert_account(conn, c.id, "acc", "credit_card", None, None, None, None).id
 
 
