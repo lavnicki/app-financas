@@ -117,9 +117,11 @@ def test_juntar_categorias(conn: psycopg.Connection, as_app: AsApp) -> None:
     assert categories.user_provider_map(conn) == {"Groceries": alvo}
     assert categories.default_ids(conn) == {"mercado": alvo, "outros": alvo}
     assert [c.name for c in categories.list_categories(conn)] == ["Outros"]
-    for origem, destino in ((de_b.id, alvo), (alvo, feira)):  # de outro usuário; arquivada
+    # De outro usuário; para uma arquivada; autojunção (criaria ciclo no fallback).
+    for origem, destino in ((de_b.id, alvo), (alvo, feira), (alvo, alvo)):
         with pytest.raises(LookupError):
             categories.merge_categories(conn, origem, destino)
+    assert categories.default_ids(conn) == {"mercado": alvo, "outros": alvo}
     as_app(B)
     assert [c.id for c in categories.list_categories(conn)] == [de_b.id]
     assert categories.user_provider_map(conn) == {"Groceries": de_b.id}
