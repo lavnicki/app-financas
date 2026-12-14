@@ -45,7 +45,6 @@ class Transaction(TxIn):
     purchase_key: str | None
     category_id: UUID | None
     category_source: CategorySource | None
-    user_category_seq: int | None
     internal_kind: InternalKind | None
     internal_source: InternalSource | None
     internal_pair_id: UUID | None
@@ -118,10 +117,10 @@ def set_category(
     conn: Connection[Any], tx_id: UUID, category_id: UUID | None, source: CategorySource
 ) -> bool:
     """`False` se a transação não existe para o usuário ou se a origem nova não pode trocar a
-    atual: `user` só cede a `user`; `installment` só a `user` ou `installment`. A edição `user`
-    trava antes as parcelas da compra (em ordem de id, como `purchases`) e ganha a próxima
-    `user_category_seq`. A categoria é travada (`for share`) e precisa estar ativa, senão
-    `LookupError`: uma junção ou um arquivamento concorrente espera esta gravação ou a recusa."""
+    atual: `user` só cede a `user`; `installment` só a `user` ou `installment`. A categoria é
+    travada (`for share`) e precisa estar ativa, senão `LookupError`: uma junção ou um
+    arquivamento concorrente espera esta gravação ou a recusa. A correção da tela (A-T18) passa
+    por `purchases.correct_category` (A-T3g), que registra a escolha e a propaga na compra."""
     if (
         category_id is not None
         and conn.execute(
@@ -131,19 +130,11 @@ def set_category(
         is None
     ):
         raise LookupError("categoria inexistente ou arquivada")
-    if source == "user":
-        conn.execute(
-            "select id from transactions where id = %s or purchase_key ="
-            " (select purchase_key from transactions where id = %s) order by id for update",
-            (tx_id, tx_id),
-        )
     cur = conn.execute(
-        "update transactions set category_id = %s, category_source = %s, user_category_seq ="
-        " case when %s = 'user' then nextval('transactions_user_category_seq')"
-        " else user_category_seq end where id = %s and ("
+        "update transactions set category_id = %s, category_source = %s where id = %s and ("
         " %s = 'user' or category_source is null or category_source not in ('user', 'installment')"
         " or (category_source = 'installment' and %s = 'installment'))",
-        (category_id, source, source, tx_id, source, source),
+        (category_id, source, tx_id, source, source),
     )
     return cur.rowcount == 1
 
