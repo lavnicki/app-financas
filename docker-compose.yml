@@ -1,0 +1,16 @@
+# Postgres local para desenvolvimento e testes. Só para uso local: usuário e senha são fictícios.
+# Subir: docker compose up -d db | Parar: docker compose down | Shell: docker compose exec db psql -U finapp
+services:
+  db:
+    image: postgres:16
+    ports:
+      - "127.0.0.1:5433:5432"
+    environment:
+      POSTGRES_USER: finapp
+      POSTGRES_PASSWORD: finapp
+      POSTGRES_DB: finapp
+    volumes:
+      - finapp-db:/var/lib/postgresql/data
+
+volumes:
+  finapp-db:
