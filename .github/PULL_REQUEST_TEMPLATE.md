@@ -1,4 +1,4 @@
-<!-- fabrica: v0.1.3 -->
+<!-- fabrica: v0.1.4 -->
 Task: T-xx
 Requisitos:
 Builder: <executor>/<modelo>
