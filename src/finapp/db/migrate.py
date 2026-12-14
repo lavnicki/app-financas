@@ -7,14 +7,13 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import psycopg
-from psycopg import sql
 
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 
 _FILE_RE = re.compile(r"^(\d{4})_[a-z0-9_]+\.sql$")
 # `:'nome'`, mas não `::'...'` (cast) nem `':'` dentro de literal.
 _PARAM_RE = re.compile(r"(?<![:'\w]):'([a-z_][a-z0-9_]*)'")
-# Chave fixa do advisory lock: impede duas execuções de `finapp migrate` ao mesmo tempo.
+# Chave do advisory lock: duas execuções de `finapp migrate` não aplicam ao mesmo tempo.
 _LOCK_KEY = 4_243_001
 
 
@@ -62,32 +61,29 @@ def apply(
     if not conn.autocommit:
         raise ValueError("apply() exige conexão em autocommit")
     values: Mapping[str, str | None] = params or {}
-    conn.execute(
-        "create table if not exists schema_migrations ("
-        " version text primary key,"
-        " applied_at timestamptz not null default now())"
-    )
-    conn.execute("select pg_advisory_lock(%s)", [_LOCK_KEY])
-    try:
-        applied = {row[0] for row in conn.execute("select version from schema_migrations")}
-        done: list[str] = []
-        for path in list_migrations(migrations_dir):
-            version = path.name[:4]
-            if version in applied:
+    # Só lock de transação: o pooler do Supabase (modo transaction) não garante a mesma conexão
+    # entre transações, e um lock de sessão poderia ficar preso.
+    with conn.transaction():
+        conn.execute("select pg_advisory_xact_lock(%s)", [_LOCK_KEY])
+        conn.execute(
+            "create table if not exists schema_migrations ("
+            " version text primary key,"
+            " applied_at timestamptz not null default now())"
+        )
+    done: list[str] = []
+    for path in list_migrations(migrations_dir):
+        version = path.name[:4]
+        with conn.transaction():
+            conn.execute("select pg_advisory_xact_lock(%s)", [_LOCK_KEY])
+            ja = conn.execute("select 1 from schema_migrations where version = %s", [version])
+            if ja.fetchone() is not None:
                 continue
             body = render(path.read_text(encoding="utf-8"), values)
-            with conn.transaction():
-                # Registra antes do corpo: a migração pode trocar de papel (`set local role`).
-                conn.execute(
-                    sql.SQL("insert into schema_migrations (version) values ({})").format(
-                        sql.Literal(version)
-                    )
-                )
-                conn.execute(body.encode("utf-8"))
-            done.append(version)
-        return done
-    finally:
-        conn.execute("select pg_advisory_unlock(%s)", [_LOCK_KEY])
+            # Registra antes do corpo: a migração pode trocar de papel (`set local role`).
+            conn.execute("insert into schema_migrations (version) values (%s)", [version])
+            conn.execute(body.encode("utf-8"))
+        done.append(version)
+    return done
 
 
 def run(db_url: str, params: Mapping[str, str | None]) -> list[str]:
