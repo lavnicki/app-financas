@@ -30,8 +30,9 @@ def test_papeis_e_dono_da_schema_migrations(conn: psycopg.Connection) -> None:
     assert rows == [("finapp_app", True, False, False), ("finapp_migrator", True, False, False)]
     assert conn.execute(
         "select has_schema_privilege('finapp_migrator', 'public', 'CREATE'),"
-        " (select tableowner from pg_tables where tablename = 'schema_migrations')"
-    ).fetchone() == (True, "finapp_migrator")
+        " (select tableowner from pg_tables where tablename = 'schema_migrations'),"
+        " exists (select from pg_extension where extname = 'citext')"
+    ).fetchone() == (True, "finapp_migrator", True)
 
 
 def test_reaplicar_sem_senha_nao_faz_nada(db_url: str, migrated: list[str]) -> None:
@@ -113,6 +114,15 @@ def test_bootstrap_por_admin_nao_superusuario(migrated: list[str], tmp_path: Pat
             su.execute(
                 sql.SQL("create database {} owner {}").format(*map(sql.Identifier, (banco, papel)))
             )
+            # Como no Supabase: citext já instalado em `extensions` (do admin), sem USAGE público.
+            ext = make_conninfo(**(conninfo_to_dict(admin_url) | {"dbname": banco}))
+            with psycopg.connect(ext, autocommit=True) as c:
+                c.execute(
+                    sql.SQL("create schema extensions authorization {}").format(
+                        sql.Identifier(papel)
+                    )
+                )
+                c.execute("create extension citext schema extensions")
             partes = conninfo_to_dict(admin_url) | {
                 "user": papel,
                 "password": SENHA,
@@ -125,6 +135,10 @@ def test_bootstrap_por_admin_nao_superusuario(migrated: list[str], tmp_path: Pat
             (tmp_path / "9998_sintetica.sql").write_text("select 1;", "utf-8")
             with psycopg.connect(make_conninfo(**partes), autocommit=True) as c:
                 assert apply(c, tmp_path, {"app_password": None}) == [*migrated, "9998"]
+                assert c.execute(
+                    "select has_schema_privilege('finapp_app', 'extensions', 'USAGE'),"
+                    " has_schema_privilege('finapp_migrator', 'extensions', 'USAGE')"
+                ).fetchone() == (True, True)
                 (tmp_path / "9999_nova.sql").write_text("create table t_nova (x int);", "utf-8")
                 c.execute("set role finapp_migrator")  # como o job, depois do bootstrap
                 assert apply(c, tmp_path, {}) == ["9999"]
