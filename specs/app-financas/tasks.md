@@ -8,7 +8,7 @@
 
 ## Ordem e paralelismo
 ```
-A-T1 → A-T2a → A-T2b → A-T2c → A-T3 → A-T4
+A-T1 → A-T2a → A-T2b → A-T2c → A-T2d → A-T3 → A-T4
 A-T1 → A-T5 → (A-T6 ∥ A-T7)
 A-T5 → (A-T9 ∥ A-T10 ∥ A-T11 ∥ A-T12)      # regras puras, todas em paralelo
 A-T3, A-T7, A-T9..A-T12 → A-T13 → A-T14
@@ -35,40 +35,49 @@ A-T3 → A-T30;  A-T13 + A-T15 → A-T29
   - do not touch: `specs/`, `.github/workflows/pr-gates.yml`, `.fabrica/`
   - done when: `docker compose up -d db && python scripts/check.py` passa — test: `python scripts/check.py`
 
-- [ ] **A-T2a Aplicador de migrações e papéis do Postgres** — covers [NF17, ADR-02, ADR-12] — tier: strong — (depends on A-T1)
+- [ ] **A-T2a Aplicador de migrações** — covers [ADR-12] — tier: strong — (depends on A-T1)
   - Quebra da antiga A-T2 (G4: o PR único passava de 400 linhas). Vale o mesmo `follow`.
-  - files: criar `src/finapp/db/migrations/0000_roles.sql`, `src/finapp/db/migrate.py`, `tests/db/conftest.py`, `tests/db/test_migrate.py`; editar `src/finapp/cli.py` (`migrate`) e `tests/test_smoke.py` (tirar `migrate` da lista de "não implementado")
+  - files: criar `src/finapp/db/migrate.py`, `tests/db/conftest.py`, `tests/db/test_migrate.py`; editar `src/finapp/cli.py` (`migrate`) e `tests/test_smoke.py` (tirar `migrate` da lista de "não implementado")
   - inputs/outputs:
-    - `0000_roles.sql`: cria (se não existirem) a extensão `citext` e os papéis `finapp_app` (`LOGIN NOBYPASSRLS`, senha via `:'app_password'`, ou sem senha no ambiente `test`) e `finapp_migrator` (com `USAGE, CREATE` no schema `public`). Revoga tudo de `anon` e `authenticated` se esses papéis existirem (bloco `DO`). Passa a `schema_migrations` para o `finapp_migrator`, para o job (que conecta como ele) ler e registrar versões depois do bootstrap.
-    - `migrate.py`: `apply(conn, migrations_dir, params) -> list[str]`; tabela `schema_migrations(version text pk, applied_at)`; aplica os arquivos `NNNN_*.sql` em ordem, cada um numa transação (a versão é registrada na mesma transação, antes do corpo, para a troca de papel dentro da migração não afetar o registro); é idempotente. Parâmetros `:'nome'` viram literais escapados (`None` → `NULL`); parâmetro faltando é erro, sem mostrar valores.
-    - `cli.py`: `finapp migrate` lê `FINAPP_DB_URL` e a senha do `finapp_app` em `FINAPP_APP_DB_PASSWORD`. A senha só é exigida enquanto a `0000` estiver pendente (primeira aplicação, no bootstrap da A-T25); com a `0000` já registrada, o comando roda sem ela (é o caso do job `finapp-migrate`, que só tem `db-url-migrator`). Em `FINAPP_ENV=test` a falta da senha vira `NULL`.
+    - `migrate.py`: `apply(conn, migrations_dir, params) -> list[str]`; tabela `schema_migrations(version text pk, applied_at)`; aplica os arquivos `NNNN_*.sql` em ordem, cada um numa transação; é idempotente. Concorrência **só com lock de transação** (`pg_advisory_xact_lock`, compatível com o pooler em modo *transaction* do Supabase): a criação da `schema_migrations` e cada migração rodam sob o lock, e a versão é conferida de novo sob o lock antes de aplicar. A versão é registrada na mesma transação, antes do corpo, para a troca de papel dentro da migração não afetar o registro. Parâmetros `:'nome'` viram literais escapados (`None` → `NULL`); parâmetro faltando é erro, sem mostrar valores.
+    - `cli.py`: `finapp migrate` lê `FINAPP_DB_URL` e a senha do `finapp_app` em `FINAPP_APP_DB_PASSWORD`. Só uma migração pendente que use `:'app_password'` (a `0000`, no bootstrap da A-T25) exige a senha; sem pendência assim, o comando roda sem ela (é o caso do job `finapp-migrate`, que só tem `db-url-migrator`). Em `FINAPP_ENV=test` a falta da senha vira `NULL`.
     - `tests/db/conftest.py`: fixtures de banco descartável no Postgres do compose; sem Postgres os testes são pulados, exceto com `FINAPP_REQUIRE_DB=1`.
+  - follow: ADR-12
+  - do not touch: qualquer arquivo fora da lista
+  - done when: `apply` aplica do zero e, rodado de novo, não faz nada; migração com erro não fica registrada; duas execuções simultâneas sobre um banco vazio aplicam cada migração uma única vez — test: `pytest tests/db/test_migrate.py -q` (usa o Postgres do compose)
+
+- [ ] **A-T2b Papéis do Postgres (migração 0000)** — covers [NF17, ADR-02, ADR-12] — tier: strong — (depends on A-T2a)
+  - files: criar `src/finapp/db/migrations/0000_roles.sql`, `tests/db/test_roles.py`
+  - inputs/outputs:
+    - `0000_roles.sql`: cria (se não existirem) a extensão `citext` e os papéis `finapp_app` (`LOGIN NOBYPASSRLS`) e `finapp_migrator` (`LOGIN`, com `USAGE, CREATE` no schema `public`; a senha dos dois é definida pelo dono na A-T25). Senha do `finapp_app` via `:'app_password'` num único ponto do arquivo (nunca em comentário); `NULL` (ambiente `test`) **não altera** a senha existente, para os testes não mexerem no papel da instância inteira. Garante que quem roda o bootstrap possa assumir o `finapp_migrator` (`GRANT ... WITH SET TRUE, INHERIT TRUE` no Postgres 16+: o criador não superusuário ganha só `ADMIN`). Passa a `schema_migrations` para o `finapp_migrator`, para o job (que conecta como ele) ler e registrar versões. Revoga tudo de `anon` e `authenticated` se esses papéis existirem (bloco `DO`).
+    - `test_roles.py`: atributos dos papéis (`rolcanlogin` dos dois, `rolbypassrls = false` no app); bootstrap por um administrador **não superusuário** com `CREATEROLE` (perfil do Supabase) que, **na mesma chamada**, aplica a `0000` e uma migração sintética pendente depois dela (o admin continua registrando versões depois de transferir a tabela), seguido de outra migração como `finapp_migrator`; senha `NULL` não altera a senha do `finapp_app` (o teste define uma senha fictícia dentro da própria transação, aplica a `0000` com `NULL` e confere que nada mudou; tudo é desfeito no rollback, sem tocar a senha real do ambiente); reaplicar sem `FINAPP_APP_DB_PASSWORD` não faz nada; o valor da senha aparece uma única vez no SQL enviado; revogação de `anon`/`authenticated`.
   - follow: ADR-02, ADR-12; design, "Modelo de dados" → Papéis
   - do not touch: qualquer arquivo fora da lista
-  - done when: `finapp migrate` aplica do zero e, rodado de novo **sem** `FINAPP_APP_DB_PASSWORD`, não faz nada; depois do bootstrap, uma sessão como `finapp_migrator` aplica uma migração nova pendente e, rodada de novo, não faz nada — test: `pytest tests/db/test_migrate.py -q` (usa o Postgres do compose)
+  - done when: `finapp migrate` aplica a `0000` do zero e, rodado de novo **sem** `FINAPP_APP_DB_PASSWORD`, não faz nada; depois do bootstrap, uma sessão como `finapp_migrator` aplica uma migração nova e, rodada de novo, não faz nada — test: `pytest tests/db/test_roles.py -q` (usa o Postgres do compose)
 
-- [ ] **A-T2b Migração 0001: usuários, conexões, contas e camada bruta, com RLS** — covers [R1–R4, NF12, NF17, ADR-02] — tier: strong — (depends on A-T2a)
+- [ ] **A-T2c Migração 0001: usuários, conexões, contas e camada bruta, com RLS** — covers [R1–R4, NF12, NF17, ADR-02] — tier: strong — (depends on A-T2b)
   - files: criar `src/finapp/db/migrations/0001_e1_core.sql`, `tests/db/test_schema_core.py`
   - inputs/outputs:
-    - Tabelas exatamente como em `design.md` → "Modelo de dados": `users`, `connections`, `accounts`, `raw_records`. `uuid` com `gen_random_uuid()`, `numeric(14,2)`, `timestamptz default now()`, as constraints `unique` listadas no design e `on delete cascade` a partir de `users`. Tudo criado como `finapp_migrator` (dono das tabelas).
+    - `0001_e1_core.sql`: tabelas exatamente como em `design.md` → "Modelo de dados": `users`, `connections`, `accounts`, `raw_records`. `uuid` com `gen_random_uuid()`, `numeric(14,2)`, `timestamptz default now()`, as constraints `unique` listadas no design e `on delete cascade` a partir de `users`. Tudo criado como `finapp_migrator` (dono das tabelas).
     - Referências entre tabelas de usuário são compostas (`(pai_id, user_id)` → `unique (id, user_id)` no pai), para uma linha nunca apontar para dado de outro usuário (a checagem de FK não passa pelo RLS).
-    - Em **toda** tabela com `user_id`: `ENABLE` + `FORCE ROW LEVEL SECURITY` e policy `p_owner` `FOR ALL USING (user_id = current_setting('app.user_id', true)::uuid) WITH CHECK (mesma condição)`. `users`: policy `id = current_setting('app.user_id', true)::uuid`, e uma função `SECURITY DEFINER finapp_user_by_email(email citext) returns uuid` com `EXECUTE` só para `finapp_app` (o login precisa achar o id antes de existir `app.user_id`).
+    - Em **toda** tabela com `user_id`: `ENABLE` + `FORCE ROW LEVEL SECURITY` e policy `p_owner` `FOR ALL USING (user_id = nullif(current_setting('app.user_id', true), '')::uuid) WITH CHECK (mesma condição)`. O `nullif` é obrigatório: depois de uma transação com `SET LOCAL`, a mesma conexão devolve `''` e o cast falharia. `users`: policy com `id` no lugar de `user_id`, e uma função `SECURITY DEFINER finapp_user_by_email(email citext) returns uuid` com `EXECUTE` só para `finapp_app` (o login precisa achar o id antes de existir `app.user_id`); a comparação não pode depender do `search_path` achar o operador do `citext` (no Supabase a extensão fica no schema `extensions`).
     - Grants: `finapp_app` com `SELECT, INSERT, UPDATE, DELETE` nas tabelas e `USAGE` no schema.
+    - `test_schema_core.py` cobre também duas transações seguidas na mesma conexão (a 2ª sem `app.user_id` vê 0 linhas, sem erro) e a busca por e-mail com o `citext` instalado num schema `extensions`, com caixa diferente da gravada devolvendo o mesmo id.
   - follow: ADR-02, ADR-12; design, "Modelo de dados"
   - do not touch: qualquer arquivo fora da lista
   - done when: `pytest tests/db -q` passa (usa o Postgres do compose)
 
-- [ ] **A-T2c Migração 0002: transações, faturas, categorias, alertas e sync, com RLS** — covers [R5–R9, R13, R14, NF8, NF17, ADR-02] — tier: strong — (depends on A-T2b)
+- [ ] **A-T2d Migração 0002: transações, faturas, categorias, alertas e sync, com RLS** — covers [R5–R9, R13, R14, NF8, NF17, ADR-02] — tier: strong — (depends on A-T2c)
   - files: criar `src/finapp/db/migrations/0002_e1_finance.sql`, `tests/db/test_schema_finance.py`
   - inputs/outputs:
-    - Tabelas exatamente como em `design.md` → "Modelo de dados": `transactions`, `bills`, `loans`, `categories`, `provider_category_map`, `category_rules`, `alert_log`, `sync_runs` (deixar `households`, `household_members`, `shares`, `budgets` e `recurring` para E2/E3). Mesmas regras de tipos, `unique`, cascade e FKs compostas da A-T2b, e o `finapp_migrator` é o dono de **todas** as tabelas (o teste confere em `pg_tables`).
-    - RLS e `p_owner` como na A-T2b. `provider_category_map`: leitura das linhas com `user_id is null` permitida a todos; escrita só onde `user_id` = sessão. `sync_runs`: sem RLS, grant `INSERT/UPDATE/SELECT` a `finapp_app`.
+    - Tabelas exatamente como em `design.md` → "Modelo de dados": `transactions`, `bills`, `loans`, `categories`, `provider_category_map`, `category_rules`, `alert_log`, `sync_runs` (deixar `households`, `household_members`, `shares`, `budgets` e `recurring` para E2/E3). Mesmas regras de tipos, `unique`, cascade e FKs compostas da A-T2c (incluindo `unique (account_id, provider_bill_id)` em `bills` e `unique (account_id, provider_loan_id)` em `loans`, para o upsert da ADR-04), e o `finapp_migrator` é o dono de **todas** as tabelas (o teste confere em `pg_tables`).
+    - RLS e `p_owner` (com `nullif`) como na A-T2c. `provider_category_map`: leitura das linhas com `user_id is null` permitida a todos; escrita só onde `user_id` = sessão (as linhas globais ficam só para leitura pelo app; com o RLS forçado, nem o migrator as grava sem uma policy própria, e a E1 não as usa). `sync_runs`: sem RLS, grant `INSERT/UPDATE/SELECT` a `finapp_app`.
     - Grants: `finapp_app` com `SELECT, INSERT, UPDATE, DELETE` nas tabelas novas.
   - follow: ADR-02, ADR-12; design, "Modelo de dados"
   - do not touch: qualquer arquivo fora da lista
-  - done when: `finapp migrate` aplica do zero e, rodado de novo, não faz nada; toda tabela com `user_id` tem RLS forçado — test: `pytest tests/db -q` (usa o Postgres do compose)
+  - done when: `finapp migrate` aplica do zero e, rodado de novo, não faz nada; toda tabela com `user_id` tem RLS forçado; um upsert repetido (`on conflict` pela chave do provedor) em `bills` e em `loans` deixa uma única linha com o valor atualizado — test: `pytest tests/db -q` (usa o Postgres do compose)
 
-- [ ] **A-T3 Camada de acesso `finapp.db` com `user_session`** — covers [R19, NF17, ADR-02] — tier: strong — (depends on A-T2c)
+- [ ] **A-T3 Camada de acesso `finapp.db` com `user_session`** — covers [R19, NF17, ADR-02] — tier: strong — (depends on A-T2d)
   - files: criar `src/finapp/db/__init__.py`, `src/finapp/db/session.py`, `src/finapp/db/repos/` (`users.py`, `connections.py`, `accounts.py`, `transactions.py`, `categories.py`, `rules.py`, `alerts.py`, `sync_runs.py`), `tests/db/test_session.py`, `tests/test_architecture.py`
   - inputs/outputs:
     - `session.py`: `init_pool(db_url: str) -> None`; `@contextmanager user_session(user_id: UUID) -> Iterator[Connection]` (abre a transação, `SELECT set_config('app.user_id', %s, true)`, commit no sucesso e rollback no erro); `@contextmanager system_session() -> Iterator[Connection]`, usado **só** por `sync_runs` e `finapp_user_by_email`.
@@ -171,7 +180,7 @@ A-T3 → A-T30;  A-T13 + A-T15 → A-T29
   - files: criar `src/finapp/sync/__init__.py`, `src/finapp/sync/runner.py`, `src/finapp/sync/seed.py`, `tests/sync/test_runner.py`; editar `src/finapp/cli.py` (`sync [--connection ID] [--provider fake|pluggy]`)
   - inputs/outputs:
     - `run(provider: DataProvider, today: date) -> RunStats`, seguindo os passos 1–6 de `design.md` → "Rodada de sincronização". Janela: 1ª vez = `today − 365 dias`; depois, `last_success_at − 10 dias`. Transação ausente no provedor dentro da janela → `removed_at`. Ignorar contas `investment`/`other`. Cada conexão em `try/except`: o erro vai para `connections.last_error` (mensagem genérica) e não interrompe as outras.
-    - `seed.py`: na 1ª conexão de um usuário, cria as categorias padrão e o mapa global (idempotente).
+    - `seed.py`: na 1ª conexão de um usuário, cria as categorias padrão e o mapa do `provider_category_map.yaml` **para esse usuário** (`user_id` = usuário; o app não grava linhas globais, A-T2d) (idempotente).
     - Gravar em `raw_records` antes de normalizar. Nunca sobrescrever `category_source='user'` nem `internal_source='user'`.
   - follow: ADR-04; AGENTS.md (acesso só por `user_session`)
   - done when: com `FakeProvider` + Postgres local, (1) a 1ª rodada importa tudo, (2) a 2ª rodada não muda nada (idempotência: contagens iguais e nenhum `updated`), (3) pending → posted atualiza a mesma linha, (4) o estorno ganha `removed_at`, (5) a edição manual sobrevive, (6) a conexão com erro não bloqueia a outra — test: `pytest tests/sync/test_runner.py -q`
@@ -252,7 +261,7 @@ A-T3 → A-T30;  A-T13 + A-T15 → A-T29
   - passos (registrar cada um em `docs/bootstrap.md`, **sem valores**):
     1. GCP: criar o projeto dedicado, vincular o billing e aplicar o bootstrap do state/WIF localmente com a conta do dono (como em `roadmap-site/docs/infra-bootstrap.md`).
     2. OAuth client do IAP criado à mão no Google Auth Platform (público External, modo teste; *test users* = dono, depois os convidados), como no job-agent (design da spec 012, "T-140 results").
-    3. Supabase: projeto na região `us-east-1`; **desligar a Data API**; criar as senhas de `finapp_app` e `finapp_migrator` (o **dono** gera e digita); obter as URLs do pooler em modo transaction. **Bootstrap do banco (uma vez):** o dono roda `finapp migrate` com a URL do papel administrador (`postgres`) e `FINAPP_APP_DB_PASSWORD`. Isso aplica **todas** as migrações pendentes: a `0000` cria os papéis e passa a `schema_migrations` para o `finapp_migrator`, e as seguintes já criam as tabelas como `finapp_migrator` (`set local role`). Daí em diante o job `finapp-migrate` conecta como `finapp_migrator` (`db-url-migrator`) e aplica só as novas, sem a senha.
+    3. Supabase: projeto na região `us-east-1`; **desligar a Data API**; gerar as senhas de `finapp_app` e `finapp_migrator` (o **dono** gera e digita; os papéis só passam a existir no bootstrap abaixo); obter as URLs do pooler em modo transaction. **Bootstrap do banco (uma vez):** o dono roda `finapp migrate` com a URL do papel administrador (`postgres`) e `FINAPP_APP_DB_PASSWORD`. Isso aplica **todas** as migrações pendentes: a `0000` cria os papéis e passa a `schema_migrations` para o `finapp_migrator`, e as seguintes já criam as tabelas como `finapp_migrator` (`set local role`). Em seguida o dono define a senha do migrator (`alter role finapp_migrator password ...`, digitada por ele no SQL Editor) e **valida a conexão pelo pooler** com `db-url-migrator` antes do 1º deploy. Daí em diante o job `finapp-migrate` conecta como `finapp_migrator` e aplica só as novas, sem a senha do app.
     4. Pluggy: conta no dashboard, Development Application e conector MeuPluggy adicionado; o dono conecta os próprios bancos no meu.pluggy.ai.
     5. Resend: conta e chave de API (domínio de teste no piloto).
     6. O dono grava os valores com `gcloud secrets versions add <nome> --data-file=-` **no próprio terminal**.
@@ -267,7 +276,8 @@ A-T3 → A-T30;  A-T13 + A-T15 → A-T29
 - [ ] **A-T27 Backup semanal (RK3)** — covers [RK3] — tier: standard — (depends on A-T13, A-T23)
   - files: criar `src/finapp/backup.py`, `tests/test_backup.py`; editar `src/finapp/cli.py` (`backup`), `infra/run.tf` (job `finapp-backup` com o SA `finapp-migrate` + bucket `finapp-backups` com retenção de 8 versões), `infra/scheduler.tf` (domingo 03:00)
   - inputs/outputs: `finapp backup` roda `pg_dump --format=custom` com `db-url-migrator` e envia para `gs://<bucket>/AAAA-MM-DD.dump`. A imagem precisa do `postgresql-client` (editar o `Dockerfile`).
-  - done when: teste com o Postgres local gera um dump restaurável (`pg_restore --list`) — test: `pytest tests/test_backup.py -q`
+  - Atenção (A-T2b–A-T2d): com `FORCE ROW LEVEL SECURITY`, um `pg_dump` como `finapp_migrator` (dono) passa pelas policies e exporta 0 linhas. Definir nesta tarefa um papel de backup compatível com a ADR-02 (ex.: `finapp_backup` com `BYPASSRLS` e só `SELECT`, criado pelo dono no Supabase) e o secret dele, sem afrouxar o RLS do app.
+  - done when: teste com o Postgres local gera um dump, restaura num banco descartável e confere as linhas fictícias de **dois** usuários, rodando com o mesmo papel do job — test: `pytest tests/test_backup.py -q`
 
 - [ ] **A-T28 Logs estruturados sem dados sensíveis** — covers [NF15, design "Observabilidade"] — tier: standard — (depends on A-T1)
   - files: criar `src/finapp/logging.py`, `tests/test_logging.py`
@@ -300,7 +310,7 @@ A-T3 → A-T30;  A-T13 + A-T15 → A-T29
 ## Contagem por tier (E1)
 - light: 2 (A-T1, A-T22)
 - standard: 17 (A-T5, A-T6, A-T7, A-T9, A-T12, A-T14, A-T16, A-T17, A-T18, A-T19, A-T20, A-T21, A-T24, A-T27, A-T28, A-T29, A-T30)
-- strong: 10 (A-T2a, A-T2b, A-T2c, A-T3, A-T4, A-T10, A-T11, A-T13, A-T15, A-T23)
+- strong: 11 (A-T2a, A-T2b, A-T2c, A-T2d, A-T3, A-T4, A-T10, A-T11, A-T13, A-T15, A-T23)
 - human: 3 (A-T8 execução, A-T25, A-T26)
 
 > Nota: A-T8 tem parte de código `standard` (função `shape`) e a execução `human`.

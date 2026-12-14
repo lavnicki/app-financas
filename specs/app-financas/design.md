@@ -70,7 +70,7 @@ flowchart LR
 Todas as tabelas de usuário têm `user_id uuid not null`, **RLS habilitado e forçado** (`FORCE ROW LEVEL SECURITY`), e a policy base é esta:
 
 ```sql
-using (user_id = current_setting('app.user_id', true)::uuid)
+using (user_id = nullif(current_setting('app.user_id', true), '')::uuid)
 ```
 
 As tabelas compartilháveis (`accounts`, `transactions`, `bills`, `budgets`) também têm uma policy de leitura via `shares` (grupo "casa", R20). Valores em `numeric(14,2)`, datas em `date`, instantes em `timestamptz`.
@@ -85,8 +85,8 @@ As tabelas compartilháveis (`accounts`, `transactions`, `bills`, `budgets`) tam
 | `accounts` | `id`, `user_id`, `connection_id`, `provider_account_id`, `kind` (`checking`/`credit_card`/`loan`), `name`, `balance`, `credit_limit`, `balance_at` | unique (`connection_id`, `provider_account_id`) |
 | `raw_records` | `id`, `user_id`, `connection_id`, `entity` (`transaction`/`bill`/`loan`/`account`), `provider_id`, `payload jsonb`, `fetched_at` | Camada bruta (NF12). unique (`connection_id`, `entity`, `provider_id`), upsert |
 | `transactions` | `id`, `user_id`, `account_id`, `provider_tx_id`, `date`, `amount` (negativo = saída), `description`, `merchant_norm`, `provider_category`, `status` (`pending`/`posted`), `bill_id`, `competence_month date`, `installment_no`, `installment_total`, `purchase_key`, `category_id`, `category_source` (`map`/`rule`/`user`/`default`), `internal_kind` (null/`bill_payment`/`transfer`), `internal_source` (`auto`/`user`), `internal_pair_id`, `removed_at` | unique (`account_id`, `provider_tx_id`) → R4/NF8 |
-| `bills` | `id`, `user_id`, `account_id`, `provider_bill_id`, `close_date`, `due_date`, `total_amount` | Conciliação NF10 |
-| `loans` | `id`, `user_id`, `account_id`, `provider_loan_id`, `outstanding`, `installment_amount`, `installments_paid`, `installments_total`, `end_date`, `manual_overrides jsonb` | R15 (campos faltantes editáveis) |
+| `bills` | `id`, `user_id`, `account_id`, `provider_bill_id`, `close_date`, `due_date`, `total_amount` | Conciliação NF10. unique (`account_id`, `provider_bill_id`) |
+| `loans` | `id`, `user_id`, `account_id`, `provider_loan_id`, `outstanding`, `installment_amount`, `installments_paid`, `installments_total`, `end_date`, `manual_overrides jsonb` | R15 (campos faltantes editáveis). unique (`account_id`, `provider_loan_id`) |
 | `categories` | `id`, `user_id`, `name`, `is_default`, `archived_at` | unique (`user_id`, lower(`name`)) |
 | `provider_category_map` | `provider_category`, `category_name`, `user_id` (null = padrão global) | Mapa Pluggy → categorias do app |
 | `category_rules` | `id`, `user_id`, `merchant_norm`, `category_id`, `source_tx_id`, `created_at` | unique (`user_id`, `merchant_norm`) |
@@ -97,7 +97,7 @@ As tabelas compartilháveis (`accounts`, `transactions`, `bills`, `budgets`) tam
 
 **Papéis do Postgres:**
 - `finapp_app` (LOGIN, `NOBYPASSRLS`, não é dono das tabelas): usado pelo web e pelo sync, com DML só nas tabelas do app.
-- `finapp_migrator` (dono do schema): usado **só** pelo job `finapp-migrate`.
+- `finapp_migrator` (LOGIN, com `USAGE, CREATE` em `public`; dono das tabelas do app e da `schema_migrations`, não do schema `public`): usado pelo job `finapp-migrate` e, por exceção administrativa, pelo `finapp user invite` (A-T30, job avulso). Com o RLS forçado, o dono das tabelas também passa pelas policies, então o backup (A-T27) não usa este papel sem um procedimento próprio. O bootstrap (A-T25) roda uma vez com o administrador do Supabase.
 - Os papéis `anon` e `authenticated` do Supabase ficam **sem nenhum grant**, e a Data API fica desligada no painel (ADR-02).
 
 ## Fluxos
