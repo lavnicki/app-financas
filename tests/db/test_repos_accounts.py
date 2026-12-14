@@ -58,6 +58,8 @@ def test_upsert_de_conta_nao_duplica(
             (A, conta_de_a.id, dia, dia),
         )
     assert accounts.list_accounts(conn)[0].history_from == date(2026, 9, 30)
+    connections.mark_error(conn, conta_de_a.connection_id, "falha", T0)
+    assert accounts.list_accounts(conn)[0].error_since == T0
 
 
 def test_fatura_em_aberto_e_upsert(conn: psycopg.Connection, conta_de_a: accounts.Account) -> None:
