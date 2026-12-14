@@ -48,6 +48,10 @@ def test_categorias_padrao_uma_vez(conn: psycopg.Connection, as_app: AsApp) -> N
     assert not categories.ensure_defaults(conn, padrao)
     assert [c.name for c in categories.list_categories(conn)] == ["Outros", "Supermercado"]
     assert categories.default_ids(conn) == ids  # a renomeada é achada pela chave
+    assert categories.archive_category(conn, ids["mercado"])  # sem junção: vai para o fallback
+    assert categories.default_ids(conn) == {"mercado": ids["outros"], "outros": ids["outros"]}
+    with pytest.raises(ValueError, match="fallback"):
+        categories.archive_category(conn, ids["outros"])
     as_app(B)  # cada usuário tem as suas
     assert categories.ensure_defaults(conn, padrao)
     assert set(categories.default_ids(conn).values()).isdisjoint(ids.values())

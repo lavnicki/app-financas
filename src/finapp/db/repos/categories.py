@@ -38,16 +38,27 @@ def ensure_defaults(conn: Connection[Any], defaults: Mapping[str, str]) -> bool:
     return True
 
 
+FALLBACK_KEY = "outros"
+
+
 def default_ids(conn: Connection[Any]) -> dict[str, UUID]:
-    """Chave da padrão → id da categoria ativa: segue `merged_into` até o fim da junção."""
+    """Chave da padrão → id da categoria ativa: segue `merged_into` até o fim da junção.
+
+    Chave cuja categoria foi arquivada sem junção aponta para a do fallback (`outros`).
+    """
     rows = conn.execute(
-        "with recursive c(key, id, merged_into, n) as ("
-        " select default_key, id, merged_into, 0 from categories where default_key is not null"
-        " union all select c.key, k.id, k.merged_into, c.n + 1"
+        "with recursive c(key, id, merged_into, archived, n) as ("
+        " select default_key, id, merged_into, archived_at is not null, 0"
+        " from categories where default_key is not null"
+        " union all select c.key, k.id, k.merged_into, k.archived_at is not null, c.n + 1"
         " from c join categories k on k.id = c.merged_into where c.n < 50)"
-        " select key, id from c where merged_into is null"
+        " select key, id, archived from c where merged_into is null"
     ).fetchall()
-    return dict(rows)
+    ids = {key: id for key, id, arquivada in rows if not arquivada}
+    for key, _, arquivada in rows:
+        if arquivada and FALLBACK_KEY in ids:
+            ids[key] = ids[FALLBACK_KEY]
+    return ids
 
 
 def list_categories(conn: Connection[Any], include_archived: bool = False) -> list[Category]:
@@ -74,6 +85,9 @@ def rename_category(conn: Connection[Any], id: UUID, name: str) -> bool:
 
 
 def archive_category(conn: Connection[Any], id: UUID) -> bool:
+    """A categoria do fallback não pode ser arquivada: o usuário a junta em outra ativa."""
+    if default_ids(conn).get(FALLBACK_KEY) == id:
+        raise ValueError("a categoria do fallback não pode ser arquivada; junte-a em outra")
     cur = conn.execute(
         "update categories set archived_at = coalesce(archived_at, now()) where id = %s", (id,)
     )
