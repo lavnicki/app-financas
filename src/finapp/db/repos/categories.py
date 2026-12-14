@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -18,27 +18,8 @@ class Category(BaseModel):
     name: str
     is_default: bool
     default_key: str | None
+    merged_into: UUID | None
     archived_at: datetime | None
-
-
-def ensure_categories(
-    conn: Connection[Any], names: Iterable[str], is_default: bool
-) -> dict[str, UUID]:
-    """Cria as que faltam (idempotente) e devolve nome pedido → id."""
-    nomes = list(names)
-    with conn.cursor() as cur:
-        cur.executemany(
-            "insert into categories (user_id, name, is_default)"
-            " values (nullif(current_setting('app.user_id', true), '')::uuid, %s, %s)"
-            " on conflict (user_id, lower(name)) do nothing",
-            [(n, is_default) for n in nomes],
-        )
-    rows = conn.execute(
-        "select lower(name), id from categories where lower(name) = any(%s)",
-        ([n.lower() for n in nomes],),
-    ).fetchall()
-    por_nome = dict(rows)
-    return {n: por_nome[n.lower()] for n in nomes}
 
 
 def ensure_defaults(conn: Connection[Any], defaults: Mapping[str, str]) -> bool:
@@ -58,9 +39,13 @@ def ensure_defaults(conn: Connection[Any], defaults: Mapping[str, str]) -> bool:
 
 
 def default_ids(conn: Connection[Any]) -> dict[str, UUID]:
-    """Chave da padrão → id, mesmo depois de renomeada."""
+    """Chave da padrão → id da categoria ativa: segue `merged_into` até o fim da junção."""
     rows = conn.execute(
-        "select default_key, id from categories where default_key is not null"
+        "with recursive c(key, id, merged_into, n) as ("
+        " select default_key, id, merged_into, 0 from categories where default_key is not null"
+        " union all select c.key, k.id, k.merged_into, c.n + 1"
+        " from c join categories k on k.id = c.merged_into where c.n < 50)"
+        " select key, id from c where merged_into is null"
     ).fetchall()
     return dict(rows)
 
@@ -97,14 +82,18 @@ def archive_category(conn: Connection[Any], id: UUID) -> bool:
 
 def merge_categories(conn: Connection[Any], origem: UUID, destino: UUID) -> None:
     """Move transações, regras e o mapa do usuário de `origem` para `destino`, em todo o
-    histórico, e arquiva `origem`. Tudo ou nada (savepoint). O mapa global não muda."""
+    histórico, grava `merged_into` e arquiva `origem`. Tudo ou nada (savepoint). O mapa global
+    não muda."""
     with conn.transaction():
-        nomes = dict(
-            conn.execute(
-                "select id, name from categories where id = any(%s)", ([origem, destino],)
+        ativas = {
+            r[0]
+            for r in conn.execute(
+                "select id from categories where id = any(%s) and archived_at is null",
+                ([origem, destino],),
             ).fetchall()
-        )
-        if origem == destino or set(nomes) != {origem, destino}:
+        }
+        # Destino arquivado (inclusive já juntado) criaria ciclo em `merged_into`.
+        if origem == destino or ativas != {origem, destino}:
             raise LookupError("categoria de origem ou destino inválida")
         conn.execute(
             "update transactions set category_id = %s where category_id = %s", (destino, origem)
@@ -114,28 +103,31 @@ def merge_categories(conn: Connection[Any], origem: UUID, destino: UUID) -> None
             (destino, origem),
         )
         conn.execute(
-            "update provider_category_map set category_name = %s"
-            " where user_id = nullif(current_setting('app.user_id', true), '')::uuid"
-            " and lower(category_name) = lower(%s)",
-            (nomes[destino], nomes[origem]),
+            "update provider_category_map set category_id = %s where category_id = %s",
+            (destino, origem),
         )
-        archive_category(conn, origem)
+        conn.execute(
+            "update categories set merged_into = %s, archived_at = coalesce(archived_at, now())"
+            " where id = %s",
+            (destino, origem),
+        )
 
 
-def upsert_provider_map(conn: Connection[Any], provider_category: str, category_name: str) -> None:
+def upsert_provider_map(conn: Connection[Any], provider_category: str, category_id: UUID) -> None:
+    """Linha do usuário, pelo id: renomear a categoria não quebra o vínculo."""
     conn.execute(
-        "insert into provider_category_map (user_id, provider_category, category_name)"
+        "insert into provider_category_map (user_id, provider_category, category_id)"
         " values (nullif(current_setting('app.user_id', true), '')::uuid, %s, %s)"
         " on conflict (user_id, provider_category)"
-        " do update set category_name = excluded.category_name",
-        (provider_category, category_name),
+        " do update set category_id = excluded.category_id, category_name = null",
+        (provider_category, category_id),
     )
 
 
-def provider_map(conn: Connection[Any]) -> dict[str, str]:
-    """Categoria do provedor → nome da categoria; a linha do usuário vence a global."""
+def user_provider_map(conn: Connection[Any]) -> dict[str, UUID]:
+    """Só as linhas do usuário (o mapa global da E1 vem do YAML, por chave: A-T12/A-T13)."""
     rows = conn.execute(
-        "select provider_category, category_name from provider_category_map"
-        " order by user_id nulls first"
+        "select provider_category, category_id from provider_category_map"
+        " where user_id is not null and category_id is not null"
     ).fetchall()
     return dict(rows)
