@@ -94,6 +94,19 @@ def test_aplica_do_zero_e_reaplicar_nao_faz_nada(db_url: str, migrated: list[str
     assert versoes == todas
 
 
+def test_migrator_aplica_migracao_nova_depois_do_bootstrap(
+    db_url: str, migrated: list[str], tmp_path: Path
+) -> None:
+    for p in migrate.list_migrations(MIGRATIONS_DIR):
+        _sql(tmp_path, p.name, p.read_text(encoding="utf-8"))
+    _sql(tmp_path, "0099_nova.sql", "create table t_nova (x int);")
+    with psycopg.connect(db_url, autocommit=True) as c:
+        c.execute("set role finapp_migrator")  # como o job, depois do bootstrap
+        assert apply(c, tmp_path, {}) == ["0099"]
+        assert apply(c, tmp_path, {}) == []
+        c.execute("drop table t_nova; delete from schema_migrations where version = '0099'")
+
+
 def test_migracao_com_erro_nao_e_registrada(db_url: str, tmp_path: Path) -> None:
     _sql(tmp_path, "0000_ok.sql", "create table t_ok (x int);")
     _sql(tmp_path, "0001_ruim.sql", "create table t_parcial (x int); select 1/0;")

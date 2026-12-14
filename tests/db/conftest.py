@@ -1,8 +1,4 @@
-"""Fixtures de banco: um Postgres descartável por módulo de teste, no `docker compose`.
-
-URL de administração: `FINAPP_DB_URL` (padrão: o banco do compose). Sem Postgres acessível os
-testes de banco são pulados, a não ser que `FINAPP_REQUIRE_DB=1` (job de banco do CI, A-T4).
-"""
+"""Banco descartável por módulo no compose (`FINAPP_DB_URL`); sem Postgres, pula os testes."""
 
 from __future__ import annotations
 

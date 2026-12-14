@@ -1,8 +1,5 @@
--- 0000: papéis do Postgres e extensões (ADR-02, design "Modelo de dados" → Papéis).
---
--- Roda com um papel administrador (no compose, o superusuário `finapp`; no Supabase, `postgres`).
--- Parâmetro `:'app_password'`: senha de login do `finapp_app`. `finapp migrate` lê de
--- FINAPP_APP_DB_PASSWORD; no ambiente `test` pode faltar, e então o papel fica sem senha (NULL).
+-- 0000: papéis e extensões (ADR-02). Roda com papel administrador (bootstrap, A-T25).
+-- `:'app_password'` = senha do `finapp_app` (FINAPP_APP_DB_PASSWORD; em `test`, NULL).
 
 create extension if not exists citext;
 
@@ -34,6 +31,9 @@ begin
   end if;
 end
 $$;
+
+-- Depois do bootstrap, o job conecta como `finapp_migrator` e precisa ler/registrar versões.
+alter table schema_migrations owner to finapp_migrator;
 
 -- Supabase: `anon` e `authenticated` ficam sem nenhum grant (a Data API fica desligada).
 do $$

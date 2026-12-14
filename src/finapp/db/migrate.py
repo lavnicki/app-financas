@@ -1,7 +1,4 @@
-"""Aplica as migrações `db/migrations/NNNN_*.sql` em ordem, uma transação cada (ADR-12).
-
-Parâmetros no estilo do psql (`:'nome'`) viram literais escapados; valores nunca vão para logs.
-"""
+"""Aplica `db/migrations/NNNN_*.sql` em ordem, uma transação cada (ADR-12). Valores fora de log."""
 
 from __future__ import annotations
 
@@ -26,15 +23,13 @@ class MissingParameterError(LookupError):
 
     def __init__(self, name: str) -> None:
         super().__init__(f"parâmetro de migração não informado: {name}")
-        self.name = name
 
 
 def list_migrations(migrations_dir: Path) -> list[Path]:
     """Arquivos `NNNN_*.sql` em ordem de versão. Versão repetida é erro."""
     found: dict[str, Path] = {}
     for path in migrations_dir.iterdir():
-        match = _FILE_RE.match(path.name)
-        if match is None:
+        if (match := _FILE_RE.match(path.name)) is None:
             continue
         version = match.group(1)
         if version in found:
@@ -82,14 +77,13 @@ def apply(
                 continue
             body = render(path.read_text(encoding="utf-8"), values)
             with conn.transaction():
-                conn.execute(body.encode("utf-8"))
-                # A migração pode trocar de papel (`set local role`); o registro volta ao original.
-                conn.execute("reset role")
+                # Registra antes do corpo: a migração pode trocar de papel (`set local role`).
                 conn.execute(
                     sql.SQL("insert into schema_migrations (version) values ({})").format(
                         sql.Literal(version)
                     )
                 )
+                conn.execute(body.encode("utf-8"))
             done.append(version)
         return done
     finally:

@@ -38,10 +38,7 @@ def _migrate() -> int:
     except migrate.MissingParameterError as exc:
         print(f"finapp migrate: {exc} (defina {APP_PASSWORD_ENV})", file=sys.stderr)
         return 1
-    if aplicadas:
-        print(f"finapp migrate: aplicadas {', '.join(aplicadas)}")
-    else:
-        print("finapp migrate: nada a aplicar")
+    print(f"finapp migrate: {', '.join(aplicadas) or 'nada a aplicar'}")
     return 0
 
 
