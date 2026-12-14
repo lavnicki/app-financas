@@ -30,19 +30,21 @@ def upsert_connection(
     provider_item_id: str,
     institution: str | None,
     status: str,
-    provider_updated_at: datetime | None,
 ) -> ProviderConnection:
-    """Cria ou atualiza pela chave `(usuário, provider_item_id)`."""
+    """Cria ou atualiza pela chave `(usuário, provider_item_id)`.
+
+    Não mexe em `provider_updated_at`: só `mark_success` grava a data do item importada, senão
+    recadastrar um item faria a próxima rodada pular a importação (A-T13).
+    """
     with conn.cursor(row_factory=class_row(ProviderConnection)) as cur:
         row = cur.execute(
             "insert into connections"
-            " (user_id, provider_item_id, institution, status, provider_updated_at)"
-            " values (nullif(current_setting('app.user_id', true), '')::uuid, %s, %s, %s, %s)"
+            " (user_id, provider_item_id, institution, status)"
+            " values (nullif(current_setting('app.user_id', true), '')::uuid, %s, %s, %s)"
             " on conflict (user_id, provider_item_id) do update set"
-            " institution = excluded.institution, status = excluded.status,"
-            " provider_updated_at = excluded.provider_updated_at"
+            " institution = excluded.institution, status = excluded.status"
             " returning *",
-            (provider_item_id, institution, status, provider_updated_at),
+            (provider_item_id, institution, status),
         ).fetchone()
     assert row is not None
     return row
@@ -58,12 +60,14 @@ def get_connection(conn: Connection[Any], id: UUID) -> ProviderConnection | None
         return cur.execute("select * from connections where id = %s", (id,)).fetchone()
 
 
-def mark_success(conn: Connection[Any], id: UUID, at: datetime) -> bool:
-    """Fim do episódio de erro, se houver."""
+def mark_success(
+    conn: Connection[Any], id: UUID, at: datetime, provider_updated_at: datetime | None
+) -> bool:
+    """Grava o sucesso e a data do item importada nessa rodada; fim do episódio de erro."""
     cur = conn.execute(
-        "update connections set last_success_at = %s, last_error = null, error_since = null"
-        " where id = %s",
-        (at, id),
+        "update connections set last_success_at = %s, provider_updated_at = %s,"
+        " last_error = null, error_since = null where id = %s",
+        (at, provider_updated_at, id),
     )
     return cur.rowcount == 1
 

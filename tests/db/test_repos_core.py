@@ -47,25 +47,27 @@ def test_lista_do_sync_so_para_o_finapp_sync(conn: psycopg.Connection) -> None:
 
 def test_upsert_da_conexao_nao_duplica(conn: psycopg.Connection, as_app: AsApp) -> None:
     as_app(A)
-    c1 = connections.upsert_connection(conn, "item-1", "Banco X", "UPDATED", T0)
-    c2 = connections.upsert_connection(conn, "item-1", "Banco Y", "OUTDATED", None)
-    assert c2.id == c1.id
+    c1 = connections.upsert_connection(conn, "item-1", "Banco X", "UPDATED")
+    assert connections.mark_success(conn, c1.id, T0, T0)
+    # Recadastrar não adianta a data importada (senão a próxima rodada pularia o item).
+    c2 = connections.upsert_connection(conn, "item-1", "Banco Y", "OUTDATED")
+    assert (c2.id, c2.provider_updated_at) == (c1.id, T0)
     assert (c2.user_id, c2.institution, c2.status) == (A, "Banco Y", "OUTDATED")
     assert [c.id for c in connections.list_connections(conn)] == [c1.id]
     # Outro usuário pode ter o mesmo item: a chave é (usuário, item).
     as_app(B)
-    outra = connections.upsert_connection(conn, "item-1", "Banco X", "UPDATED", None)
+    outra = connections.upsert_connection(conn, "item-1", "Banco X", "UPDATED")
     assert outra.id != c1.id
     assert outra.user_id == B
 
 
 def test_conexao_de_outro_usuario_fica_invisivel(conn: psycopg.Connection, as_app: AsApp) -> None:
     as_app(A)
-    da_a = connections.upsert_connection(conn, "item-a", None, "UPDATED", None)
+    da_a = connections.upsert_connection(conn, "item-a", None, "UPDATED")
     as_app(B)
     assert connections.get_connection(conn, da_a.id) is None
     assert connections.list_connections(conn) == []
-    assert not connections.mark_success(conn, da_a.id, T0)
+    assert not connections.mark_success(conn, da_a.id, T0, None)
     assert not connections.mark_error(conn, da_a.id, "erro", T0)
     assert not connections.set_error_notified(conn, da_a.id, T0)
     as_app(A)
@@ -82,14 +84,14 @@ def _estado(conn: psycopg.Connection, id: uuid.UUID) -> tuple[object, ...]:
 
 def test_episodio_de_erro(conn: psycopg.Connection, as_app: AsApp) -> None:
     as_app(A)
-    c = connections.upsert_connection(conn, "item-e", None, "LOGIN_ERROR", None)
+    c = connections.upsert_connection(conn, "item-e", None, "LOGIN_ERROR")
     t1, t2, t3 = (T0 + timedelta(hours=h) for h in (1, 2, 3))
     # Falhas seguidas, atravessando a meia-noite: o episódio é o mesmo.
     assert connections.mark_error(conn, c.id, "falha de login", T0)
     assert connections.mark_error(conn, c.id, "falha de login", t1)
     assert _estado(conn, c.id) == ("falha de login", T0, None, None)
     # Sucesso encerra; a falha seguinte abre outro episódio, mesmo no mesmo dia.
-    assert connections.mark_success(conn, c.id, t2)
+    assert connections.mark_success(conn, c.id, t2, T0)
     assert _estado(conn, c.id) == (None, None, t2, None)
     connections.mark_error(conn, c.id, "outra", t3)
     connections.set_error_notified(conn, c.id, t3)
@@ -98,7 +100,7 @@ def test_episodio_de_erro(conn: psycopg.Connection, as_app: AsApp) -> None:
 
 def test_upsert_da_camada_bruta(conn: psycopg.Connection, as_app: AsApp) -> None:
     as_app(A)
-    c = connections.upsert_connection(conn, "item-r", None, "UPDATED", None)
+    c = connections.upsert_connection(conn, "item-r", None, "UPDATED")
     raw.upsert_raw(conn, c.id, "transaction", "tx-1", {"amount": "-10.00"})
     raw.upsert_raw(conn, c.id, "transaction", "tx-1", {"amount": "-12.00"})
     rows = conn.execute("select user_id, payload from raw_records").fetchall()
