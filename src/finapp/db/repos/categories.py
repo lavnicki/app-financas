@@ -139,9 +139,11 @@ def upsert_provider_map(conn: Connection[Any], provider_category: str, category_
 
 
 def user_provider_map(conn: Connection[Any]) -> dict[str, UUID]:
-    """Só as linhas do usuário (o mapa global da E1 vem do YAML, por chave: A-T12/A-T13)."""
+    """Só as linhas do usuário que apontam para categoria ativa (a arquivada não recebe compra
+    nova). O mapa global da E1 vem do YAML, por chave (A-T12/A-T13)."""
     rows = conn.execute(
-        "select provider_category, category_id from provider_category_map"
-        " where user_id is not null and category_id is not null"
+        "select m.provider_category, m.category_id from provider_category_map m"
+        " join categories c on c.id = m.category_id"
+        " where m.user_id is not null and c.archived_at is null"
     ).fetchall()
     return dict(rows)
