@@ -45,7 +45,7 @@ class Transaction(TxIn):
     purchase_key: str | None
     category_id: UUID | None
     category_source: CategorySource | None
-    user_category_at: datetime | None
+    user_category_seq: int | None
     internal_kind: InternalKind | None
     internal_source: InternalSource | None
     internal_pair_id: UUID | None
@@ -118,29 +118,24 @@ def set_category(
     conn: Connection[Any], tx_id: UUID, category_id: UUID | None, source: CategorySource
 ) -> bool:
     """`False` se a transação não existe para o usuário ou se a origem nova não pode trocar a
-    atual: `user` só cede a `user`; `installment` só a `user` ou `installment`."""
+    atual: `user` só cede a `user`; `installment` só a `user` ou `installment`. A edição `user`
+    trava antes as parcelas da compra (em ordem de id, como `purchases`) e ganha a próxima
+    `user_category_seq`."""
+    if source == "user":
+        conn.execute(
+            "select id from transactions where id = %s or purchase_key ="
+            " (select purchase_key from transactions where id = %s) order by id for update",
+            (tx_id, tx_id),
+        )
     cur = conn.execute(
-        "update transactions set category_id = %s, category_source = %s, user_category_at ="
-        " case when %s = 'user' then now() else user_category_at end where id = %s and ("
+        "update transactions set category_id = %s, category_source = %s, user_category_seq ="
+        " case when %s = 'user' then nextval('transactions_user_category_seq')"
+        " else user_category_seq end where id = %s and ("
         " %s = 'user' or category_source is null or category_source not in ('user', 'installment')"
         " or (category_source = 'installment' and %s = 'installment'))",
         (category_id, source, source, tx_id, source, source),
     )
     return cur.rowcount == 1
-
-
-def set_purchase_category(
-    conn: Connection[Any], purchase_key: str, category_id: UUID, edited_tx_id: UUID
-) -> int:
-    """Correção explícita da compra (A-T18): todas as parcelas ficam com a categoria; a editada
-    agora e as editadas antes ficam `user`, as demais `installment` (R9)."""
-    cur = conn.execute(
-        "update transactions set category_id = %s, category_source = case"
-        " when id = %s or category_source = 'user' then 'user' else 'installment' end"
-        " where purchase_key = %s",
-        (category_id, edited_tx_id, purchase_key),
-    )
-    return cur.rowcount
 
 
 def set_internal(
