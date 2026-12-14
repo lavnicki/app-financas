@@ -82,6 +82,11 @@ def test_escolha_do_usuario_sobrevive(conn: psycopg.Connection, conta: uuid.UUID
     assert txs.set_category(conn, t, mercado, "rule")
     assert txs.set_category(conn, t, padaria, "user")
     assert not txs.set_category(conn, t, mercado, "rule")
+    assert not txs.set_category(conn, t, mercado, "installment")
+    # Herdada de outra parcela: a regra não troca; outra herança e o usuário trocam.
+    assert txs.set_category(conn, par, mercado, "installment")
+    assert not txs.set_category(conn, par, padaria, "rule")
+    assert txs.set_category(conn, par, padaria, "installment")
     assert txs.set_internal(conn, t, "transfer", "auto", par)
     assert txs.set_internal(conn, t, None, "user", None)
     assert not txs.set_internal(conn, t, "transfer", "auto", par)

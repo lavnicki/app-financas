@@ -16,7 +16,8 @@ from psycopg.rows import class_row
 from pydantic import BaseModel
 
 Status = Literal["pending", "posted"]
-CategorySource = Literal["map", "rule", "user", "default"]
+# `installment`: herdada de outra parcela da compra (protegida, mas não é correção: M1).
+CategorySource = Literal["map", "rule", "user", "default", "installment"]
 InternalKind = Literal["bill_payment", "transfer"]
 InternalSource = Literal["auto", "user"]
 
@@ -115,12 +116,13 @@ def set_derived(
 def set_category(
     conn: Connection[Any], tx_id: UUID, category_id: UUID | None, source: CategorySource
 ) -> bool:
-    """`False` se a transação não existe para o usuário ou se uma regra tentou mudar a
-    escolha do usuário."""
+    """`False` se a transação não existe para o usuário ou se a origem nova não pode trocar a
+    atual: `user` só cede a `user`; `installment` só a `user` ou `installment`."""
     cur = conn.execute(
-        "update transactions set category_id = %s, category_source = %s"
-        " where id = %s and (%s = 'user' or category_source is distinct from 'user')",
-        (category_id, source, tx_id, source),
+        "update transactions set category_id = %s, category_source = %s where id = %s and ("
+        " %s = 'user' or category_source is null or category_source not in ('user', 'installment')"
+        " or (category_source = 'installment' and %s = 'installment'))",
+        (category_id, source, tx_id, source, source),
     )
     return cur.rowcount == 1
 
