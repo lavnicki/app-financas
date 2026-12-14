@@ -7,11 +7,10 @@ import os
 import sys
 from collections.abc import Sequence
 
-import psycopg
 from pydantic import ValidationError
 
 from finapp.config import get_settings
-from finapp.db import migrate
+from finapp.db import DatabaseError, migrate
 
 COMMANDS: dict[str, str] = {
     "migrate": "aplica as migrações do banco",
@@ -47,7 +46,7 @@ def _migrate() -> int:
     except migrate.MissingParameterError as exc:
         print(f"finapp migrate: {exc} (defina {APP_PASSWORD_ENV})", file=sys.stderr)
         return 1
-    except psycopg.Error as exc:
+    except DatabaseError as exc:
         codigo = exc.sqlstate or "sem SQLSTATE"
         print(f"finapp migrate: falhou ({type(exc).__name__}, {codigo})", file=sys.stderr)
         return 1
