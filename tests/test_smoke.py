@@ -73,7 +73,8 @@ def test_cli_subcomandos_registrados() -> None:
     assert set(COMMANDS) == {"migrate", "sync", "dev", "user", "report", "dump-shape"}
 
 
-@pytest.mark.parametrize("comando", ["migrate", "sync", "dev", "user", "report", "dump-shape"])
+# `migrate` ganhou implementação na A-T2 (tests/db/test_migrate.py).
+@pytest.mark.parametrize("comando", ["sync", "dev", "user", "report", "dump-shape"])
 def test_cli_devolve_nao_implementado(comando: str, capsys: pytest.CaptureFixture[str]) -> None:
     codigo = main([comando])
     assert codigo != 0
