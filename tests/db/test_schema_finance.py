@@ -171,10 +171,11 @@ def test_categoria_e_alerta_unicos(conn: psycopg.Connection) -> None:
     [("bills", "provider_bill_id", "total_amount"), ("loans", "provider_loan_id", "outstanding")],
 )
 def test_upsert_pela_chave_do_provedor(
-    conn: psycopg.Connection, tabela: str, chave: str, valor: str
+    conn: psycopg.Connection, as_app: AsApp, tabela: str, chave: str, valor: str
 ) -> None:
     a = _usuario(conn, f"{tabela}@exemplo.test")
     conta = _conta(conn, a)
+    as_app(a)  # o upsert roda como o app, que precisa de INSERT e UPDATE
     upsert = sql.SQL(
         "insert into {t} (user_id, account_id, {k}, {v}) values (%s, %s, 'p-1', %s)"
         " on conflict (account_id, {k}) do update set {v} = excluded.{v}"
