@@ -10,7 +10,7 @@ import psycopg
 
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 
-_FILE_RE = re.compile(r"^(\d{4})_[a-z0-9_]+\.sql$")
+_FILE_RE = re.compile(r"^(\d{4})_.+\.sql$")  # ADR-12: qualquer sufixo
 # `:'nome'`, mas não `::'...'` (cast) nem `':'` dentro de literal.
 _PARAM_RE = re.compile(r"(?<![:'\w]):'([a-z_][a-z0-9_]*)'")
 # Chave do advisory lock: duas execuções de `finapp migrate` não aplicam ao mesmo tempo.
@@ -63,10 +63,8 @@ def apply(
     if not conn.autocommit:
         raise ValueError("apply() exige conexão em autocommit")
     values: Mapping[str, str | None] = params or {}
-    # Sem prepared statements: o pooler em modo transaction pode trocar a sessão entre transações.
+    # Pooler em modo transaction troca a sessão: só lock de transação e sem prepared statements.
     conn.prepare_threshold = None
-    # Só lock de transação: o pooler do Supabase (modo transaction) não garante a mesma conexão
-    # entre transações, e um lock de sessão poderia ficar preso.
     with conn.transaction():
         conn.execute("select pg_advisory_xact_lock(%s)", [_LOCK_KEY])
         conn.execute(

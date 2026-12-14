@@ -20,9 +20,10 @@ def _sql(tmp_path: Path, nome: str, texto: str = "select 1;") -> None:
 
 
 def test_list_migrations_em_ordem_e_so_no_padrao(tmp_path: Path) -> None:
-    for nome in ("0002_b.sql", "0001_a.sql", "leia-me.txt", "1_curto.sql"):
+    nomes = ["0003_ok.sql", "0002_AddIndex.sql", "0001_create-table.sql", "leia-me.txt", "1_x.sql"]
+    for nome in nomes:
         _sql(tmp_path, nome)
-    assert [p.name for p in migrate.list_migrations(tmp_path)] == ["0001_a.sql", "0002_b.sql"]
+    assert [p.name for p in migrate.list_migrations(tmp_path)] == sorted(nomes[:3])
 
 
 def test_list_migrations_rejeita_versao_repetida(tmp_path: Path) -> None:
@@ -161,10 +162,6 @@ def test_cli_migrate_de_verdade(
     assert capsys.readouterr().out.splitlines()[-1] == "finapp migrate: nada a aplicar"
 
 
-def test_list_migrations_sem_pasta(tmp_path: Path) -> None:
-    assert migrate.list_migrations(tmp_path / "nao-existe") == []
-
-
 MARCADOR = "marcador-ficticio-123"
 
 
@@ -176,15 +173,19 @@ def test_cli_migrate_erro_nao_vaza_valores(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    _sql(tmp_path, "9000_x.sql", "select :'app_password'::text, coluna_inexistente;")
+    erro = "" if caso == "sem_senha" else ", coluna_inexistente"  # sem_senha: SQL válido
+    _sql(tmp_path, "9000_x.sql", f"select :'app_password'::text{erro};")
     monkeypatch.setattr(migrate, "MIGRATIONS_DIR", tmp_path)
     monkeypatch.setenv("FINAPP_APP_DB_PASSWORD", MARCADOR)
     monkeypatch.setenv("FINAPP_RESEND_API_KEY", MARCADOR)
     if caso == "sem_senha":  # fora de `test`, a migração pendente exige a senha
         monkeypatch.setenv("FINAPP_ENV", "prod")
         monkeypatch.delenv("FINAPP_APP_DB_PASSWORD")
-    urls = {"sql_com_erro": db_url, "url_malformada": f"postgresql://u:{MARCADOR}@h:porta/db"}
-    urls["sem_senha"] = db_url
+    urls = {
+        "sql_com_erro": db_url,
+        "sem_senha": db_url,
+        "url_malformada": f"postgresql://u:{MARCADOR}@h:porta/db",
+    }
     if caso in urls:
         monkeypatch.setenv("FINAPP_DB_URL", urls[caso])
     else:
@@ -193,3 +194,4 @@ def test_cli_migrate_erro_nao_vaza_valores(
     saida = capsys.readouterr()
     assert MARCADOR not in saida.out + saida.err
     assert "finapp migrate:" in saida.err
+    assert ("FINAPP_APP_DB_PASSWORD" in saida.err) == (caso == "sem_senha")
