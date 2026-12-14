@@ -97,7 +97,7 @@ As tabelas compartilháveis (`accounts`, `transactions`, `bills`, `budgets`) tam
 
 **Papéis do Postgres:**
 - `finapp_app` (LOGIN, `NOBYPASSRLS`, não é dono das tabelas): usado pelo web e pelo sync, com DML só nas tabelas do app.
-- `finapp_migrator` (LOGIN, dono do schema e da `schema_migrations`): usado **só** pelo job `finapp-migrate`. O bootstrap (A-T25) roda uma vez com o administrador do Supabase.
+- `finapp_migrator` (LOGIN, com `USAGE, CREATE` em `public`; dono das tabelas do app e da `schema_migrations`, não do schema `public`): usado pelo job `finapp-migrate` e, por exceção administrativa, pelos comandos do dono que rodam como job avulso (`finapp user invite`, A-T30; `finapp backup`, A-T27). O bootstrap (A-T25) roda uma vez com o administrador do Supabase.
 - Os papéis `anon` e `authenticated` do Supabase ficam **sem nenhum grant**, e a Data API fica desligada no painel (ADR-02).
 
 ## Fluxos
