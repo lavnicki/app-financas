@@ -38,5 +38,9 @@ def upsert_rule(
 
 
 def list_rules(conn: Connection[Any]) -> list[Rule]:
+    """Só as regras de categoria ativa (as de arquivada ficam guardadas, sem efeito)."""
     with conn.cursor(row_factory=class_row(Rule)) as cur:
-        return cur.execute("select * from category_rules order by merchant_norm").fetchall()
+        return cur.execute(
+            "select r.* from category_rules r join categories c on c.id = r.category_id"
+            " where c.archived_at is null order by r.merchant_norm"
+        ).fetchall()

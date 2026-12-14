@@ -29,6 +29,8 @@ def test_regra_por_estabelecimento(conn: psycopg.Connection, as_app: AsApp) -> N
     r1 = rules.upsert_rule(conn, "loja", x, None)
     r2 = rules.upsert_rule(conn, "loja", y, None)
     assert (r2.id, r2.category_id) == (r1.id, y)
+    assert categories.archive_category(conn, y)  # categoria arquivada: a regra fica sem efeito
+    assert rules.list_rules(conn) == []
     as_app(B)
     assert rules.list_rules(conn) == []
 
