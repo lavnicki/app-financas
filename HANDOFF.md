@@ -18,7 +18,7 @@ Depois dela, A-T2, A-T5, A-T22 e A-T28 ficam liberadas.
 1. **Bloqueante — permissão dos agentes no Orca.** A configuração `agentPermissionDefault = "full-access"` faz o Codex abrir em "YOLO mode" (sem sandbox), por cima do `.codex/config.toml` deste repositório. Trocar nas Configurações do Orca, pelo menos para `codex` e `claude`, e conferir que o terminal do Codex não mostra mais "YOLO mode" (runbook, passo C2).
 2. **Teste manual da F-T3:** confirmar que o Claude Code se recusa a ler um `.env`.
 3. **Nível de autonomia:** decidir se o app sobe ao nível 1 e se o PR #2 conta como 1ª concordância em `.fabrica/levels.md`.
-4. **FQ7 (antes do nível 2):** GitHub Free em repositório privado não tem branch protection nem auto-merge. Hoje os gates só ficam vermelhos no PR e o dono só faz merge com tudo verde. Decidir entre GitHub Pro, repositório público ou merge feito por workflow.
+4. **FQ7 (antes do nível 2):** GitHub Free em repositório privado não tem branch protection nem auto-merge. Hoje os gates só ficam vermelhos no PR e o dono só faz merge com tudo verde. Decidir entre GitHub Pro ou merge feito por um workflow que confira todos os gates. Tornar o repositório público está fora, porque os dois ficam privados.
 
 ## Preparar uma máquina nova
 
