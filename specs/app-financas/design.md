@@ -184,7 +184,7 @@ Jinja2 + HTMX, com CSS *classless* responsivo (Pico.css, servido localmente, sem
 | Cloud Run service | Algumas centenas de requisições/dia, escala a zero | Free tier |
 | Cloud Run Jobs | 4 execuções/dia × ~1 min + migrações | Free tier |
 | Cloud Scheduler | 1 job | Free (3 jobs grátis) |
-| Secret Manager | 5 segredos, poucos acessos | ~US$ 0 |
+| Secret Manager | 6 segredos, poucos acessos | ~US$ 0 |
 | Artifact Registry | 1 imagem (< 0,5 GB) | Free tier |
 | Supabase | < 50 MB de dados | Free (projeto mantido ativo pelo job diário) |
 | Resend | < 100 e-mails/mês | Free |
