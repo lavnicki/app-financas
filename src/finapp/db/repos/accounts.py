@@ -1,0 +1,173 @@
+"""Contas, faturas e empréstimos (R2, R14, R15). Upsert pela chave do provedor (ADR-04)."""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any, Literal
+from uuid import UUID
+
+from psycopg import Connection
+from psycopg.rows import class_row
+from pydantic import BaseModel
+
+AccountKind = Literal["checking", "credit_card", "loan"]
+
+
+class Account(BaseModel):
+    id: UUID
+    user_id: UUID
+    connection_id: UUID
+    provider_account_id: str
+    kind: AccountKind
+    name: str | None
+    balance: Decimal | None
+    credit_limit: Decimal | None
+    balance_at: datetime | None
+
+
+class AccountView(Account):
+    """Conta com os dados da conexão que a tela Início usa (A-T16)."""
+
+    institution: str | None
+    last_success_at: datetime | None
+
+
+class Bill(BaseModel):
+    id: UUID
+    user_id: UUID
+    account_id: UUID
+    provider_bill_id: str
+    close_date: date | None
+    due_date: date | None
+    total_amount: Decimal | None
+
+
+class Loan(BaseModel):
+    id: UUID
+    user_id: UUID
+    account_id: UUID
+    provider_loan_id: str
+    outstanding: Decimal | None
+    installment_amount: Decimal | None
+    installments_paid: int | None
+    installments_total: int | None
+    end_date: date | None
+    manual_overrides: dict[str, Any]
+
+
+def upsert_account(
+    conn: Connection[Any],
+    connection_id: UUID,
+    provider_account_id: str,
+    kind: AccountKind,
+    name: str | None,
+    balance: Decimal | None,
+    credit_limit: Decimal | None,
+    balance_at: datetime | None,
+) -> Account:
+    with conn.cursor(row_factory=class_row(Account)) as cur:
+        row = cur.execute(
+            "insert into accounts (user_id, connection_id, provider_account_id, kind, name,"
+            " balance, credit_limit, balance_at)"
+            " values (nullif(current_setting('app.user_id', true), '')::uuid,"
+            " %s, %s, %s, %s, %s, %s, %s)"
+            " on conflict (connection_id, provider_account_id) do update set"
+            " kind = excluded.kind, name = excluded.name, balance = excluded.balance,"
+            " credit_limit = excluded.credit_limit, balance_at = excluded.balance_at"
+            " returning *",
+            (connection_id, provider_account_id, kind, name, balance, credit_limit, balance_at),
+        ).fetchone()
+    assert row is not None
+    return row
+
+
+def list_accounts(conn: Connection[Any]) -> list[AccountView]:
+    with conn.cursor(row_factory=class_row(AccountView)) as cur:
+        return cur.execute(
+            "select a.*, c.institution, c.last_success_at"
+            " from accounts a join connections c on c.id = a.connection_id"
+            " order by c.institution, a.kind, a.name, a.id"
+        ).fetchall()
+
+
+def upsert_bill(
+    conn: Connection[Any],
+    account_id: UUID,
+    provider_bill_id: str,
+    close_date: date | None,
+    due_date: date | None,
+    total_amount: Decimal | None,
+) -> Bill:
+    with conn.cursor(row_factory=class_row(Bill)) as cur:
+        row = cur.execute(
+            "insert into bills (user_id, account_id, provider_bill_id, close_date, due_date,"
+            " total_amount)"
+            " values (nullif(current_setting('app.user_id', true), '')::uuid, %s, %s, %s, %s, %s)"
+            " on conflict (account_id, provider_bill_id) do update set"
+            " close_date = excluded.close_date, due_date = excluded.due_date,"
+            " total_amount = excluded.total_amount"
+            " returning *",
+            (account_id, provider_bill_id, close_date, due_date, total_amount),
+        ).fetchone()
+    assert row is not None
+    return row
+
+
+def list_bills(conn: Connection[Any], account_id: UUID) -> list[Bill]:
+    with conn.cursor(row_factory=class_row(Bill)) as cur:
+        return cur.execute(
+            "select * from bills where account_id = %s order by due_date, id", (account_id,)
+        ).fetchall()
+
+
+def open_bill(conn: Connection[Any], account_id: UUID, today: date) -> Bill | None:
+    """A fatura em aberto: a de vencimento mais próximo a partir de `today`."""
+    with conn.cursor(row_factory=class_row(Bill)) as cur:
+        return cur.execute(
+            "select * from bills where account_id = %s and due_date >= %s"
+            " order by due_date, id limit 1",
+            (account_id, today),
+        ).fetchone()
+
+
+def upsert_loan(
+    conn: Connection[Any],
+    account_id: UUID,
+    provider_loan_id: str,
+    outstanding: Decimal | None,
+    installment_amount: Decimal | None,
+    installments_paid: int | None,
+    installments_total: int | None,
+    end_date: date | None,
+) -> Loan:
+    """Atualiza só os campos do provedor: `manual_overrides` (edição do usuário) fica como está."""
+    with conn.cursor(row_factory=class_row(Loan)) as cur:
+        row = cur.execute(
+            "insert into loans (user_id, account_id, provider_loan_id, outstanding,"
+            " installment_amount, installments_paid, installments_total, end_date)"
+            " values (nullif(current_setting('app.user_id', true), '')::uuid,"
+            " %s, %s, %s, %s, %s, %s, %s)"
+            " on conflict (account_id, provider_loan_id) do update set"
+            " outstanding = excluded.outstanding,"
+            " installment_amount = excluded.installment_amount,"
+            " installments_paid = excluded.installments_paid,"
+            " installments_total = excluded.installments_total, end_date = excluded.end_date"
+            " returning *",
+            (
+                account_id,
+                provider_loan_id,
+                outstanding,
+                installment_amount,
+                installments_paid,
+                installments_total,
+                end_date,
+            ),
+        ).fetchone()
+    assert row is not None
+    return row
+
+
+def list_loans(conn: Connection[Any]) -> list[Loan]:
+    with conn.cursor(row_factory=class_row(Loan)) as cur:
+        return cur.execute("select * from loans order by end_date, id").fetchall()
