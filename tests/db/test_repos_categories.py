@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import uuid
 from collections.abc import Callable
 from datetime import date
@@ -129,3 +130,47 @@ def test_juntar_categorias(conn: psycopg.Connection, as_app: AsApp) -> None:
     assert conn.execute(
         "select category_name from provider_category_map where user_id is null"
     ).fetchall() == [("Alimentação",)]
+
+
+def test_juncoes_inversas_concorrentes(db_url: str, migrated: list[str]) -> None:
+    """Outros → Mercado e Mercado → Outros ao mesmo tempo: só uma vence, sem ciclo."""
+    with psycopg.connect(db_url, autocommit=True) as su:
+        u = su.execute("insert into users (email) values ('c@example.com') returning id").fetchone()
+        assert u is not None
+    uid = u[0]
+    try:
+        with psycopg.connect(db_url) as c:
+            c.execute("set role finapp_app")
+            c.execute("select set_config('app.user_id', %s, false)", (str(uid),))
+            categories.ensure_defaults(c, {"mercado": "Mercado", "outros": "Outros"})
+            ids = categories.default_ids(c)
+        barreira, erros = threading.Barrier(2), []
+
+        def juntar(origem: uuid.UUID, destino: uuid.UUID) -> None:
+            with psycopg.connect(db_url) as c:
+                c.execute("set role finapp_app")
+                c.execute("select set_config('app.user_id', %s, false)", (str(uid),))
+                barreira.wait()
+                try:
+                    categories.merge_categories(c, origem, destino)
+                except LookupError:
+                    erros.append(origem)
+
+        ts = [
+            threading.Thread(target=juntar, args=(ids["outros"], ids["mercado"])),
+            threading.Thread(target=juntar, args=(ids["mercado"], ids["outros"])),
+        ]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+        assert len(erros) == 1
+        with psycopg.connect(db_url) as c:
+            c.execute("set role finapp_app")
+            c.execute("select set_config('app.user_id', %s, false)", (str(uid),))
+            final = categories.default_ids(c)
+            assert final["mercado"] == final["outros"]
+            assert [x.id for x in categories.list_categories(c)] == [final["outros"]]
+    finally:
+        with psycopg.connect(db_url, autocommit=True) as su:
+            su.execute("delete from users where id = %s", (uid,))

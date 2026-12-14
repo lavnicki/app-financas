@@ -86,6 +86,7 @@ def rename_category(conn: Connection[Any], id: UUID, name: str) -> bool:
 
 def archive_category(conn: Connection[Any], id: UUID) -> bool:
     """A categoria do fallback não pode ser arquivada: o usuário a junta em outra ativa."""
+    conn.execute("select 1 from categories where id = %s for update", (id,))
     if default_ids(conn).get(FALLBACK_KEY) == id:
         raise ValueError("a categoria do fallback não pode ser arquivada; junte-a em outra")
     cur = conn.execute(
@@ -102,7 +103,10 @@ def merge_categories(conn: Connection[Any], origem: UUID, destino: UUID) -> None
         ativas = {
             r[0]
             for r in conn.execute(
-                "select id from categories where id = any(%s) and archived_at is null",
+                # Trava as duas linhas (em ordem de id): duas junções inversas concorrentes
+                # não criam ciclo; a segunda revalida e vê a origem já arquivada.
+                "select id from categories where id = any(%s) and archived_at is null"
+                " order by id for update",
                 ([origem, destino],),
             ).fetchall()
         }
