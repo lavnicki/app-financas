@@ -93,6 +93,8 @@ def test_escolha_do_usuario_sobrevive(conn: psycopg.Connection, conta: uuid.UUID
     lida = txs.get_transaction(conn, t)
     assert lida is not None
     assert (lida.category_id, lida.category_source) == (padaria, "user")
+    assert lida.user_category_at is not None  # só a edição direta avança
+    assert txs.get_transaction(conn, par).user_category_at is None  # type: ignore[union-attr]
     assert (lida.internal_kind, lida.internal_source, lida.internal_pair_id) == (None, "user", None)
     # O upsert do provedor não mexe nas escolhas.
     txs.upsert_transaction(conn, conta, _tx("t1", status="posted"))

@@ -45,6 +45,7 @@ class Transaction(TxIn):
     purchase_key: str | None
     category_id: UUID | None
     category_source: CategorySource | None
+    user_category_at: datetime | None
     internal_kind: InternalKind | None
     internal_source: InternalSource | None
     internal_pair_id: UUID | None
@@ -119,10 +120,11 @@ def set_category(
     """`False` se a transação não existe para o usuário ou se a origem nova não pode trocar a
     atual: `user` só cede a `user`; `installment` só a `user` ou `installment`."""
     cur = conn.execute(
-        "update transactions set category_id = %s, category_source = %s where id = %s and ("
+        "update transactions set category_id = %s, category_source = %s, user_category_at ="
+        " case when %s = 'user' then now() else user_category_at end where id = %s and ("
         " %s = 'user' or category_source is null or category_source not in ('user', 'installment')"
         " or (category_source = 'installment' and %s = 'installment'))",
-        (category_id, source, tx_id, source, source),
+        (category_id, source, source, tx_id, source, source),
     )
     return cur.rowcount == 1
 
