@@ -12,7 +12,17 @@ docker compose down              # para o banco (os dados ficam no volume)
 docker compose exec db psql -U finapp   # abre o shell do psql
 ```
 
-A URL de conexão de exemplo está em `.env.example` (`FINAPP_DB_URL`). Copie o arquivo para `.env` para usar os valores locais; o `.env` é ignorado pelo git e nunca deve receber segredos reais no repositório.
+O app lê a configuração **só de variáveis de ambiente** `FINAPP_*` (ou de arquivos montados em `FINAPP_SECRETS_DIR`); ele **não** carrega um arquivo `.env`. Sem `FINAPP_DB_URL` definida, a configuração não valida. A lista de nomes está em `.env.example`. Para o banco local, defina no terminal antes de rodar o app:
+
+```
+# PowerShell
+$env:FINAPP_DB_URL = "postgresql://finapp:finapp@localhost:5433/finapp"
+
+# bash
+export FINAPP_DB_URL=postgresql://finapp:finapp@localhost:5433/finapp
+```
+
+Nunca coloque segredo real em arquivo do repositório.
 
 ## Checks
 
