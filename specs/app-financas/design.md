@@ -119,7 +119,7 @@ Para cada usuário, em transação própria com `app.user_id`, e para cada conex
 5. `notify/alerts`: limiares de orçamento do mês corrente e erros de conexão → e-mails não repetidos.
 6. Atualiza `last_success_at`. Uma falha numa conexão **não** interrompe as demais (log + `last_error`).
 
-A rodada é **idempotente**: repetir não muda o resultado. Edições do usuário (`category_source='user'` ou `'installment'`, `internal_source='user'`) nunca são sobrescritas por uma decisão automática da rodada. Única exceção (R9): ao formar ou crescer o grupo de uma compra parcelada com parcela `user`, a rodada chama `purchases.reconcile_purchase`, que aplica a todas as parcelas a última edição direta do usuário (maior `user_category_seq`), com as parcelas travadas antes da leitura: as `user` continuam `user` (contam no M1 só as editadas diretamente) e as demais ficam `installment` (fora do M1).
+A rodada é **idempotente**: repetir não muda o resultado. Edições do usuário (`category_source='user'` ou `'installment'`, `internal_source='user'`) nunca são sobrescritas por uma decisão automática da rodada. Única exceção (R9): sempre que uma transação entra numa compra parcelada, a rodada chama `purchases.reconcile_purchase` sem consultar antes as origens; se houver parcela `user`, ele aplica a todas as parcelas a última edição direta do usuário (maior `user_category_seq`), com as parcelas travadas antes da leitura: as `user` continuam `user` (contam no M1 só as editadas diretamente) e as demais ficam `installment` (fora do M1).
 
 ### Requisição web
 IAP → `auth.py` valida o JWT → `users` por e-mail → `with db.user_session(user.id)` (`BEGIN; SET LOCAL app.user_id = …`) → repositório → template.
