@@ -120,7 +120,17 @@ def set_category(
     """`False` se a transação não existe para o usuário ou se a origem nova não pode trocar a
     atual: `user` só cede a `user`; `installment` só a `user` ou `installment`. A edição `user`
     trava antes as parcelas da compra (em ordem de id, como `purchases`) e ganha a próxima
-    `user_category_seq`."""
+    `user_category_seq`. A categoria é travada (`for share`) e precisa estar ativa, senão
+    `LookupError`: uma junção ou um arquivamento concorrente espera esta gravação ou a recusa."""
+    if (
+        category_id is not None
+        and conn.execute(
+            "select 1 from categories where id = %s and archived_at is null for share",
+            (category_id,),
+        ).fetchone()
+        is None
+    ):
+        raise LookupError("categoria inexistente ou arquivada")
     if source == "user":
         conn.execute(
             "select id from transactions where id = %s or purchase_key ="
