@@ -151,3 +151,20 @@ def test_sem_pool_da_erro_claro(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(session, "_pool", None)
     with pytest.raises(RuntimeError, match="init_pool"), system_session():
         pass
+
+
+def test_local_role_aplica_papel_e_rls(db_url: str) -> None:
+    """Modo local (A-T29): conexão de superusuário, mas cada transação no papel pedido."""
+    try:
+        init_pool(db_url, local_role="finapp_sync", min_size=1, max_size=1)
+        with system_session() as conn:
+            assert conn.execute("select current_user").fetchone() == ("finapp_sync",)
+            assert conn.execute("select count(*) from connections").fetchone() == (0,)
+        init_pool(db_url, local_role="finapp_app", min_size=1, max_size=1)
+        with user_session(A) as conn:
+            assert conn.execute("select current_user").fetchone() == ("finapp_app",)
+            assert _itens(conn) == ["item-a"]
+        with pytest.raises(ValueError, match="local_role"):
+            init_pool(db_url, local_role="postgres")  # type: ignore[arg-type]
+    finally:
+        close_pool()
