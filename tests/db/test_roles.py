@@ -61,7 +61,8 @@ def test_senha_nula_nao_altera_a_senha(conn: psycopg.Connection) -> None:
 
 def test_0000_revoga_grants_de_anon_e_authenticated(conn: psycopg.Connection) -> None:
     """Simula o Supabase: os papéis existem e têm grants; rodar a 0000 tira todos."""
-    conn.execute("create table t_exposta (x int)")
+    conn.execute("create table t_exposta (x int); create sequence s_exposta")
+    conn.execute("create function f_exposta() returns int language sql as 'select 1'")
     for papel in ("anon", "authenticated"):
         conn.execute(
             sql.SQL(
@@ -69,15 +70,23 @@ def test_0000_revoga_grants_de_anon_e_authenticated(conn: psycopg.Connection) ->
                 " then execute format('create role %I nologin', {p}); end if; end $$"
             ).format(p=sql.Literal(papel))
         )
-        conn.execute(sql.SQL("grant select on t_exposta to {}").format(sql.Identifier(papel)))
+        alvo = sql.Identifier(papel)
+        conn.execute(sql.SQL("grant select on t_exposta to {}").format(alvo))
+        conn.execute(sql.SQL("grant usage on sequence s_exposta to {}").format(alvo))
+        conn.execute(sql.SQL("grant execute on function f_exposta() to {}").format(alvo))
+        conn.execute(sql.SQL("grant usage on schema public to {}").format(alvo))
     conn.execute(_0000(None))
-    assert (
-        conn.execute(
-            "select grantee from information_schema.role_table_grants"
-            " where table_schema = 'public' and grantee in ('anon', 'authenticated')"
-        ).fetchall()
-        == []
-    )
+    for objeto in ("t_exposta", "s_exposta", "f_exposta", "public"):
+        acl = conn.execute(
+            "select coalesce(string_agg(a::text, ','), '') from ("
+            " select unnest(relacl) a from pg_class where relname = %(o)s"
+            " union all select unnest(proacl) from pg_proc where proname = %(o)s"
+            " union all select unnest(nspacl) from pg_namespace where nspname = %(o)s) x",
+            {"o": objeto},
+        ).fetchone()
+        assert acl is not None
+        assert "anon=" not in acl[0]
+        assert "authenticated=" not in acl[0]
 
 
 def test_bootstrap_por_admin_nao_superusuario(migrated: list[str], tmp_path: Path) -> None:
@@ -95,15 +104,15 @@ def test_bootstrap_por_admin_nao_superusuario(migrated: list[str], tmp_path: Pat
                 sql.Identifier(papel), sql.Literal(SENHA)
             )
         )
-        su.execute(
-            sql.SQL("grant finapp_migrator to {} with admin true, inherit false, set false").format(
-                sql.Identifier(papel)
-            )
-        )
-        su.execute(
-            sql.SQL("create database {} owner {}").format(*map(sql.Identifier, (banco, papel)))
-        )
         try:
+            su.execute(
+                sql.SQL(
+                    "grant finapp_migrator to {} with admin true, inherit false, set false"
+                ).format(sql.Identifier(papel))
+            )
+            su.execute(
+                sql.SQL("create database {} owner {}").format(*map(sql.Identifier, (banco, papel)))
+            )
             partes = conninfo_to_dict(admin_url) | {
                 "user": papel,
                 "password": SENHA,
