@@ -43,18 +43,20 @@ def test_senha_aparece_uma_vez_no_sql() -> None:
     assert _0000(SENHA).decode().count(SENHA) == 1
 
 
-def test_senha_nula_nao_altera_e_senha_informada_altera(conn: psycopg.Connection) -> None:
-    def hash_atual() -> object:
-        row = conn.execute(
-            "select rolpassword from pg_authid where rolname = 'finapp_app'"
-        ).fetchone()
-        return row[0] if row else None
+def test_senha_nula_nao_altera_a_senha(conn: psycopg.Connection) -> None:
+    """Tudo na transação do teste (desfeita no fim): a senha é fictícia, nunca a do ambiente."""
 
-    antes = hash_atual()
+    def hash_ficticio() -> object:
+        row = conn.execute("select rolpassword from pg_authid where rolname = 'finapp_app'")
+        return row.fetchone()
+
+    conn.execute(sql.SQL("alter role finapp_app password {}").format(sql.Literal(SENHA)))
+    com_senha = hash_ficticio()
+    assert com_senha not in (None, (None,))
     conn.execute(_0000(None))
-    assert hash_atual() == antes
-    conn.execute(_0000(SENHA))  # desfeito no rollback do fixture
-    assert hash_atual() not in (None, antes)
+    assert hash_ficticio() == com_senha
+    conn.execute(_0000(SENHA + "-2"))
+    assert hash_ficticio() != com_senha
 
 
 def test_0000_revoga_grants_de_anon_e_authenticated(conn: psycopg.Connection) -> None:
