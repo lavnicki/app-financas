@@ -153,12 +153,15 @@ def test_transacao_seguinte_sem_app_user_id_ve_zero_linhas(
     as_app(uuid.uuid4())
     conn.execute("select count(*) from connections")
     conn.commit()
+    # Dados de verdade na 2ª transação: o zero abaixo prova o isolamento (rollback no fim).
+    _conexao(conn, _usuario(conn, "segunda@exemplo.test"))
     as_app(None)
     assert conn.execute("select current_setting('app.user_id', true)").fetchone() == ("",)
     assert conn.execute("select count(*) from connections").fetchone() == (0,)
     assert conn.execute("select count(*) from users").fetchone() == (0,)
 
 
+@pytest.mark.usefixtures("db_url")  # pula sem Postgres, como os outros testes de banco
 def test_busca_por_email_com_citext_no_schema_extensions() -> None:
     """No Supabase o citext fica em `extensions`; a busca ignora a caixa mesmo assim."""
     admin = os.environ.get("FINAPP_DB_URL", "postgresql://finapp:finapp@localhost:5433/finapp")
