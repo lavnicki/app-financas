@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import psycopg
@@ -124,3 +126,24 @@ def test_migracao_com_erro_nao_e_registrada(schema: psycopg.Connection, tmp_path
 def test_apply_exige_autocommit(db_url: str, tmp_path: Path) -> None:
     with psycopg.connect(db_url) as c, pytest.raises(ValueError, match="autocommit"):
         apply(c, tmp_path)
+
+
+def test_execucoes_simultaneas_aplicam_cada_migracao_uma_vez(db_url: str, tmp_path: Path) -> None:
+    _sql(tmp_path, "0000_a.sql", "select pg_sleep(0.3); create table t_a (x int);")
+    _sql(tmp_path, "0001_b.sql", "create table t_b (x int);")
+    with psycopg.connect(db_url, autocommit=True) as c:
+        c.execute("drop schema if exists mig_par cascade; create schema mig_par")
+    barreira = threading.Barrier(2)
+
+    def rodar() -> list[str]:
+        with psycopg.connect(db_url, autocommit=True, options="-c search_path=mig_par") as c:
+            barreira.wait()
+            return apply(c, tmp_path, {})
+
+    with ThreadPoolExecutor(2) as pool:
+        resultados = list(pool.map(lambda _: rodar(), range(2)))
+    with psycopg.connect(db_url, autocommit=True) as c:
+        versoes = c.execute("select version from mig_par.schema_migrations order by 1").fetchall()
+        c.execute("drop schema mig_par cascade")
+    assert sorted(resultados[0] + resultados[1]) == ["0000", "0001"]
+    assert versoes == [("0000",), ("0001",)]
