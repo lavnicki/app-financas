@@ -1,4 +1,4 @@
-"""A-T3e: categorias, mapa, regras, alertas e rodadas, com o RLS ligado."""
+"""A-T3e: migração 0004 e categorias (padrão, mapa do usuário, junção), com o RLS ligado."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from decimal import Decimal
 import psycopg
 import pytest
 
-from finapp.db.repos import accounts, alerts, categories, connections, rules, sync_runs
+from finapp.db.repos import accounts, categories, connections
 from finapp.db.repos import transactions as txs
 
 A = uuid.UUID("00000000-0000-4000-8000-0000000000a5")
@@ -98,7 +98,11 @@ def test_juntar_categorias(conn: psycopg.Connection, as_app: AsApp) -> None:
     meses = [_tx(conn, conta, "t1", date(2026, 10, 5)), _tx(conn, conta, "t2", date(2026, 11, 5))]
     for t in meses:
         txs.set_category(conn, t, feira, "user")
-    rules.upsert_rule(conn, "feira do bairro", feira, meses[0])
+    conn.execute(
+        "insert into category_rules (user_id, merchant_norm, category_id)"
+        " values (%s, 'feira do bairro', %s)",
+        (A, feira),
+    )
     categories.upsert_provider_map(conn, "Groceries", feira)
 
     categories.merge_categories(conn, padrao["mercado"], feira)  # antes de qualquer sync
@@ -107,7 +111,7 @@ def test_juntar_categorias(conn: psycopg.Connection, as_app: AsApp) -> None:
 
     alvo = padrao["outros"]
     assert {txs.get_transaction(conn, t).category_id for t in meses} == {alvo}  # type: ignore[union-attr]
-    assert [r.category_id for r in rules.list_rules(conn)] == [alvo]
+    assert conn.execute("select category_id from category_rules").fetchall() == [(alvo,)]
     assert categories.user_provider_map(conn) == {"Groceries": alvo}
     assert categories.default_ids(conn) == {"mercado": alvo, "outros": alvo}
     assert [c.name for c in categories.list_categories(conn)] == ["Outros"]
@@ -121,36 +125,3 @@ def test_juntar_categorias(conn: psycopg.Connection, as_app: AsApp) -> None:
     assert conn.execute(
         "select category_name from provider_category_map where user_id is null"
     ).fetchall() == [("Alimentação",)]
-
-
-def test_regra_por_estabelecimento(conn: psycopg.Connection, as_app: AsApp) -> None:
-    as_app(A)
-    x, y = (categories.create_category(conn, n).id for n in ("X", "Y"))
-    r1 = rules.upsert_rule(conn, "loja", x, None)
-    r2 = rules.upsert_rule(conn, "loja", y, None)
-    assert (r2.id, r2.category_id) == (r1.id, y)
-    as_app(B)
-    assert rules.list_rules(conn) == []
-
-
-def test_alerta_reservado_uma_vez(conn: psycopg.Connection, as_app: AsApp) -> None:
-    as_app(A)
-    assert alerts.record_alert(conn, "connection_error", "c1:2026-12-01T00:00:00+00:00")
-    assert not alerts.record_alert(conn, "connection_error", "c1:2026-12-01T00:00:00+00:00")
-    assert alerts.record_alert(conn, "connection_error", "c1:2026-12-02T00:00:00+00:00")
-    as_app(B)  # a chave é por usuário
-    assert alerts.record_alert(conn, "connection_error", "c1:2026-12-01T00:00:00+00:00")
-
-
-def test_rodadas_so_com_contagens(conn: psycopg.Connection, as_app: AsApp) -> None:
-    as_app(None)  # como em system_session
-    run = sync_runs.start_run(conn)
-    with pytest.raises(TypeError):
-        sync_runs.finish_run(conn, run, "ok", {"descricao": "PADARIA"})  # type: ignore[dict-item]
-    with pytest.raises(TypeError):
-        sync_runs.finish_run(conn, run, "ok", {"ok": True})
-    sync_runs.finish_run(conn, run, "ok", {"transactions": 3})
-    row = conn.execute(
-        "select status, stats, finished_at is not null from sync_runs where id = %s", (run,)
-    ).fetchone()
-    assert row == ("ok", {"transactions": 3}, True)
