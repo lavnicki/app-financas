@@ -13,6 +13,7 @@ A-T1 → A-T5 → (A-T6 ∥ A-T7)
 A-T5 → (A-T9 ∥ A-T10 ∥ A-T11 ∥ A-T12)      # regras puras, todas em paralelo
 A-T3e, A-T6, A-T7, A-T9..A-T12 → A-T13 → A-T14
 A-T3e → A-T15 → (A-T16 ∥ A-T17 ∥ A-T18 ∥ A-T19 ∥ A-T20) → A-T21
+A-T12 → A-T18;  A-T6 + A-T7 → A-T20
 A-T1 → A-T22 → A-T23 → A-T24
 A-T23 + A-T30 → A-T25 (human) → A-T8 (human) → A-T26 (human)
 A-T13 → A-T27
@@ -145,6 +146,7 @@ A-T3e → A-T30;  A-T13 + A-T15 + A-T30 → A-T29
     - `ProviderTransaction(id: str, account_id: str, date: date, amount: Decimal, description: str, category: str | None, status: Literal["pending","posted"], installment_no: int | None, installment_total: int | None, bill_id: str | None)`, em que `amount < 0` é saída **para todos os tipos de conta** (o adapter normaliza o sinal).
     - `ProviderBill(id: str, account_id: str, close_date: date | None, due_date: date, total: Decimal)`
     - `ProviderLoan(id: str, account_id: str | None, outstanding: Decimal | None, installment_amount: Decimal | None, installments_paid: int | None, installments_total: int | None, end_date: date | None)`
+    - `ProviderAccount`, `ProviderTransaction`, `ProviderBill` e `ProviderLoan` têm também `raw: dict[str, Any]`: o JSON original do registro, **como veio do provedor** (sem a normalização de sinal nem a remoção de campos), para a A-T13 gravar em `raw_records` (NF12, ADR-04). Os conversores (`pluggy_mapping`, A-T6) preenchem `raw` com o objeto recebido.
     - `class DataProvider(Protocol)`: `get_item(item_id)`, `list_accounts(item_id)`, `list_transactions(account_id, since: date)`, `list_bills(account_id)`, `list_loans(item_id)`, `create_connect_token(client_user_id: str) -> str`, `delete_item(item_id) -> None`.
   - follow: ADR-03
   - do not touch: qualquer outro módulo
@@ -219,18 +221,18 @@ A-T3e → A-T30;  A-T13 + A-T15 + A-T30 → A-T29
   - inputs/outputs:
     - `run(provider: DataProvider, today: date) -> RunStats`, seguindo os passos 1–6 de `design.md` → "Rodada de sincronização". O job conecta como `finapp_sync` (`FINAPP_DB_URL` = secret `db-url-sync`): lista os usuários com `users.sync_user_ids` em `system_session` e processa cada um em `user_session`. Janela: 1ª vez = `today − 365 dias`; depois, `last_success_at − 10 dias`. Transação ausente no provedor dentro da janela → `removed_at`. Ignorar contas `investment`/`other`. Cada conexão em `try/except`: o erro vai para `connections.last_error` (mensagem genérica) e não interrompe as outras.
     - `seed.py`: na 1ª conexão de um usuário, cria as categorias padrão e o mapa do `provider_category_map.yaml` **para esse usuário** (`user_id` = usuário; o app não grava linhas globais, A-T2d) (idempotente).
-    - Gravar em `raw_records` antes de normalizar. Nunca sobrescrever `category_source='user'` nem `internal_source='user'`.
+    - Gravar em `raw_records` (o `raw` de cada modelo, A-T5) antes de normalizar. Nunca sobrescrever `category_source='user'` nem `internal_source='user'`.
   - follow: ADR-04; AGENTS.md (acesso só por `user_session`)
-  - done when: com `FakeProvider` + Postgres local, (1) a 1ª rodada importa tudo, (2) a 2ª rodada não muda nada (idempotência: contagens iguais e nenhum `updated`), (3) pending → posted atualiza a mesma linha, (4) o estorno ganha `removed_at`, (5) a edição manual sobrevive, (6) a conexão com erro não bloqueia a outra — test: `pytest tests/sync/test_runner.py -q`
+  - done when: com `FakeProvider` + Postgres local, (1) a 1ª rodada importa tudo, (2) a 2ª rodada não muda nada (idempotência: contagens iguais e nenhum `updated`), (3) pending → posted atualiza a mesma linha, (4) o estorno ganha `removed_at`, (5) a edição manual sobrevive, (6) a conexão com erro não bloqueia a outra; (7) um campo que só existe na fixture e o sinal original do valor aparecem em `raw_records` — test: `pytest tests/sync/test_runner.py -q`
 
 - [ ] **A-T14 E-mail e alerta de falha de conexão** — covers [R5, NF20, ADR-09] — tier: standard — (depends on A-T13)
   - files: criar `src/finapp/notify/__init__.py`, `src/finapp/notify/resend.py`, `src/finapp/notify/alerts.py`, `src/finapp/templates/email/connection_error.txt`, `tests/notify/test_alerts.py`; editar `src/finapp/sync/runner.py` (chamar os alertas no fim da rodada)
   - inputs/outputs:
     - `resend.send(api_key: str, to: str, subject: str, text: str) -> None` (`POST https://api.resend.com/emails`). É o único módulo que envia e-mail.
-    - `alerts.connection_errors(conn, user_id, sender: Callable) -> int`: para cada conexão em erro sem `alert_log` (`kind='connection_error'`, `dedupe_key=<connection_id>:<error_since em ISO 8601>`, ou seja, um por episódio de erro, que só termina num sucesso: A-T3b), **reserva** primeiro com `record_alert` e só envia se ela devolver `True`, na mesma transação: se o envio falhar, o rollback desfaz a reserva e a próxima rodada tenta de novo. O e-mail traz a instituição e a data. Chamado ao fim de `sync.run` (esta tarefa edita `src/finapp/sync/runner.py` só para essa chamada).
+    - `alerts.connection_errors(conn, user_id, sender: Callable) -> int`: para cada conexão em erro sem `alert_log` (`kind='connection_error'`, `dedupe_key=<connection_id>:<error_since em ISO 8601>`, ou seja, um por episódio de erro, que só termina num sucesso: A-T3b), **reserva** primeiro com `record_alert` e só envia se ela devolver `True`, as duas coisas num **savepoint próprio de cada alerta** (`conn.transaction()` aninhado): se o envio falhar, só aquela reserva é desfeita, a transação do usuário segue e a próxima rodada tenta de novo só esse alerta. O e-mail traz a instituição e a data. Chamado ao fim de `sync.run` (esta tarefa edita `src/finapp/sync/runner.py` só para essa chamada).
     - Em `env != "prod"`, o `sender` padrão só registra num log local (não envia).
   - follow: ADR-09
-  - done when: o mesmo erro em duas rodadas gera **um** e-mail, mesmo atravessando a meia-noite; um erro novo depois do sucesso gera outro, mesmo no mesmo dia; duas rodadas concorrentes enviam um só; uma falha do remetente não grava o alerta e a rodada seguinte envia — test: `pytest tests/notify/test_alerts.py -q`
+  - done when: o mesmo erro em duas rodadas gera **um** e-mail, mesmo atravessando a meia-noite; um erro novo depois do sucesso gera outro, mesmo no mesmo dia; duas rodadas concorrentes enviam um só; uma falha do remetente não grava o alerta e a rodada seguinte envia; com duas conexões do mesmo usuário em erro e falha só no segundo envio, a rodada seguinte repete só o segundo — test: `pytest tests/notify/test_alerts.py -q`
 
 ## Web (E1)
 
@@ -255,7 +257,7 @@ A-T3e → A-T30;  A-T13 + A-T15 + A-T30 → A-T29
   - inputs/outputs: `by_category(txs, month) -> list[CategoryTotal]`, só com `amount < 0`, `internal_kind is null`, `removed_at is null` e `competence_month = month`; `compare(a, b) -> list[Delta]`. Rota `GET /gastos?mes=AAAA-MM` com gráfico de barras (Chart.js), tabela por categoria e lista de transações expansível (HTMX `hx-get` por categoria).
   - done when: o total exclui internas e estornos; o mês do cartão segue `competence_month` — test: `pytest tests/rules/test_spending.py tests/web/test_spending.py -q`
 
-- [ ] **A-T18 Corrigir categoria e desfazer movimentação interna** — covers [R7, R8, R9] — tier: standard — [parallel with A-T16, A-T17, A-T19, A-T20]
+- [ ] **A-T18 Corrigir categoria e desfazer movimentação interna** — covers [R7, R8, R9] — tier: standard — (depends on A-T15, A-T12) — [parallel with A-T16, A-T17, A-T19, A-T20]
   - files: criar `src/finapp/web/routes/transactions.py`, `src/finapp/web/templates/_tx_row.html`, `tests/web/test_transactions.py`
   - inputs/outputs: `POST /tx/{id}/categoria` (form `category_id`) → `set_category(..., source="user")` + `rule_from_correction` + `reapply` + a mesma categoria para as transações com o mesmo `purchase_key`; responde com a linha atualizada (HTMX `hx-swap="outerHTML"`). `POST /tx/{id}/interna/desfazer` → `internal_kind=null`, `internal_source="user"` (e o par também). Filtro `GET /gastos?revisar=internas` lista as transações com `provider_category` de pagamento/transferência sem par.
   - done when: a correção cria a regra, propaga para as parcelas e não altera transações de outro usuário (teste com dois usuários) — test: `pytest tests/web/test_transactions.py -q`
@@ -265,7 +267,7 @@ A-T3e → A-T30;  A-T13 + A-T15 + A-T30 → A-T29
   - inputs/outputs: CRUD; `POST /categorias/{a}/juntar` (form `destino=b`) move, numa transação, as transações, as regras e o mapa do usuário de A para B e arquiva A. Nomes únicos por usuário, sem diferenciar maiúsculas.
   - done when: juntar move tudo e A fica arquivada — test: `pytest tests/web/test_categories.py -q`
 
-- [ ] **A-T20 Tela Conexões + fluxo do Pluggy Connect** — covers [R1, R3, R5] — tier: standard — [parallel with A-T16…A-T19]
+- [ ] **A-T20 Tela Conexões + fluxo do Pluggy Connect** — covers [R1, R3, R5] — tier: standard — (depends on A-T15, A-T6, A-T7) — [parallel with A-T16…A-T19]
   - files: criar `src/finapp/web/routes/connections.py`, `src/finapp/web/templates/connections.html`, `src/finapp/web/static/connect.js`, `tests/web/test_connections.py`
   - inputs/outputs: `GET /conexoes` lista as conexões (instituição, status, `last_success_at`, erro genérico). `POST /conexoes/token` → `create_connect_token(client_user_id=str(user.id))` → JSON com o token. `connect.js` abre o widget oficial `pluggy-connect` (script versionado em `static/`; conferir o nome do pacote/arquivo na doc da Pluggy) e, no `onSuccess`, faz `POST /conexoes` com o `itemId`, que grava `connections` para o usuário atual. A tela mostra "Dados atualizados 1x por dia pelo provedor" (R3).
   - done when: com o provider fake, o POST do itemId cria a conexão do usuário certo; o token não aparece em logs — test: `pytest tests/web/test_connections.py -q`
@@ -324,15 +326,15 @@ A-T3e → A-T30;  A-T13 + A-T15 + A-T30 → A-T29
 
 - [ ] **A-T29 Modo local `finapp dev`** — covers [NF18, ADR-10] — tier: standard — (depends on A-T13, A-T15, A-T30)
   - files: editar `src/finapp/cli.py` (`dev`) e `tests/test_smoke.py` (só a expectativa deste comando: sai da lista de "não implementado" e ganha um teste do comportamento; os outros comandos continuam cobertos); criar `tests/test_cli_dev.py`
-  - inputs/outputs: `finapp dev` = `migrate` no banco do compose + cria o usuário `dev@example.com` (pela API administrativa da A-T30, `finapp.users`/`db.admin`, com a URL do compose) + `sync --provider fake` + sobe o uvicorn com `FINAPP_ENV=dev` (o cabeçalho `X-Dev-User` é aceito só aqui, A-T15). Recusa rodar se `FINAPP_DB_URL` não apontar para `localhost`/`127.0.0.1`.
-  - done when: em ambiente limpo, `finapp dev` sobe o app com 2 meses de dados fictícios; recusa uma URL remota — test: `pytest tests/test_cli_dev.py -q`
+  - inputs/outputs: `finapp dev` = `migrate` no banco do compose + cria o usuário `dev@example.com` (pela API administrativa da A-T30, `finapp.users`/`db.admin`, com a URL do compose) + a conexão do item da fixture (`upsert_connection` em `user_session` do usuário dev: idempotente) + `sync --provider fake` + sobe o uvicorn com `FINAPP_ENV=dev` (o cabeçalho `X-Dev-User` é aceito só aqui, A-T15). Recusa rodar se `FINAPP_DB_URL` não apontar para `localhost`/`127.0.0.1`.
+  - done when: em banco vazio, `finapp dev` sobe o app com 2 meses de dados fictícios; rodado de novo, não duplica usuário, conexão nem transações; recusa uma URL remota — test: `pytest tests/test_cli_dev.py -q`
 
 - [ ] **A-T30 Gestão de usuários pelo CLI** — covers [R18 (parcial E1), R21 (base)] — tier: strong (migração 0004 mexe em policy de `users`: RK4) — (depends on A-T3e)
-  - files: editar `src/finapp/cli.py` (`user invite EMAIL [--name] [--owner]`, `user list`) e `tests/test_smoke.py` (só a expectativa deste comando: sai da lista de "não implementado" e ganha um teste do comportamento; os outros comandos continuam cobertos); criar `src/finapp/db/admin.py`, `src/finapp/db/migrations/0004_users_admin.sql`, `src/finapp/users.py`, `tests/test_users.py`
+  - files: editar `src/finapp/cli.py` (`user invite EMAIL [--name] [--owner]`, `user list`) e `tests/test_smoke.py` (só a expectativa deste comando: sai da lista de "não implementado" e ganha um teste do comportamento; os outros comandos continuam cobertos); criar `src/finapp/db/admin.py`, `src/finapp/db/migrations/0004_users_admin.sql`, `src/finapp/users.py`, `tests/test_users.py` (CLI), `tests/db/test_users_admin.py` (a 0004 e `db/admin.py` no banco descartável, rodado pelo job `db` do CI)
   - inputs/outputs: `invite` cria a linha em `users` (e-mail normalizado em minúsculas) e imprime o lembrete "adicione o e-mail em `iap_members` (Terraform) e como test user do OAuth". Roda como job avulso com `db-url-migrator` (exceção administrativa, design "Papéis do Postgres").
     - `db/admin.py`: `admin_session(db_url)` (conexão própria, fora do pool do app, só para o CLI), `invite_user(conn, email, display_name, role) -> User` (`on conflict` no e-mail: idempotente) e `list_users(conn) -> list[User]`. Só `users.py`/`cli.py` usam este módulo.
     - `0004_users_admin.sql`: como `finapp_migrator`, policy `p_admin_insert on users for insert to finapp_migrator with check (true)` (a `p_login_lookup` da 0001 só dá `SELECT`); sem `UPDATE`/`DELETE`.
-  - done when: `invite` é idempotente; e-mails com caixa diferente não duplicam; convite e listagem funcionam como `finapp_migrator`; `finapp_app` e `finapp_sync` sem `app.user_id` não conseguem inserir nem listar usuários — test: `pytest tests/test_users.py -q`
+  - done when: `invite` é idempotente; e-mails com caixa diferente não duplicam; convite e listagem funcionam como `finapp_migrator`; `finapp_app` e `finapp_sync` sem `app.user_id` não conseguem inserir nem listar usuários — test: `pytest tests/test_users.py tests/db/test_users_admin.py -q`
 
 ## Épicos E2 e E3 (detalhar depois do aceite da E1)
 
