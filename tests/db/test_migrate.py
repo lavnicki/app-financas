@@ -176,7 +176,7 @@ def test_cli_migrate_erro_nao_vaza_valores(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    _sql(tmp_path, "0000_x.sql", "select :'app_password'::text, coluna_inexistente;")
+    _sql(tmp_path, "9000_x.sql", "select :'app_password'::text, coluna_inexistente;")
     monkeypatch.setattr(migrate, "MIGRATIONS_DIR", tmp_path)
     monkeypatch.setenv("FINAPP_APP_DB_PASSWORD", MARCADOR)
     monkeypatch.setenv("FINAPP_RESEND_API_KEY", MARCADOR)
