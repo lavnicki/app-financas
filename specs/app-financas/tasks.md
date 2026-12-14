@@ -8,7 +8,7 @@
 
 ## Ordem e paralelismo
 ```
-A-T1 → A-T2 → A-T3 → A-T4
+A-T1 → A-T2a → A-T2b → A-T2c → A-T3 → A-T4
 A-T1 → A-T5 → (A-T6 ∥ A-T7)
 A-T5 → (A-T9 ∥ A-T10 ∥ A-T11 ∥ A-T12)      # regras puras, todas em paralelo
 A-T3, A-T7, A-T9..A-T12 → A-T13 → A-T14
@@ -35,19 +35,40 @@ A-T3 → A-T30;  A-T13 + A-T15 → A-T29
   - do not touch: `specs/`, `.github/workflows/pr-gates.yml`, `.fabrica/`
   - done when: `docker compose up -d db && python scripts/check.py` passa — test: `python scripts/check.py`
 
-- [ ] **A-T2 Migração 0001: schema da E1 com RLS** — covers [R1–R9, R13, R14, NF8, NF12, NF17, ADR-02, ADR-12] — tier: strong — (depends on A-T1)
-  - files: criar `src/finapp/db/migrations/0001_e1_schema.sql`, `src/finapp/db/migrations/0000_roles.sql`, `src/finapp/db/migrate.py`, `tests/db/test_migrate.py`; editar `src/finapp/cli.py` (`migrate`)
+- [ ] **A-T2a Aplicador de migrações e papéis do Postgres** — covers [NF17, ADR-02, ADR-12] — tier: strong — (depends on A-T1)
+  - Quebra da antiga A-T2 (G4: o PR único passava de 400 linhas). Vale o mesmo `follow`.
+  - files: criar `src/finapp/db/migrations/0000_roles.sql`, `src/finapp/db/migrate.py`, `tests/db/conftest.py`, `tests/db/test_migrate.py`; editar `src/finapp/cli.py` (`migrate`) e `tests/test_smoke.py` (tirar `migrate` da lista de "não implementado")
   - inputs/outputs:
-    - `0000_roles.sql`: cria (se não existirem) os papéis `finapp_app` (`LOGIN NOBYPASSRLS`, senha via `:'app_password'`, ou sem senha no ambiente `test`) e `finapp_migrator`. Revoga tudo de `anon` e `authenticated` se esses papéis existirem (bloco `DO`).
-    - `0001_e1_schema.sql`: tabelas exatamente como em `design.md` → "Modelo de dados": `users`, `connections`, `accounts`, `raw_records`, `transactions`, `bills`, `loans`, `categories`, `provider_category_map`, `category_rules`, `alert_log`, `sync_runs` (deixar `households`, `household_members`, `shares`, `budgets` e `recurring` para E2/E3). `uuid` com `gen_random_uuid()`, `numeric(14,2)`, `timestamptz default now()`, as constraints `unique` listadas no design e `on delete cascade` a partir de `users`.
-    - Em **toda** tabela com `user_id`: `ENABLE` + `FORCE ROW LEVEL SECURITY` e policy `p_owner` `FOR ALL USING (user_id = current_setting('app.user_id', true)::uuid) WITH CHECK (mesma condição)`. `provider_category_map`: leitura das linhas com `user_id is null` permitida a todos; escrita só onde `user_id` = sessão. `users`: policy `id = current_setting('app.user_id', true)::uuid`, e uma função `SECURITY DEFINER finapp_user_by_email(email citext) returns uuid` com `EXECUTE` só para `finapp_app` (o login precisa achar o id antes de existir `app.user_id`). `sync_runs`: sem RLS, grant `INSERT/UPDATE/SELECT` a `finapp_app`.
-    - Grants: `finapp_app` com `SELECT, INSERT, UPDATE, DELETE` nas tabelas e `USAGE` no schema. O dono das tabelas é `finapp_migrator`.
-    - `migrate.py`: `apply(conn, migrations_dir) -> list[str]`; tabela `schema_migrations(version text pk, applied_at)`; aplica os arquivos `NNNN_*.sql` em ordem, cada um numa transação; é idempotente.
-  - follow: ADR-02, ADR-12; design, "Modelo de dados"
+    - `0000_roles.sql`: cria (se não existirem) a extensão `citext` e os papéis `finapp_app` (`LOGIN NOBYPASSRLS`, senha via `:'app_password'`, ou sem senha no ambiente `test`) e `finapp_migrator` (com `USAGE, CREATE` no schema `public`). Revoga tudo de `anon` e `authenticated` se esses papéis existirem (bloco `DO`).
+    - `migrate.py`: `apply(conn, migrations_dir, params) -> list[str]`; tabela `schema_migrations(version text pk, applied_at)`; aplica os arquivos `NNNN_*.sql` em ordem, cada um numa transação; é idempotente. Parâmetros `:'nome'` viram literais escapados (`None` → `NULL`); parâmetro faltando é erro, sem mostrar valores.
+    - `cli.py`: `finapp migrate` lê `FINAPP_DB_URL` e a senha do `finapp_app` em `FINAPP_APP_DB_PASSWORD` (opcional só em `FINAPP_ENV=test`).
+    - `tests/db/conftest.py`: fixtures de banco descartável no Postgres do compose; sem Postgres os testes são pulados, exceto com `FINAPP_REQUIRE_DB=1`.
+  - follow: ADR-02, ADR-12; design, "Modelo de dados" → Papéis
   - do not touch: qualquer arquivo fora da lista
   - done when: `finapp migrate` aplica do zero e, rodado de novo, não faz nada — test: `pytest tests/db/test_migrate.py -q` (usa o Postgres do compose)
 
-- [ ] **A-T3 Camada de acesso `finapp.db` com `user_session`** — covers [R19, NF17, ADR-02] — tier: strong — (depends on A-T2)
+- [ ] **A-T2b Migração 0001: usuários, conexões, contas e camada bruta, com RLS** — covers [R1–R4, NF12, NF17, ADR-02] — tier: strong — (depends on A-T2a)
+  - files: criar `src/finapp/db/migrations/0001_e1_core.sql`, `tests/db/test_schema_core.py`
+  - inputs/outputs:
+    - Tabelas exatamente como em `design.md` → "Modelo de dados": `users`, `connections`, `accounts`, `raw_records`. `uuid` com `gen_random_uuid()`, `numeric(14,2)`, `timestamptz default now()`, as constraints `unique` listadas no design e `on delete cascade` a partir de `users`. Tudo criado como `finapp_migrator` (dono das tabelas).
+    - Referências entre tabelas de usuário são compostas (`(pai_id, user_id)` → `unique (id, user_id)` no pai), para uma linha nunca apontar para dado de outro usuário (a checagem de FK não passa pelo RLS).
+    - Em **toda** tabela com `user_id`: `ENABLE` + `FORCE ROW LEVEL SECURITY` e policy `p_owner` `FOR ALL USING (user_id = current_setting('app.user_id', true)::uuid) WITH CHECK (mesma condição)`. `users`: policy `id = current_setting('app.user_id', true)::uuid`, e uma função `SECURITY DEFINER finapp_user_by_email(email citext) returns uuid` com `EXECUTE` só para `finapp_app` (o login precisa achar o id antes de existir `app.user_id`).
+    - Grants: `finapp_app` com `SELECT, INSERT, UPDATE, DELETE` nas tabelas e `USAGE` no schema.
+  - follow: ADR-02, ADR-12; design, "Modelo de dados"
+  - do not touch: qualquer arquivo fora da lista
+  - done when: `pytest tests/db -q` passa (usa o Postgres do compose)
+
+- [ ] **A-T2c Migração 0002: transações, faturas, categorias, alertas e sync, com RLS** — covers [R5–R9, R13, R14, NF8, NF17, ADR-02] — tier: strong — (depends on A-T2b)
+  - files: criar `src/finapp/db/migrations/0002_e1_finance.sql`, `tests/db/test_schema_finance.py`
+  - inputs/outputs:
+    - Tabelas exatamente como em `design.md` → "Modelo de dados": `transactions`, `bills`, `loans`, `categories`, `provider_category_map`, `category_rules`, `alert_log`, `sync_runs` (deixar `households`, `household_members`, `shares`, `budgets` e `recurring` para E2/E3). Mesmas regras de tipos, `unique`, cascade e FKs compostas da A-T2b.
+    - RLS e `p_owner` como na A-T2b. `provider_category_map`: leitura das linhas com `user_id is null` permitida a todos; escrita só onde `user_id` = sessão. `sync_runs`: sem RLS, grant `INSERT/UPDATE/SELECT` a `finapp_app`.
+    - Grants: `finapp_app` com `SELECT, INSERT, UPDATE, DELETE` nas tabelas novas.
+  - follow: ADR-02, ADR-12; design, "Modelo de dados"
+  - do not touch: qualquer arquivo fora da lista
+  - done when: `finapp migrate` aplica do zero e, rodado de novo, não faz nada; toda tabela com `user_id` tem RLS forçado — test: `pytest tests/db -q` (usa o Postgres do compose)
+
+- [ ] **A-T3 Camada de acesso `finapp.db` com `user_session`** — covers [R19, NF17, ADR-02] — tier: strong — (depends on A-T2c)
   - files: criar `src/finapp/db/__init__.py`, `src/finapp/db/session.py`, `src/finapp/db/repos/` (`users.py`, `connections.py`, `accounts.py`, `transactions.py`, `categories.py`, `rules.py`, `alerts.py`, `sync_runs.py`), `tests/db/test_session.py`, `tests/test_architecture.py`
   - inputs/outputs:
     - `session.py`: `init_pool(db_url: str) -> None`; `@contextmanager user_session(user_id: UUID) -> Iterator[Connection]` (abre a transação, `SELECT set_config('app.user_id', %s, true)`, commit no sucesso e rollback no erro); `@contextmanager system_session() -> Iterator[Connection]`, usado **só** por `sync_runs` e `finapp_user_by_email`.
@@ -279,7 +300,7 @@ A-T3 → A-T30;  A-T13 + A-T15 → A-T29
 ## Contagem por tier (E1)
 - light: 2 (A-T1, A-T22)
 - standard: 17 (A-T5, A-T6, A-T7, A-T9, A-T12, A-T14, A-T16, A-T17, A-T18, A-T19, A-T20, A-T21, A-T24, A-T27, A-T28, A-T29, A-T30)
-- strong: 8 (A-T2, A-T3, A-T4, A-T10, A-T11, A-T13, A-T15, A-T23)
+- strong: 10 (A-T2a, A-T2b, A-T2c, A-T3, A-T4, A-T10, A-T11, A-T13, A-T15, A-T23)
 - human: 3 (A-T8 execução, A-T25, A-T26)
 
 > Nota: A-T8 tem parte de código `standard` (função `shape`) e a execução `human`.
