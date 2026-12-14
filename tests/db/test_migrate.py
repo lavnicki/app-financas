@@ -147,3 +147,32 @@ def test_execucoes_simultaneas_aplicam_cada_migracao_uma_vez(db_url: str, tmp_pa
         c.execute("drop schema mig_par cascade")
     assert sorted(resultados[0] + resultados[1]) == ["0000", "0001"]
     assert versoes == [("0000",), ("0001",)]
+
+
+def test_sessao_trocada_entre_migracoes(schema: psycopg.Connection, tmp_path: Path) -> None:
+    """Simula o pooler trocando a sessão: os prepared statements somem no meio da execução."""
+    for n in range(8):
+        # Dentro de um DO o psycopg não vê o DEALLOCATE: é o que acontece quando o pooler troca
+        # a sessão por baixo da conexão.
+        corpo = (
+            "do $$ begin execute 'deallocate all'; end $$;"
+            if n == 5
+            else f"create table t_{n} (x int);"
+        )
+        _sql(tmp_path, f"{n:04d}_m.sql", corpo)
+    assert apply(schema, tmp_path, {}) == [f"{n:04d}" for n in range(8)]
+
+
+def test_cli_migrate_de_verdade(
+    db_url: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("FINAPP_DB_URL", db_url)
+    monkeypatch.setenv("FINAPP_ENV", "test")
+    monkeypatch.delenv("FINAPP_APP_DB_PASSWORD", raising=False)
+    assert cli.main(["migrate"]) == 0
+    assert cli.main(["migrate"]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "finapp migrate: nada a aplicar"
+
+
+def test_list_migrations_sem_pasta(tmp_path: Path) -> None:
+    assert migrate.list_migrations(tmp_path / "nao-existe") == []

@@ -27,6 +27,8 @@ class MissingParameterError(LookupError):
 def list_migrations(migrations_dir: Path) -> list[Path]:
     """Arquivos `NNNN_*.sql` em ordem de versão. Versão repetida é erro."""
     found: dict[str, Path] = {}
+    if not migrations_dir.is_dir():  # o pacote ainda sem nenhuma migração
+        return []
     for path in migrations_dir.iterdir():
         if (match := _FILE_RE.match(path.name)) is None:
             continue
@@ -61,6 +63,8 @@ def apply(
     if not conn.autocommit:
         raise ValueError("apply() exige conexão em autocommit")
     values: Mapping[str, str | None] = params or {}
+    # Sem prepared statements: o pooler em modo transaction pode trocar a sessão entre transações.
+    conn.prepare_threshold = None
     # Só lock de transação: o pooler do Supabase (modo transaction) não garante a mesma conexão
     # entre transações, e um lock de sessão poderia ficar preso.
     with conn.transaction():
