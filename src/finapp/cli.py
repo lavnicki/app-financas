@@ -7,6 +7,9 @@ import os
 import sys
 from collections.abc import Sequence
 
+import psycopg
+from pydantic import ValidationError
+
 from finapp.config import get_settings
 from finapp.db import migrate
 
@@ -26,7 +29,13 @@ APP_PASSWORD_ENV = "FINAPP_APP_DB_PASSWORD"  # noqa: S105 (nome da variável, n�
 
 
 def _migrate() -> int:
-    settings = get_settings()
+    # Nenhuma mensagem de erro pode trazer valores (senha, URL, chaves): só nomes e SQLSTATE.
+    try:
+        settings = get_settings()
+    except ValidationError as exc:
+        campos = ", ".join(str(e["loc"][0]) for e in exc.errors() if e["loc"])
+        print(f"finapp migrate: configuração inválida ou ausente: {campos}", file=sys.stderr)
+        return 1
     params: dict[str, str | None] = {}
     password = os.environ.get(APP_PASSWORD_ENV)
     if password:
@@ -37,6 +46,10 @@ def _migrate() -> int:
         aplicadas = migrate.run(settings.db_url, params)
     except migrate.MissingParameterError as exc:
         print(f"finapp migrate: {exc} (defina {APP_PASSWORD_ENV})", file=sys.stderr)
+        return 1
+    except psycopg.Error as exc:
+        codigo = exc.sqlstate or "sem SQLSTATE"
+        print(f"finapp migrate: falhou ({type(exc).__name__}, {codigo})", file=sys.stderr)
         return 1
     print(f"finapp migrate: {', '.join(aplicadas) or 'nada a aplicar'}")
     return 0

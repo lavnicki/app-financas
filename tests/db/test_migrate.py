@@ -74,21 +74,11 @@ def test_cli_migrate_monta_parametros(
     assert recebido == [("postgresql://u@h/db", params)]
 
 
-def test_cli_migrate_parametro_faltando_vira_codigo_1(monkeypatch: pytest.MonkeyPatch) -> None:
-    def falha(_url: str, _p: object) -> list[str]:
-        raise MissingParameterError("app_password")
-
-    monkeypatch.setenv("FINAPP_DB_URL", "postgresql://u@h/db")
-    monkeypatch.setattr(migrate, "run", falha)
-    assert cli.main(["migrate"]) == 1
-
-
 # ---------------------------------------------------------------- com banco
 
 
 @pytest.fixture
 def schema(db_url: str) -> Iterator[psycopg.Connection]:
-    """Conexão em autocommit com um schema próprio, para o teste ter a sua `schema_migrations`."""
     with psycopg.connect(db_url, autocommit=True) as c:
         c.execute("drop schema if exists mig_teste cascade; create schema mig_teste")
         c.execute("set search_path = mig_teste")
@@ -102,7 +92,6 @@ def test_aplica_do_zero_e_reaplicar_nao_faz_nada(
     _sql(tmp_path, "0000_a.sql", "create table t_a (x int);")
     _sql(tmp_path, "0001_b.sql", "create table t_b (senha text); insert into t_b values (:'p');")
     assert apply(schema, tmp_path, {"p": "fictícia"}) == ["0000", "0001"]
-    # Sem pendência que use o parâmetro, ele não é exigido (é o caso do job de deploy).
     assert apply(schema, tmp_path, {}) == []
     assert schema.execute("select senha from t_b").fetchall() == [("fictícia",)]
     _sql(tmp_path, "0002_c.sql", "create table t_c (x int);")
@@ -150,10 +139,8 @@ def test_execucoes_simultaneas_aplicam_cada_migracao_uma_vez(db_url: str, tmp_pa
 
 
 def test_sessao_trocada_entre_migracoes(schema: psycopg.Connection, tmp_path: Path) -> None:
-    """Simula o pooler trocando a sessão: os prepared statements somem no meio da execução."""
+    """Pooler trocando a sessão: um DEALLOCATE dentro de DO, que o psycopg não enxerga."""
     for n in range(8):
-        # Dentro de um DO o psycopg não vê o DEALLOCATE: é o que acontece quando o pooler troca
-        # a sessão por baixo da conexão.
         corpo = (
             "do $$ begin execute 'deallocate all'; end $$;"
             if n == 5
@@ -176,3 +163,33 @@ def test_cli_migrate_de_verdade(
 
 def test_list_migrations_sem_pasta(tmp_path: Path) -> None:
     assert migrate.list_migrations(tmp_path / "nao-existe") == []
+
+
+MARCADOR = "marcador-ficticio-123"
+
+
+@pytest.mark.parametrize("caso", ["sql_com_erro", "url_malformada", "sem_db_url", "sem_senha"])
+def test_cli_migrate_erro_nao_vaza_valores(
+    caso: str,
+    db_url: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _sql(tmp_path, "0000_x.sql", "select :'app_password'::text, coluna_inexistente;")
+    monkeypatch.setattr(migrate, "MIGRATIONS_DIR", tmp_path)
+    monkeypatch.setenv("FINAPP_APP_DB_PASSWORD", MARCADOR)
+    monkeypatch.setenv("FINAPP_RESEND_API_KEY", MARCADOR)
+    if caso == "sem_senha":  # fora de `test`, a migração pendente exige a senha
+        monkeypatch.setenv("FINAPP_ENV", "prod")
+        monkeypatch.delenv("FINAPP_APP_DB_PASSWORD")
+    urls = {"sql_com_erro": db_url, "url_malformada": f"postgresql://u:{MARCADOR}@h:porta/db"}
+    urls["sem_senha"] = db_url
+    if caso in urls:
+        monkeypatch.setenv("FINAPP_DB_URL", urls[caso])
+    else:
+        monkeypatch.delenv("FINAPP_DB_URL", raising=False)
+    assert cli.main(["migrate"]) == 1
+    saida = capsys.readouterr()
+    assert MARCADOR not in saida.out + saida.err
+    assert "finapp migrate:" in saida.err
