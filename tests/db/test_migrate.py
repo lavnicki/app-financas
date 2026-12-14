@@ -88,7 +88,7 @@ def test_cli_migrate_parametro_faltando_vira_codigo_1(monkeypatch: pytest.Monkey
 def test_aplica_do_zero_e_reaplicar_nao_faz_nada(db_url: str, migrated: list[str]) -> None:
     todas = [p.name[:4] for p in migrate.list_migrations(MIGRATIONS_DIR)]
     assert migrated == todas
-    assert migrate.run(db_url, {"app_password": None}) == []
+    assert migrate.run(db_url, {}) == []  # sem senha: a 0000 já está registrada
     with psycopg.connect(db_url) as c:
         versoes = [r[0] for r in c.execute("select version from schema_migrations order by 1")]
     assert versoes == todas
