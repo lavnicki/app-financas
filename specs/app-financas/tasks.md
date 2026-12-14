@@ -39,13 +39,13 @@ A-T3 → A-T30;  A-T13 + A-T15 → A-T29
   - Quebra da antiga A-T2 (G4: o PR único passava de 400 linhas). Vale o mesmo `follow`.
   - files: criar `src/finapp/db/migrations/0000_roles.sql`, `src/finapp/db/migrate.py`, `tests/db/conftest.py`, `tests/db/test_migrate.py`; editar `src/finapp/cli.py` (`migrate`) e `tests/test_smoke.py` (tirar `migrate` da lista de "não implementado")
   - inputs/outputs:
-    - `0000_roles.sql`: cria (se não existirem) a extensão `citext` e os papéis `finapp_app` (`LOGIN NOBYPASSRLS`, senha via `:'app_password'`, ou sem senha no ambiente `test`) e `finapp_migrator` (com `USAGE, CREATE` no schema `public`). Revoga tudo de `anon` e `authenticated` se esses papéis existirem (bloco `DO`).
-    - `migrate.py`: `apply(conn, migrations_dir, params) -> list[str]`; tabela `schema_migrations(version text pk, applied_at)`; aplica os arquivos `NNNN_*.sql` em ordem, cada um numa transação; é idempotente. Parâmetros `:'nome'` viram literais escapados (`None` → `NULL`); parâmetro faltando é erro, sem mostrar valores.
+    - `0000_roles.sql`: cria (se não existirem) a extensão `citext` e os papéis `finapp_app` (`LOGIN NOBYPASSRLS`, senha via `:'app_password'`, ou sem senha no ambiente `test`) e `finapp_migrator` (com `USAGE, CREATE` no schema `public`). Revoga tudo de `anon` e `authenticated` se esses papéis existirem (bloco `DO`). Passa a `schema_migrations` para o `finapp_migrator`, para o job (que conecta como ele) ler e registrar versões depois do bootstrap.
+    - `migrate.py`: `apply(conn, migrations_dir, params) -> list[str]`; tabela `schema_migrations(version text pk, applied_at)`; aplica os arquivos `NNNN_*.sql` em ordem, cada um numa transação (a versão é registrada na mesma transação, antes do corpo, para a troca de papel dentro da migração não afetar o registro); é idempotente. Parâmetros `:'nome'` viram literais escapados (`None` → `NULL`); parâmetro faltando é erro, sem mostrar valores.
     - `cli.py`: `finapp migrate` lê `FINAPP_DB_URL` e a senha do `finapp_app` em `FINAPP_APP_DB_PASSWORD`. A senha só é exigida enquanto a `0000` estiver pendente (primeira aplicação, no bootstrap da A-T25); com a `0000` já registrada, o comando roda sem ela (é o caso do job `finapp-migrate`, que só tem `db-url-migrator`). Em `FINAPP_ENV=test` a falta da senha vira `NULL`.
     - `tests/db/conftest.py`: fixtures de banco descartável no Postgres do compose; sem Postgres os testes são pulados, exceto com `FINAPP_REQUIRE_DB=1`.
   - follow: ADR-02, ADR-12; design, "Modelo de dados" → Papéis
   - do not touch: qualquer arquivo fora da lista
-  - done when: `finapp migrate` aplica do zero e, rodado de novo **sem** `FINAPP_APP_DB_PASSWORD`, não faz nada — test: `pytest tests/db/test_migrate.py -q` (usa o Postgres do compose)
+  - done when: `finapp migrate` aplica do zero e, rodado de novo **sem** `FINAPP_APP_DB_PASSWORD`, não faz nada; depois do bootstrap, uma sessão como `finapp_migrator` aplica uma migração nova pendente e, rodada de novo, não faz nada — test: `pytest tests/db/test_migrate.py -q` (usa o Postgres do compose)
 
 - [ ] **A-T2b Migração 0001: usuários, conexões, contas e camada bruta, com RLS** — covers [R1–R4, NF12, NF17, ADR-02] — tier: strong — (depends on A-T2a)
   - files: criar `src/finapp/db/migrations/0001_e1_core.sql`, `tests/db/test_schema_core.py`
@@ -252,7 +252,7 @@ A-T3 → A-T30;  A-T13 + A-T15 → A-T29
   - passos (registrar cada um em `docs/bootstrap.md`, **sem valores**):
     1. GCP: criar o projeto dedicado, vincular o billing e aplicar o bootstrap do state/WIF localmente com a conta do dono (como em `roadmap-site/docs/infra-bootstrap.md`).
     2. OAuth client do IAP criado à mão no Google Auth Platform (público External, modo teste; *test users* = dono, depois os convidados), como no job-agent (design da spec 012, "T-140 results").
-    3. Supabase: projeto na região `us-east-1`; **desligar a Data API**; criar as senhas de `finapp_app` e `finapp_migrator` (o **dono** gera e digita); obter as URLs do pooler em modo transaction. **Bootstrap do banco (uma vez):** o dono roda `finapp migrate` com a URL do papel administrador (`postgres`) e `FINAPP_APP_DB_PASSWORD`, para aplicar a `0000` (papéis, `citext`, grants); daí em diante o job `finapp-migrate` aplica o resto com `db-url-migrator`, sem a senha.
+    3. Supabase: projeto na região `us-east-1`; **desligar a Data API**; criar as senhas de `finapp_app` e `finapp_migrator` (o **dono** gera e digita); obter as URLs do pooler em modo transaction. **Bootstrap do banco (uma vez):** o dono roda `finapp migrate` com a URL do papel administrador (`postgres`) e `FINAPP_APP_DB_PASSWORD`. Isso aplica **todas** as migrações pendentes: a `0000` cria os papéis e passa a `schema_migrations` para o `finapp_migrator`, e as seguintes já criam as tabelas como `finapp_migrator` (`set local role`). Daí em diante o job `finapp-migrate` conecta como `finapp_migrator` (`db-url-migrator`) e aplica só as novas, sem a senha.
     4. Pluggy: conta no dashboard, Development Application e conector MeuPluggy adicionado; o dono conecta os próprios bancos no meu.pluggy.ai.
     5. Resend: conta e chave de API (domínio de teste no piloto).
     6. O dono grava os valores com `gcloud secrets versions add <nome> --data-file=-` **no próprio terminal**.
@@ -280,7 +280,7 @@ A-T3 → A-T30;  A-T13 + A-T15 → A-T29
   - done when: em ambiente limpo, `finapp dev` sobe o app com 2 meses de dados fictícios; recusa uma URL remota — test: `pytest tests/test_cli_dev.py -q`
 
 - [ ] **A-T30 Gestão de usuários pelo CLI** — covers [R18 (parcial E1), R21 (base)] — tier: standard — (depends on A-T3)
-  - files: editar `src/finapp/cli.py` (`user invite EMAIL [--name] [--owner]`, `user list`); criar `src/finapp/users.py`, `tests/test_users.py`
+  - files: editar `src/finapp/cli.py` (`user invite EMAIL [--name] [--owner]`, `user list`); criar `src/finapp/users.py`, `tests/test_users.py` e, só se a policy for necessária, `src/finapp/db/migrations/0003_users_admin.sql` (ou o próximo número livre)
   - inputs/outputs: `invite` cria a linha em `users` (e-mail normalizado em minúsculas) e imprime o lembrete "adicione o e-mail em `iap_members` (Terraform) e como test user do OAuth". Usa `system_session` só para o `INSERT` em `users` (adicionar uma policy de INSERT para o `finapp_migrator` se necessário, **numa migração nova `0003_users_admin.sql`** (ou o próximo número livre), nunca editando as anteriores).
   - done when: `invite` é idempotente; e-mails com caixa diferente não duplicam — test: `pytest tests/test_users.py -q`
 
