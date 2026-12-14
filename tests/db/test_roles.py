@@ -109,8 +109,11 @@ def test_bootstrap_por_admin_nao_superusuario(migrated: list[str], tmp_path: Pat
             }
             for p in migrate.list_migrations(MIGRATIONS_DIR):
                 (tmp_path / p.name).write_text(p.read_text(encoding="utf-8"), encoding="utf-8")
+            # Na mesma chamada do bootstrap: depois de transferir a `schema_migrations`, o admin
+            # ainda registra a migração seguinte (precisa de INHERIT, não só de SET).
+            (tmp_path / "9998_sintetica.sql").write_text("select 1;", "utf-8")
             with psycopg.connect(make_conninfo(**partes), autocommit=True) as c:
-                assert apply(c, tmp_path, {"app_password": None}) == migrated
+                assert apply(c, tmp_path, {"app_password": None}) == [*migrated, "9998"]
                 (tmp_path / "9999_nova.sql").write_text("create table t_nova (x int);", "utf-8")
                 c.execute("set role finapp_migrator")  # como o job, depois do bootstrap
                 assert apply(c, tmp_path, {}) == ["9999"]
