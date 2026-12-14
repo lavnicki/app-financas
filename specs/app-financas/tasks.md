@@ -4,12 +4,12 @@
 > Cada tarefa precisa ser executável por um agente **sem acesso à conversa** que gerou as specs. Antes de qualquer tarefa, leia `AGENTS.md` e as seções de `spec.md`/`design.md` citadas.
 > Pré-requisito: **F-T10** da fábrica (camada fina no repositório) concluída.
 > Tiers: `light`, `standard`, `strong` (sessão principal), `human` (dono + sessão principal; exceção FF2-7 da fábrica).
-> Convenções: pacote `finapp` em `src/finapp/`; Python 3.12; dinheiro em `decimal.Decimal` (nunca `float`); datas `datetime.date`; testes em `tests/` espelhando `src/`.
+> Convenções: pacote `finapp` em `src/finapp/`; Python 3.12; dinheiro em `decimal.Decimal` (nunca `float`); datas `datetime.date`; testes em `tests/` espelhando `src/`. Teste que precisa de Postgres fica em `tests/db/` (usa as fixtures de banco descartável e roda no job `db` do CI); os unitários ficam na pasta espelho.
 
 ## Ordem e paralelismo
 ```
 A-T1 → A-T2a → A-T2b → A-T2c → A-T2d → A-T3a → A-T3b → A-T3c → A-T3d → A-T3e → A-T4
-A-T1 → A-T5 → (A-T6 ∥ A-T7)
+A-T1 → A-T5 → A-T6 → A-T7
 A-T5 → (A-T9 ∥ A-T10 ∥ A-T11 ∥ A-T12)      # regras puras, todas em paralelo
 A-T3e, A-T6, A-T7, A-T9..A-T12 → A-T13 → A-T14
 A-T3e → A-T15 → (A-T16 ∥ A-T17 ∥ A-T18 ∥ A-T19 ∥ A-T20) → A-T21
@@ -152,8 +152,8 @@ A-T3e → A-T30;  A-T13 + A-T15 + A-T30 → A-T29
   - do not touch: qualquer outro módulo
   - done when: os modelos validam e rejeitam `float` em dinheiro (validador que exige `Decimal` ou `str`) — test: `pytest tests/providers/test_base.py -q`
 
-- [ ] **A-T6 Fixtures fictícias e `FakeProvider`** — covers [NF18, G2] — tier: standard — (depends on A-T5) — [parallel with A-T7]
-  - files: criar `tests/fixtures/pluggy/` (`item.json`, `accounts.json`, `transactions_checking.json`, `transactions_card.json`, `bills.json`, `loans.json`), `src/finapp/providers/fake.py`, `tests/providers/test_fake.py`
+- [ ] **A-T6 Fixtures fictícias e `FakeProvider`** — covers [NF18, G2] — tier: standard — (depends on A-T5)
+  - files: criar `tests/fixtures/pluggy/` (`item.json`, `accounts.json`, `transactions_checking.json`, `transactions_card.json`, `bills.json`, `loans.json`), `src/finapp/providers/pluggy_mapping.py`, `src/finapp/providers/fake.py`, `tests/providers/test_fake.py`
   - inputs/outputs:
     - Fixtures **no formato da API da Pluggy** (conferir os campos na referência pública: `docs.pluggy.ai/reference`), com dados 100% inventados: nomes "Banco Exemplo", e-mails `@example.com` e nenhum CPF. Cobrir 2 meses com: compras comuns; uma compra em 12x (parcelas 3/12 e 4/12); um pagamento de fatura na conta corrente com valor = total da fatura; uma transferência entre duas contas do mesmo usuário; um estorno; uma transação `PENDING` que vira `POSTED`; descrições com prefixos `PAG*`, `MP*` e `PIX`.
     - `FakeProvider(fixtures_dir: Path)` implementa `DataProvider` lendo as fixtures e convertendo com as **mesmas funções** de conversão de `pluggy.py` (importá-las de `finapp.providers.pluggy_mapping`, criado aqui com as funções puras `to_account`, `to_transaction`, `to_bill`, `to_loan`, `to_item`).
@@ -161,7 +161,7 @@ A-T3e → A-T30;  A-T13 + A-T15 + A-T30 → A-T29
   - do not touch: `base.py`
   - done when: `FakeProvider` devolve os modelos neutros com sinais corretos (saída negativa no cartão) — test: `pytest tests/providers/test_fake.py -q`
 
-- [ ] **A-T7 `PluggyProvider` (HTTP) + testes de contrato** — covers [R1, R2, R4, NF1, NF3, ADR-03] — tier: standard — (depends on A-T5) — [parallel with A-T6]
+- [ ] **A-T7 `PluggyProvider` (HTTP) + testes de contrato** — covers [R1, R2, R4, NF1, NF3, ADR-03] — tier: standard — (depends on A-T6: usa `pluggy_mapping` e as fixtures)
   - files: criar `src/finapp/providers/pluggy.py`, `tests/providers/test_pluggy_contract.py`
   - inputs/outputs:
     - `PluggyProvider(client_id: str, client_secret: str, base_url: str = "https://api.pluggy.ai")`: `POST /auth` → `apiKey`, reutilizado até expirar (não autenticar por chamada; limite do `/auth`); paginação de `GET /transactions?accountId&from&page`; `GET /items/{id}`, `GET /accounts?itemId`, `GET /bills?accountId`, `GET /loans?itemId`, `POST /connect_token` com `clientUserId`, `DELETE /items/{id}`. Conversão via `pluggy_mapping`.
@@ -217,22 +217,22 @@ A-T3e → A-T30;  A-T13 + A-T15 + A-T30 → A-T29
 ## Sincronização e alertas
 
 - [ ] **A-T13 Rodada de sincronização** — covers [R2, R3, R4, R5, R7, R8, R9, NF6, NF8, NF12, ADR-04] — tier: strong — (depends on A-T3e, A-T6, A-T7, A-T9, A-T10, A-T11, A-T12)
-  - files: criar `src/finapp/sync/__init__.py`, `src/finapp/sync/runner.py`, `src/finapp/sync/seed.py`, `tests/sync/test_runner.py`; editar `src/finapp/cli.py` (`sync [--connection ID] [--provider fake|pluggy]`) e `tests/test_smoke.py` (só a expectativa deste comando: sai da lista de "não implementado" e ganha um teste do comportamento; os outros comandos continuam cobertos)
+  - files: criar `src/finapp/sync/__init__.py`, `src/finapp/sync/runner.py`, `src/finapp/sync/seed.py`, `tests/sync/test_runner.py` (unitários), `tests/db/test_sync_runner.py` (os cenários com Postgres); editar `src/finapp/cli.py` (`sync [--connection ID] [--provider fake|pluggy]`) e `tests/test_smoke.py` (só a expectativa deste comando: sai da lista de "não implementado" e ganha um teste do comportamento; os outros comandos continuam cobertos)
   - inputs/outputs:
-    - `run(provider: DataProvider, today: date) -> RunStats`, seguindo os passos 1–6 de `design.md` → "Rodada de sincronização". O job conecta como `finapp_sync` (`FINAPP_DB_URL` = secret `db-url-sync`): lista os usuários com `users.sync_user_ids` em `system_session` e processa cada um em `user_session`. Janela: 1ª vez = `today − 365 dias`; depois, `last_success_at − 10 dias`. Transação ausente no provedor dentro da janela → `removed_at`. Ignorar contas `investment`/`other`. Cada conexão em `try/except`: o erro vai para `connections.last_error` (mensagem genérica) e não interrompe as outras.
+    - `run(provider: DataProvider, today: date) -> RunStats`, seguindo os passos 1–6 de `design.md` → "Rodada de sincronização". O job conecta como `finapp_sync` (`FINAPP_DB_URL` = secret `db-url-sync`): lista os usuários com `users.sync_user_ids` em `system_session` e processa cada um em `user_session`. Só pula a importação de um item (passo 1) se a conexão já tiver `last_success_at` **e** o `updated_at` do provedor for conhecido e igual ao `provider_updated_at` gravado na última importação bem-sucedida; na dúvida, importa. Janela: 1ª vez = `today − 365 dias`; depois, `last_success_at − 10 dias`. Transação ausente no provedor dentro da janela → `removed_at`. Ignorar contas `investment`/`other`. Empréstimo sem `account_id` no provedor: cria (`upsert_account`) uma conta local `kind='loan'` com `provider_account_id = 'loan:<id do empréstimo>'`, estável entre rodadas, e grava o empréstimo nela. Cada conexão num **savepoint próprio** (`conn.transaction()` aninhado) dentro de `try/except`: num erro (inclusive de SQL), o savepoint é desfeito, `mark_error` grava a mensagem genérica e as outras conexões do usuário seguem.
     - `seed.py`: na 1ª conexão de um usuário, cria as categorias padrão e o mapa do `provider_category_map.yaml` **para esse usuário** (`user_id` = usuário; o app não grava linhas globais, A-T2d) (idempotente).
     - Gravar em `raw_records` (o `raw` de cada modelo, A-T5) antes de normalizar. Nunca sobrescrever `category_source='user'` nem `internal_source='user'`.
   - follow: ADR-04; AGENTS.md (acesso só por `user_session`)
-  - done when: com `FakeProvider` + Postgres local, (1) a 1ª rodada importa tudo, (2) a 2ª rodada não muda nada (idempotência: contagens iguais e nenhum `updated`), (3) pending → posted atualiza a mesma linha, (4) o estorno ganha `removed_at`, (5) a edição manual sobrevive, (6) a conexão com erro não bloqueia a outra; (7) um campo que só existe na fixture e o sinal original do valor aparecem em `raw_records` — test: `pytest tests/sync/test_runner.py -q`
+  - done when: com `FakeProvider` + Postgres local, (1) a 1ª rodada importa tudo, (2) a 2ª rodada não muda nada (idempotência: contagens iguais e nenhum `updated`), (3) pending → posted atualiza a mesma linha, (4) o estorno ganha `removed_at`, (5) a edição manual sobrevive, (6) a conexão com erro não bloqueia a outra; (7) um campo que só existe na fixture e o sinal original do valor aparecem em `raw_records`; (8) um erro de SQL na 1ª conexão de um usuário grava o erro e a 2ª conexão do mesmo usuário sincroniza; (9) a 1ª rodada importa mesmo com o `updated_at` do item igual ao gravado e com as duas datas nulas; (10) empréstimo sem conta entra uma vez só, em duas rodadas — test: `pytest tests/sync/test_runner.py tests/db/test_sync_runner.py -q`
 
 - [ ] **A-T14 E-mail e alerta de falha de conexão** — covers [R5, NF20, ADR-09] — tier: standard — (depends on A-T13)
-  - files: criar `src/finapp/notify/__init__.py`, `src/finapp/notify/resend.py`, `src/finapp/notify/alerts.py`, `src/finapp/templates/email/connection_error.txt`, `tests/notify/test_alerts.py`; editar `src/finapp/sync/runner.py` (chamar os alertas no fim da rodada)
+  - files: criar `src/finapp/notify/__init__.py`, `src/finapp/notify/resend.py`, `src/finapp/notify/alerts.py`, `src/finapp/templates/email/connection_error.txt`, `tests/notify/test_alerts.py` (unitários), `tests/db/test_connection_alerts.py` (concorrência, savepoint e rollback com Postgres); editar `src/finapp/sync/runner.py` (chamar os alertas no fim da rodada)
   - inputs/outputs:
     - `resend.send(api_key: str, to: str, subject: str, text: str) -> None` (`POST https://api.resend.com/emails`). É o único módulo que envia e-mail.
     - `alerts.connection_errors(conn, user_id, sender: Callable) -> int`: para cada conexão em erro sem `alert_log` (`kind='connection_error'`, `dedupe_key=<connection_id>:<error_since em ISO 8601>`, ou seja, um por episódio de erro, que só termina num sucesso: A-T3b), **reserva** primeiro com `record_alert` e só envia se ela devolver `True`, as duas coisas num **savepoint próprio de cada alerta** (`conn.transaction()` aninhado): se o envio falhar, só aquela reserva é desfeita, a transação do usuário segue e a próxima rodada tenta de novo só esse alerta. O e-mail traz a instituição e a data. Chamado ao fim de `sync.run` (esta tarefa edita `src/finapp/sync/runner.py` só para essa chamada).
     - Em `env != "prod"`, o `sender` padrão só registra num log local (não envia).
   - follow: ADR-09
-  - done when: o mesmo erro em duas rodadas gera **um** e-mail, mesmo atravessando a meia-noite; um erro novo depois do sucesso gera outro, mesmo no mesmo dia; duas rodadas concorrentes enviam um só; uma falha do remetente não grava o alerta e a rodada seguinte envia; com duas conexões do mesmo usuário em erro e falha só no segundo envio, a rodada seguinte repete só o segundo — test: `pytest tests/notify/test_alerts.py -q`
+  - done when: o mesmo erro em duas rodadas gera **um** e-mail, mesmo atravessando a meia-noite; um erro novo depois do sucesso gera outro, mesmo no mesmo dia; duas rodadas concorrentes enviam um só; uma falha do remetente não grava o alerta e a rodada seguinte envia; com duas conexões do mesmo usuário em erro e falha só no segundo envio, a rodada seguinte repete só o segundo — test: `pytest tests/notify/test_alerts.py tests/db/test_connection_alerts.py -q`
 
 ## Web (E1)
 
