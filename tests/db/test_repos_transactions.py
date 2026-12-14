@@ -151,3 +151,18 @@ def test_outro_usuario(conn: psycopg.Connection, as_app: AsApp, conta: uuid.UUID
     lida = txs.get_transaction(conn, t)
     assert lida is not None
     assert (lida.removed_at, lida.merchant_norm, lida.internal_source) == (None, None, None)
+
+
+def test_correcao_vale_para_a_compra_inteira(conn: psycopg.Connection, conta: uuid.UUID) -> None:
+    p1, p2, p3 = (txs.upsert_transaction(conn, conta, _tx(f"p{n}")).id for n in (1, 2, 3))
+    for t in (p1, p2, p3):
+        txs.set_derived(conn, t, "loja", None, "compra-y")
+    mercado, saude = _categoria(conn, "Mercado"), _categoria(conn, "Saúde")
+    assert txs.set_purchase_category(conn, "compra-y", mercado, p1) == 3
+    assert txs.set_purchase_category(conn, "compra-y", saude, p2) == 3
+    lidas = [txs.get_transaction(conn, t) for t in (p1, p2, p3)]
+    assert [(x.category_id, x.category_source) for x in lidas if x] == [
+        (saude, "user"),
+        (saude, "user"),
+        (saude, "installment"),
+    ]

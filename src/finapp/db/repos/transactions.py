@@ -127,6 +127,20 @@ def set_category(
     return cur.rowcount == 1
 
 
+def set_purchase_category(
+    conn: Connection[Any], purchase_key: str, category_id: UUID, edited_tx_id: UUID
+) -> int:
+    """Correção explícita da compra (A-T18): todas as parcelas ficam com a categoria; a editada
+    agora e as editadas antes ficam `user`, as demais `installment` (R9)."""
+    cur = conn.execute(
+        "update transactions set category_id = %s, category_source = case"
+        " when id = %s or category_source = 'user' then 'user' else 'installment' end"
+        " where purchase_key = %s",
+        (category_id, edited_tx_id, purchase_key),
+    )
+    return cur.rowcount
+
+
 def set_internal(
     conn: Connection[Any],
     tx_id: UUID,
