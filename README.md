@@ -12,7 +12,7 @@ docker compose down              # para o banco (os dados ficam no volume)
 docker compose exec db psql -U finapp   # abre o shell do psql
 ```
 
-O app lê a configuração **só de variáveis de ambiente** `FINAPP_*` (ou de arquivos montados em `FINAPP_SECRETS_DIR`); ele **não** carrega um arquivo `.env`. Sem `FINAPP_DB_URL` definida, a configuração não valida. A lista de nomes está em `.env.example`. Para o banco local, defina no terminal antes de rodar o app:
+O app lê a configuração **só de variáveis de ambiente** `FINAPP_*` (ou de arquivos montados em `FINAPP_SECRETS_DIR`); ele **não** carrega um arquivo `.env`. Se `FINAPP_DB_URL` não estiver nem no ambiente nem num arquivo em `FINAPP_SECRETS_DIR`, a configuração não valida. A lista de nomes está em `.env.example`. Para o banco local, defina no terminal antes de rodar o app:
 
 ```
 # PowerShell
