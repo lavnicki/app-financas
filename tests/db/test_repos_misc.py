@@ -51,6 +51,17 @@ def test_ensure_categories_idempotente(conn: psycopg.Connection, as_app: AsApp) 
         categories.create_category(conn, "MERCADO")
 
 
+def test_categorias_padrao_uma_vez(conn: psycopg.Connection, as_app: AsApp) -> None:
+    as_app(A)
+    assert categories.ensure_defaults(conn, ["Mercado", "Outros"])
+    [mercado] = [c for c in categories.list_categories(conn) if c.name == "Mercado"]
+    assert categories.rename_category(conn, mercado.id, "Supermercado")
+    assert not categories.ensure_defaults(conn, ["Mercado", "Outros"])
+    assert [c.name for c in categories.list_categories(conn)] == ["Outros", "Supermercado"]
+    as_app(B)  # cada usuário tem as suas
+    assert categories.ensure_defaults(conn, ["Mercado"])
+
+
 def test_crud(conn: psycopg.Connection, as_app: AsApp) -> None:
     as_app(A)
     c = categories.create_category(conn, "Pets")

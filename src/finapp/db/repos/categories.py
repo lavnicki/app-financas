@@ -40,6 +40,18 @@ def ensure_categories(
     return {n: por_nome[n.lower()] for n in nomes}
 
 
+def ensure_defaults(conn: Connection[Any], names: Iterable[str]) -> bool:
+    """Cria as categorias padrão só se o usuário ainda não tiver nenhuma (`True` se criou).
+
+    Uma padrão renomeada ou arquivada não volta (seed da A-T13 e 1º acesso, A-T15).
+    """
+    ja_tem = conn.execute("select exists (select from categories where is_default)").fetchone()
+    if ja_tem is None or ja_tem[0]:
+        return False
+    ensure_categories(conn, names, is_default=True)
+    return True
+
+
 def list_categories(conn: Connection[Any], include_archived: bool = False) -> list[Category]:
     with conn.cursor(row_factory=class_row(Category)) as cur:
         return cur.execute(
