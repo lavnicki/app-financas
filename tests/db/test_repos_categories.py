@@ -95,7 +95,7 @@ def test_juntar_categorias(conn: psycopg.Connection, as_app: AsApp) -> None:
     categories.ensure_defaults(conn, {"mercado": "Mercado", "outros": "Outros"})
     padrao = categories.default_ids(conn)
     feira = categories.create_category(conn, "Feira").id
-    cx = connections.upsert_connection(conn, "item", None, "UPDATED", None)
+    cx = connections.upsert_connection(conn, "item", None, "UPDATED")
     conta = accounts.upsert_account(conn, cx.id, "acc", "checking", None, None, None, None).id
     meses = [_tx(conn, conta, "t1", date(2026, 10, 5)), _tx(conn, conta, "t2", date(2026, 11, 5))]
     for t in meses:
