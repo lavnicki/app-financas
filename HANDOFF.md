@@ -4,7 +4,7 @@ Atualizado em 2026-12-13. A próxima sessão (humana ou agente) lê este arquivo
 
 ## Estado
 
-- **Fábrica** (`lavnicki/fabrica`, tag `v0.1.3`): F-T1 a F-T11 concluídas (`specs/fabrica/tasks.md` lá).
+- **Fábrica** (`lavnicki/fabrica`, tag `v0.1.4`): F-T1 a F-T11 concluídas (`specs/fabrica/tasks.md` lá).
 - **Este app**: só a F-T10 (adoção da fábrica) entrou, no PR #2. Nenhuma tarefa A-T* começou.
 - Os dois repositórios são **privados** e devem continuar assim.
 
