@@ -130,7 +130,7 @@ IAP → `auth.py` valida o JWT → `users` por e-mail → `with db.user_session(
 Maiúsculas, sem acento, remove prefixos de adquirente/carteira (`PAG*`, `MP*`, `PG *`, `IFD*`, `PIX `, `EC *`…, lista em `config/merchant_prefixes.yaml`), remove sufixo de parcela (`PARC 03/12`, `3/12`), datas, números com ≥ 4 dígitos e espaços repetidos. Exemplo: `"PAG*JoaoRestaurante 03/12"` → `"JOAORESTAURANTE"`.
 
 ### Categoria (ADR-05)
-Ordem: (1) `category_source='user'` manual → mantém; (2) regra do usuário por `merchant_norm` exato; (3) `provider_category_map` do usuário, depois o global; (4) `Outros`. Corrigir uma transação cria/atualiza a regra (`merchant_norm` → categoria) e reaplica a regra às transações **futuras e às não editadas do mês corrente**. Parcelas da mesma compra (`purchase_key`) recebem a mesma categoria (R9).
+Ordem: (1) `category_source` `user` (manual) ou `installment` (herdada de outra parcela) → mantém; (2) regra do usuário por `merchant_norm` exato; (3) `provider_category_map` do usuário, depois o global; (4) `Outros`. Corrigir uma transação cria/atualiza a regra (`merchant_norm` → categoria) e reaplica a regra às transações **futuras e às não editadas do mês corrente**. Parcelas da mesma compra (`purchase_key`) recebem a mesma categoria (R9).
 
 ### Movimentação interna (ADR-06)
 - **Pagamento de fatura:** saída da conta corrente do mesmo usuário com |valor| = `total_amount` de uma fatura de cartão do usuário (tolerância R$ 0,00) e data entre `due_date − 10` e `due_date + 3` dias; **ou** categoria do provedor do tipo "pagamento de cartão". Pagamento parcial: casa com a fatura pelo intervalo de datas + categoria do provedor.
