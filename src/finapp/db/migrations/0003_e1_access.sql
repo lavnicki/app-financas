@@ -32,11 +32,7 @@ alter table provider_category_map
   add constraint provider_category_map_key unique nulls not distinct (user_id, provider_category);
 
 -- `installment`: categoria herdada de outra parcela da compra (protegida, fora do M1).
--- `user_category_seq`: ordem crescente das edições diretas, mesmo numa transação (R9).
-create sequence transactions_user_category_seq;
-grant usage on sequence transactions_user_category_seq to finapp_app;
-alter table transactions add column user_category_seq bigint,
-  drop constraint transactions_category_source_check,
+alter table transactions drop constraint transactions_category_source_check,
   add constraint transactions_category_source_check check (
     category_source in ('map', 'rule', 'user', 'default', 'installment'));
 
