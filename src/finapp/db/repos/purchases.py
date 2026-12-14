@@ -63,7 +63,8 @@ def correct_category(conn: Connection[Any], tx_id: UUID, category_id: UUID) -> b
 
 
 def reconcile_purchase(conn: Connection[Any], purchase_key: str) -> UUID | None:
-    """Rodada (A-T13), para toda transação que entra numa compra: se alguma parcela é `user`,
+    """Rodada (A-T13), para cada compra que ganha, perde ou reativa uma parcela (a chave nova e
+    a anterior): se alguma parcela ativa é `user`,
     a compra inteira fica com a escolha mais recente (as `user` continuam `user`, as demais viram
     `installment`) e devolve essa categoria; sem escolha do usuário ou com chave ambígua, `None`.
     Não avança a ordem."""
@@ -79,7 +80,7 @@ def reconcile_purchase(conn: Connection[Any], purchase_key: str) -> UUID | None:
         return None
     row = conn.execute(
         "select coalesce(user_category_id, category_id) from transactions"
-        " where purchase_key = %s and category_source = 'user'"
+        " where purchase_key = %s and category_source = 'user' and removed_at is null"
         " order by user_category_seq desc nulls last, id limit 1",
         (purchase_key,),
     ).fetchone()

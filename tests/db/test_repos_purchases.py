@@ -123,7 +123,8 @@ def test_chave_ambigua_restaura_cada_escolha(
             assert txs.set_category(conn, b1, outros, "map")
         else:
             txs.set_derived(conn, b2, "loja", None, "amb")
-        purchases.reconcile_purchase(conn, "amb")
+        if purchases.reconcile_purchase(conn, "amb") == saude:  # B2 antes de B1: A3 herda
+            assert _estado(conn, [a3])[0][:2] == (saude, "installment")
     for _ in range(2):  # e na reimportação
         assert purchases.reconcile_purchase(conn, "amb") is None
         assert [e[:2] for e in _estado(conn, [a1, b2, b1, a3])] == [
@@ -172,3 +173,22 @@ def test_correcao_durante_a_importacao_prevalece(db_url: str, migrated: list[str
     finally:
         with psycopg.connect(db_url, autocommit=True) as su:
             su.execute("delete from users where id = %s", (uid,))
+
+
+def test_parcela_que_sai_da_compra_devolve_a_escolha(
+    conn: psycopg.Connection, conta: uuid.UUID
+) -> None:
+    """B2 entra na chave de A1 e depois muda de chave (o valor efetivado mudou a A-T10)."""
+    a1, b2 = _parcela(conn, conta, "a1", "k", 1), _parcela(conn, conta, "b2", None, 2)
+    mercado, saude = _categoria(conn, "Mercado"), _categoria(conn, "Saúde")
+    assert purchases.correct_category(conn, a1, mercado)
+    assert purchases.correct_category(conn, b2, saude)
+    txs.set_derived(conn, b2, "loja", None, "k")
+    assert purchases.reconcile_purchase(conn, "k") == saude
+    seqs = [e[3] for e in _estado(conn, [a1, b2])]
+    txs.set_derived(conn, b2, "loja", None, "k2")
+    for chave, cat in (("k", mercado), ("k2", saude)):  # a anterior e a nova
+        assert purchases.reconcile_purchase(conn, chave) == cat
+    estado = _estado(conn, [a1, b2])
+    assert [e[:2] for e in estado] == [(mercado, "user"), (saude, "user")]
+    assert [e[3] for e in estado] == seqs  # sem avançar a ordem
