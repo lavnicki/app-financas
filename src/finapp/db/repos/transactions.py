@@ -186,7 +186,7 @@ def list_by_merchant_from(
             "select * from transactions where merchant_norm = %s"
             " and coalesce(competence_month, date_trunc('month', date)::date)"
             " >= date_trunc('month', %s::date)::date"
-            " order by date, id",
+            " order by coalesce(competence_month, date_trunc('month', date)::date), date, id",
             (merchant_norm, from_month),
         ).fetchall()
 
