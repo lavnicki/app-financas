@@ -27,10 +27,6 @@ set local role finapp_migrator;
 alter table connections add column error_since timestamptz,
   add constraint connections_user_item_key unique (user_id, provider_item_id);
 
--- Chave estável da categoria padrão: o seed acha a categoria mesmo depois de renomeada.
-alter table categories add column default_key text,
-  add constraint categories_user_default_key unique (user_id, default_key);
-
 -- `nulls not distinct`: também não duplica as linhas globais (user_id nulo).
 alter table provider_category_map
   add constraint provider_category_map_key unique nulls not distinct (user_id, provider_category);
