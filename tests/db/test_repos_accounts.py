@@ -25,8 +25,8 @@ def conta_de_a(conn: psycopg.Connection, as_app: AsApp) -> accounts.Account:
         "insert into users (id, email) values (%s, 'a@example.com'), (%s, 'b@example.com')", (A, B)
     )
     as_app(A)
-    c = connections.upsert_connection(conn, "item-a", "Banco Exemplo", "UPDATED", None)
-    connections.mark_success(conn, c.id, T0)
+    c = connections.upsert_connection(conn, "item-a", "Banco Exemplo", "UPDATED")
+    connections.mark_success(conn, c.id, T0, None)
     return accounts.upsert_account(
         conn, c.id, "acc-1", "credit_card", "Cartão", Decimal("-100.00"), Decimal("5000"), T0
     )
@@ -48,9 +48,16 @@ def test_upsert_de_conta_nao_duplica(
     assert de_novo.id == conta_de_a.id
     assert (de_novo.user_id, de_novo.name, de_novo.balance) == (A, "Cartão 2", Decimal("-150.50"))
     vistas = accounts.list_accounts(conn)
-    assert [(v.id, v.institution, v.last_success_at) for v in vistas] == [
-        (conta_de_a.id, "Banco Exemplo", T0)
+    assert [(v.id, v.institution, v.last_success_at, v.history_from) for v in vistas] == [
+        (conta_de_a.id, "Banco Exemplo", T0, None)  # sem transações: sem "dados desde"
     ]
+    for dia in ("2026-10-05", "2026-09-30"):
+        conn.execute(
+            "insert into transactions (user_id, account_id, provider_tx_id, date, amount, status)"
+            " values (%s, %s, %s, %s, -1, 'posted')",
+            (A, conta_de_a.id, dia, dia),
+        )
+    assert accounts.list_accounts(conn)[0].history_from == date(2026, 9, 30)
 
 
 def test_fatura_em_aberto_e_upsert(conn: psycopg.Connection, conta_de_a: accounts.Account) -> None:

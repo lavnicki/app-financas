@@ -31,6 +31,8 @@ class AccountView(Account):
 
     institution: str | None
     last_success_at: datetime | None
+    # R2: desde quando há dados (a transação mais antiga); nulo se não houver nenhuma.
+    history_from: date | None
 
 
 class Bill(BaseModel):
@@ -85,7 +87,8 @@ def upsert_account(
 def list_accounts(conn: Connection[Any]) -> list[AccountView]:
     with conn.cursor(row_factory=class_row(AccountView)) as cur:
         return cur.execute(
-            "select a.*, c.institution, c.last_success_at"
+            "select a.*, c.institution, c.last_success_at,"
+            " (select min(t.date) from transactions t where t.account_id = a.id) as history_from"
             " from accounts a join connections c on c.id = a.connection_id"
             " order by c.institution, a.kind, a.name, a.id"
         ).fetchall()
