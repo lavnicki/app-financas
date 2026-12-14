@@ -84,7 +84,7 @@ As tabelas compartilháveis (`accounts`, `transactions`, `bills`, `budgets`) tam
 | `connections` | `id`, `user_id`, `provider` (`pluggy`), `provider_item_id`, `institution`, `status`, `provider_updated_at` (data do item na última importação com sucesso), `last_success_at`, `last_error`, `error_since` (início do episódio de erro, 0003), `error_notified_at` | unique (`user_id`, `provider_item_id`) (0003). `provider_item_id` é sensível: nunca vai para logs |
 | `accounts` | `id`, `user_id`, `connection_id`, `provider_account_id`, `kind` (`checking`/`credit_card`/`loan`), `name`, `balance`, `credit_limit`, `balance_at` | unique (`connection_id`, `provider_account_id`) |
 | `raw_records` | `id`, `user_id`, `connection_id`, `entity` (`transaction`/`bill`/`loan`/`account`), `provider_id`, `payload jsonb`, `fetched_at` | Camada bruta (NF12). unique (`connection_id`, `entity`, `provider_id`), upsert |
-| `transactions` | `id`, `user_id`, `account_id`, `provider_tx_id`, `date`, `amount` (negativo = saída), `description`, `merchant_norm`, `provider_category`, `status` (`pending`/`posted`), `bill_id`, `competence_month date`, `installment_no`, `installment_total`, `purchase_key`, `category_id`, `category_source` (`map`/`rule`/`user`/`default`), `internal_kind` (null/`bill_payment`/`transfer`), `internal_source` (`auto`/`user`), `internal_pair_id`, `removed_at` | unique (`account_id`, `provider_tx_id`) → R4/NF8 |
+| `transactions` | `id`, `user_id`, `account_id`, `provider_tx_id`, `date`, `amount` (negativo = saída), `description`, `merchant_norm`, `provider_category`, `status` (`pending`/`posted`), `bill_id`, `competence_month date`, `installment_no`, `installment_total`, `purchase_key`, `category_id`, `category_source` (`map`/`rule`/`user`/`default`/`installment`: herdada de outra parcela da compra, protegida como `user` mas fora do numerador do M1; 0003), `internal_kind` (null/`bill_payment`/`transfer`), `internal_source` (`auto`/`user`), `internal_pair_id`, `removed_at` | unique (`account_id`, `provider_tx_id`) → R4/NF8 |
 | `bills` | `id`, `user_id`, `account_id`, `provider_bill_id`, `close_date`, `due_date`, `total_amount` | Conciliação NF10. unique (`account_id`, `provider_bill_id`) |
 | `loans` | `id`, `user_id`, `account_id`, `provider_loan_id`, `outstanding`, `installment_amount`, `installments_paid`, `installments_total`, `end_date`, `manual_overrides jsonb` | R15 (campos faltantes editáveis). unique (`account_id`, `provider_loan_id`) |
 | `categories` | `id`, `user_id`, `name`, `is_default`, `default_key`, `merged_into`, `archived_at` | unique (`user_id`, lower(`name`)); unique (`user_id`, `default_key`): a chave da padrão sobrevive a renomear; `merged_into` aponta o destino de uma junção (0004) |
@@ -119,7 +119,7 @@ Para cada usuário, em transação própria com `app.user_id`, e para cada conex
 5. `notify/alerts`: limiares de orçamento do mês corrente e erros de conexão → e-mails não repetidos.
 6. Atualiza `last_success_at`. Uma falha numa conexão **não** interrompe as demais (log + `last_error`).
 
-A rodada é **idempotente**: repetir não muda o resultado. Edições do usuário (`category_source='user'`, `internal_source='user'`) nunca são sobrescritas.
+A rodada é **idempotente**: repetir não muda o resultado. Edições do usuário (`category_source='user'` ou `'installment'`, `internal_source='user'`) nunca são sobrescritas pela rodada.
 
 ### Requisição web
 IAP → `auth.py` valida o JWT → `users` por e-mail → `with db.user_session(user.id)` (`BEGIN; SET LOCAL app.user_id = …`) → repositório → template.

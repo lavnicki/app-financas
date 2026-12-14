@@ -15,7 +15,7 @@ A-T3f, A-T6, A-T7, A-T9..A-T12 → A-T13 → A-T14
 A-T3f + A-T12 → A-T15 → (A-T16 ∥ A-T17 ∥ A-T18 ∥ A-T19 ∥ A-T20) → A-T21
 A-T12 → A-T18;  A-T6 + A-T7 → A-T20
 A-T1 → A-T22 → A-T23 → A-T24
-A-T23 + A-T24 + A-T16 + A-T30 → A-T25 (human) → A-T8 (human, + A-T7) → A-T26 (human, + A-T13, A-T20, A-T21)
+A-T23 + A-T24 + A-T16 + A-T13 + A-T30 → A-T25 (human) → A-T8 (human, + A-T7) → A-T26 (human, + A-T13, A-T20, A-T21)
 A-T13 + A-T23 → A-T27
 A-T1 → A-T28 (cedo: as tarefas seguintes usam o logger)
 A-T4 → A-T30;  A-T13 + A-T15 + A-T30 → A-T29
@@ -106,16 +106,16 @@ A-T4 → A-T30;  A-T13 + A-T15 + A-T30 → A-T29
 
 - [ ] **A-T3c Repositório de contas, faturas e empréstimos** — covers [R2, R14, R15, ADR-04] — tier: strong — (depends on A-T3b)
   - files: criar `src/finapp/db/repos/accounts.py`, `tests/db/test_repos_accounts.py`
-  - inputs/outputs: `upsert_account(conn, connection_id, provider_account_id, kind, name, balance, credit_limit, balance_at) -> Account`, `list_accounts(conn) -> list[AccountView]` (com `institution` e `last_success_at` da conexão e `history_from: date | None`, a data da transação mais antiga da conta, nula se não houver nenhuma: R2, "desde quando há dados"; para a A-T16), `upsert_bill(conn, account_id, provider_bill_id, close_date, due_date, total_amount) -> Bill`, `list_bills(conn, account_id)`, `open_bill(conn, account_id, today) -> Bill | None`, `upsert_loan(conn, connection_id, account_id, provider_loan_id, ...) -> Loan` (procura primeiro o empréstimo pela conexão e pelo id do provedor, em qualquer conta da conexão: se existir, atualiza a mesma linha, inclusive movendo-a para `account_id`, e preserva o `id` e `manual_overrides`; senão, insere), `list_loans(conn)`.
+  - inputs/outputs: `upsert_account(conn, connection_id, provider_account_id, kind, name, balance, credit_limit, balance_at) -> Account`, `list_accounts(conn) -> list[AccountView]` (com `institution`, `last_success_at` e `error_since` (episódio de erro aberto) da conexão e `history_from: date | None`, a data da transação mais antiga da conta, nula se não houver nenhuma: R2, "desde quando há dados"; para a A-T16), `upsert_bill(conn, account_id, provider_bill_id, close_date, due_date, total_amount) -> Bill`, `list_bills(conn, account_id)`, `open_bill(conn, account_id, today) -> Bill | None`, `upsert_loan(conn, connection_id, account_id, provider_loan_id, ...) -> Loan` (procura primeiro o empréstimo pela conexão e pelo id do provedor, em qualquer conta da conexão: se existir, atualiza a mesma linha, inclusive movendo-a para `account_id`, e preserva o `id` e `manual_overrides`; senão, insere), `list_loans(conn)`.
   - done when: upsert repetido não duplica; `history_from` é a data mais antiga de cada conta (nula sem transações); `manual_overrides` sobrevive ao upsert; o mesmo empréstimo vindo com conta e depois sem (e o inverso) continua uma linha só, com o mesmo `id`; um usuário não vê contas do outro — test: `pytest tests/db/test_repos_accounts.py -q`
 
 - [ ] **A-T3d Repositório de transações** — covers [R4, R7, R8, R9, NF8, ADR-04] — tier: strong — (depends on A-T3c)
   - files: criar `src/finapp/db/repos/transactions.py`, `tests/db/test_repos_transactions.py`
   - inputs/outputs:
     - `upsert_transaction(conn, account_id, tx: TxIn) -> Upserted` (`id: UUID` local + `outcome: Literal["inserted", "updated", "unchanged"]`; chave `(account_id, provider_tx_id)`). Grava só os campos do provedor (`date`, `amount`, `description`, `provider_category`, `status`, `bill_id`, `installment_no`, `installment_total`) e limpa `removed_at`; "unchanged" quando nada mudou (idempotência da A-T13).
-    - `set_derived(conn, tx_id, merchant_norm, competence_month, purchase_key)`; `set_category(conn, tx_id, category_id, source)` e `set_internal(conn, tx_id, kind, source, pair_id)`: com `source` diferente de `"user"`, **não** sobrescrevem uma escolha `user` (devolvem `False`); em `set_category`, `installment` também só é sobrescrita por `user` ou `installment`.
+    - `set_derived(conn, tx_id, merchant_norm, competence_month, purchase_key)`; `set_category(conn, tx_id, category_id, source)` e `set_internal(conn, tx_id, kind, source, pair_id)`: com `source` diferente de `"user"`, **não** sobrescrevem uma escolha `user` (devolvem `False`); em `set_category`, `installment` também só é sobrescrita por `user` ou `installment`. `set_purchase_category(conn, purchase_key, category_id, edited_tx_id) -> int`: correção explícita da compra (A-T18): todas as parcelas da `purchase_key` ficam com a categoria; a editada agora e as já editadas antes ficam `user`, as demais `installment`.
     - `get_transaction(conn, id)`, `get_by_provider_id(conn, account_id, provider_tx_id)`, `list_month(conn, month) -> list[Transaction]` (por `coalesce(competence_month, mês de date)`), `list_by_purchase_key(conn, key)`, `list_by_merchant_from(conn, merchant_norm, from_month) -> list[Transaction]` (todas as transações do estabelecimento com competência a partir do mês dado, para o `reapply` da A-T18), `active_provider_ids(conn, account_id, since) -> set[str]`, `mark_removed(conn, account_id, provider_tx_ids) -> int`.
-  - done when: upsert repetido devolve "unchanged" e o mesmo `id`, inclusive depois de `set_derived` mudar a competência; pending → posted atualiza a mesma linha; a categoria `user` sobrevive a `set_category(..., "rule")` e a `installment`; a `installment` sobrevive a `rule`; `mark_removed` marca só as do usuário; `list_by_merchant_from` acha compras em meses futuros e ignora as anteriores — test: `pytest tests/db/test_repos_transactions.py -q`
+  - done when: upsert repetido devolve "unchanged" e o mesmo `id`, inclusive depois de `set_derived` mudar a competência; pending → posted atualiza a mesma linha; a categoria `user` sobrevive a `set_category(..., "rule")` e a `installment`; a `installment` sobrevive a `rule`; `set_purchase_category` deixa as parcelas com uma categoria só, com `user` nas editadas e `installment` nas demais; `mark_removed` marca só as do usuário; `list_by_merchant_from` acha compras em meses futuros e ignora as anteriores — test: `pytest tests/db/test_repos_transactions.py -q`
 
 - [ ] **A-T3e Migração 0004 e repositório de categorias** — covers [R6, R7, ADR-04] — tier: strong — (depends on A-T3d)
   - files: criar `src/finapp/db/migrations/0004_categories_links.sql`, `src/finapp/db/repos/categories.py`, `tests/db/test_repos_categories.py`
@@ -255,9 +255,9 @@ A-T4 → A-T30;  A-T13 + A-T15 + A-T30 → A-T29
 
 - [ ] **A-T16 Tela Início: saldo líquido** — covers [R14] — tier: standard — (depends on A-T15) — [parallel with A-T17…A-T20]
   - files: criar `src/finapp/web/routes/home.py`, `src/finapp/web/templates/home.html`, `src/finapp/rules/networth.py`, `tests/rules/test_networth.py`, `tests/web/test_home.py`
-  - inputs/outputs: `net_worth(accounts: list[AccountView], now: datetime) -> NetWorth(total, by_kind, stale: bool)` (`now` com fuso, vindo da rota: `rules/` não lê relógio) = Σ saldos `checking` − Σ fatura em aberto `credit_card` − Σ `outstanding` dos empréstimos. `stale` = alguma conexão com `now − last_success_at > 36 h` (ou sem sucesso nenhum). A rota é `GET /inicio`. A tela mostra o total, a lista por conta com `balance_at` e "dados desde" (`history_from`; "sem lançamentos" se nulo) e um aviso se `stale`.
+  - inputs/outputs: `net_worth(accounts: list[AccountView], now: datetime) -> NetWorth(total, by_kind, stale: bool)` (`now` com fuso, vindo da rota: `rules/` não lê relógio) = Σ saldos `checking` − Σ fatura em aberto `credit_card` − Σ `outstanding` dos empréstimos. `stale` = alguma conexão com erro aberto (`error_since`) ou com `now − last_success_at > 36 h` (ou sem sucesso nenhum). A conta com erro mostra a data do erro e o link para reconectar (`/conexoes`). A rota é `GET /inicio`. A tela mostra o total, a lista por conta com `balance_at` e "dados desde" (`history_from`; "sem lançamentos" se nulo) e um aviso se `stale`.
   - follow: R14; design, "Front-end"
-  - done when: o cálculo é testado (incluindo uma conta desatualizada: exatamente 36 h não é `stale`, 36 h e 1 s é), a tela é testada em `finapp.web.main:app` e a tela renderiza com o seed, mostrando "dados desde" diferente para duas contas com históricos diferentes — test: `pytest tests/rules/test_networth.py tests/web/test_home.py -q`
+  - done when: o cálculo é testado (incluindo uma conta desatualizada: exatamente 36 h não é `stale`, 36 h e 1 s é; uma falha 5 h depois de um sucesso já é `stale`, e a recuperação limpa), a tela é testada em `finapp.web.main:app` e a tela renderiza com o seed, mostrando "dados desde" diferente para duas contas com históricos diferentes — test: `pytest tests/rules/test_networth.py tests/web/test_home.py -q`
 
 - [ ] **A-T17 Tela Gastos por categoria** — covers [R13] — tier: standard — [parallel with A-T16, A-T18, A-T19, A-T20]
   - files: criar `src/finapp/web/routes/spending.py`, `src/finapp/web/templates/spending.html`, `src/finapp/web/templates/_tx_list.html`, `src/finapp/rules/spending.py`, `tests/rules/test_spending.py`, `tests/web/test_spending_page.py`
@@ -266,8 +266,8 @@ A-T4 → A-T30;  A-T13 + A-T15 + A-T30 → A-T29
 
 - [ ] **A-T18 Corrigir categoria e desfazer movimentação interna** — covers [R7, R8, R9] — tier: standard — (depends on A-T15, A-T12) — [parallel with A-T16, A-T17, A-T19, A-T20]
   - files: criar `src/finapp/web/routes/transactions.py`, `src/finapp/web/templates/_tx_row.html`, `tests/web/test_transactions.py`
-  - inputs/outputs: `POST /tx/{id}/categoria` (form `category_id`) → `set_category(..., source="user")` + `rule_from_correction` + `reapply` (sobre `list_by_merchant_from` a partir do mês corrente) + a mesma categoria, com origem `installment`, para as outras transações com o mesmo `purchase_key`; responde com a linha atualizada (HTMX `hx-swap="outerHTML"`). `POST /tx/{id}/interna/desfazer` → `internal_kind=null`, `internal_source="user"` (e o par também). A lista de revisão das internas é o filtro `GET /gastos?revisar=internas` da A-T17 (mesma rota); aqui só os botões das linhas.
-  - done when: a correção cria a regra, propaga para as parcelas e para outra compra do mesmo estabelecimento num mês futuro (sem mudar meses anteriores nem escolhas manuais) e não altera transações de outro usuário (teste com dois usuários) — test: `pytest tests/web/test_transactions.py -q`
+  - inputs/outputs: `POST /tx/{id}/categoria` (form `category_id`) → `set_category(..., source="user")` + `rule_from_correction` + `reapply` (sobre `list_by_merchant_from` a partir do mês corrente) + `set_purchase_category` (a compra inteira fica com a última escolha: `user` nas parcelas editadas, `installment` nas demais); responde com a linha atualizada (HTMX `hx-swap="outerHTML"`). `POST /tx/{id}/interna/desfazer` → `internal_kind=null`, `internal_source="user"` (e o par também). A lista de revisão das internas é o filtro `GET /gastos?revisar=internas` da A-T17 (mesma rota); aqui só os botões das linhas.
+  - done when: a correção cria a regra, propaga para as parcelas e para outra compra do mesmo estabelecimento num mês futuro (sem mudar meses anteriores nem escolhas manuais) e não altera transações de outro usuário (teste com dois usuários); duas correções em parcelas diferentes da mesma compra deixam todas com a última categoria, e a terceira parcela importada depois herda essa categoria — test: `pytest tests/web/test_transactions.py -q`
 
 - [ ] **A-T19 Tela Categorias (criar, renomear, arquivar, juntar)** — covers [R6] — tier: standard — [parallel with A-T16, A-T17, A-T18, A-T20]
   - files: criar `src/finapp/web/routes/categories.py`, `src/finapp/web/templates/categories.html`, `tests/web/test_categories.py`
@@ -282,7 +282,7 @@ A-T4 → A-T30;  A-T13 + A-T15 + A-T30 → A-T29
 - [ ] **A-T21 Relatório do mês (M1, M2, NF10)** — covers [R7, R13, NF10, M1, M2] — tier: standard — (depends on A-T17, A-T18)
   - files: criar `src/finapp/rules/report.py`, `src/finapp/web/routes/report.py`, `src/finapp/web/templates/report.html`, `tests/rules/test_report.py`; editar `src/finapp/cli.py` (`report --month AAAA-MM --user EMAIL`); editar `tests/test_smoke.py` (só a expectativa deste comando: sai da lista de "não implementado" e ganha um teste do comportamento; os outros comandos continuam cobertos)
   - inputs/outputs: `month_report(...) -> MonthReport(total_spent, correction_rate, reconciliation: list[BillCheck(bill_id, total, sum_lines, diff)])`, em que `correction_rate` = transações do mês com `category_source='user'` ÷ total de transações não internas (a origem `installment`, herdada entre parcelas, não conta como correção). A tela `/relatorio?mes=` mostra M1 (meta ≤ 10%) e M2 (diferença por fatura = 0).
-  - done when: a fixture de fatura concilia com diff 0; a taxa é calculada corretamente — test: `pytest tests/rules/test_report.py -q`
+  - done when: a fixture de fatura concilia com diff 0; a taxa é calculada corretamente; com cinco transações não internas em cada um de dois meses, uma edição direta (`user`) no primeiro e só a parcela herdada (`installment`) no segundo, `correction_rate` dá 20% e 0% — test: `pytest tests/rules/test_report.py -q`
 
 ## Infra e entrega
 
@@ -304,7 +304,7 @@ A-T4 → A-T30;  A-T13 + A-T15 + A-T30 → A-T29
   - follow: ADR-12, F-ADR-05
   - done when: o workflow é válido (`actionlint`); o primeiro deploy real é verificado na A-T25 — test: `actionlint .github/workflows/deploy.yml`
 
-- [ ] **A-T25 Bootstrap de contas e infraestrutura** — covers [ADR-01, ADR-02, ADR-09, ADR-10] — tier: human (sessão principal + dono; exceção FF2-7) — (depends on A-T23, A-T24, A-T16, A-T30)
+- [ ] **A-T25 Bootstrap de contas e infraestrutura** — covers [ADR-01, ADR-02, ADR-09, ADR-10] — tier: human (sessão principal + dono; exceção FF2-7) — (depends on A-T23, A-T24, A-T16, A-T13, A-T30: o agendamento do sync precisa do comando pronto)
   - passos (registrar cada um em `docs/bootstrap.md`, **sem valores**):
     1. GCP: criar o projeto dedicado, vincular o billing e aplicar o bootstrap do state/WIF localmente com a conta do dono (como em `roadmap-site/docs/infra-bootstrap.md`).
     2. OAuth client do IAP criado à mão no Google Auth Platform (público External, modo teste; *test users* = dono, depois os convidados), como no job-agent (design da spec 012, "T-140 results").
@@ -313,7 +313,7 @@ A-T4 → A-T30;  A-T13 + A-T15 + A-T30 → A-T29
     5. Resend: conta e chave de API (domínio de teste no piloto).
     6. O dono grava os valores com `gcloud secrets versions add <nome> --data-file=-` **no próprio terminal**.
     7. `terraform apply` via `infra.yml` (aprovação no `prod`); 1º deploy (A-T24); `finapp user invite <e-mail do dono> --owner` (A-T30), executado como um Cloud Run Job avulso com `db-url-migrator`.
-  - done when: o dono abre o app pelo celular, passa pelo IAP e vê a tela Início vazia — test: verificação manual + `/readyz` 200
+  - done when: o dono abre o app pelo celular, passa pelo IAP e vê a tela Início vazia; o job `finapp-sync` roda sem conexões e termina com sucesso — test: verificação manual + `/readyz` 200
 
 - [ ] **A-T26 Primeiro mês real (aceite da E1)** — covers [M1, M2] — tier: human — (depends on A-T25, A-T8, A-T13, A-T20, A-T21)
   - passos: conectar os bancos pelo app (R1); esperar a 1ª rodada; usar durante o mês, corrigindo categorias; no fechamento, rodar `/relatorio` e registrar M1 (correção ≤ 10%?) e M2 (diff de fatura = 0?) no `spec.md`, seção "Questões em aberto", como resultado do piloto.
