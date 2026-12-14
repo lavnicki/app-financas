@@ -123,6 +123,11 @@ def test_bootstrap_por_admin_nao_superusuario(migrated: list[str], tmp_path: Pat
                     )
                 )
                 c.execute("create extension citext schema extensions")
+                c.execute(
+                    sql.SQL("alter database {} set search_path = public, extensions").format(
+                        sql.Identifier(banco)
+                    )
+                )
             partes = conninfo_to_dict(admin_url) | {
                 "user": papel,
                 "password": SENHA,
