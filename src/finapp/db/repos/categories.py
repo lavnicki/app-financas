@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -17,6 +17,7 @@ class Category(BaseModel):
     user_id: UUID
     name: str
     is_default: bool
+    default_key: str | None
     archived_at: datetime | None
 
 
@@ -40,16 +41,28 @@ def ensure_categories(
     return {n: por_nome[n.lower()] for n in nomes}
 
 
-def ensure_defaults(conn: Connection[Any], names: Iterable[str]) -> bool:
-    """Cria as categorias padrão só se o usuário ainda não tiver nenhuma (`True` se criou).
-
-    Uma padrão renomeada ou arquivada não volta (seed da A-T13 e 1º acesso, A-T15).
-    """
+def ensure_defaults(conn: Connection[Any], defaults: Mapping[str, str]) -> bool:
+    """Cria as categorias padrão (chave estável → nome) só se o usuário ainda não tiver
+    nenhuma (`True` se criou). Uma padrão renomeada ou arquivada não volta (A-T13, A-T15)."""
     ja_tem = conn.execute("select exists (select from categories where is_default)").fetchone()
     if ja_tem is None or ja_tem[0]:
         return False
-    ensure_categories(conn, names, is_default=True)
+    with conn.cursor() as cur:
+        cur.executemany(
+            "insert into categories (user_id, name, is_default, default_key)"
+            " values (nullif(current_setting('app.user_id', true), '')::uuid, %s, true, %s)"
+            " on conflict do nothing",
+            [(nome, chave) for chave, nome in defaults.items()],
+        )
     return True
+
+
+def default_ids(conn: Connection[Any]) -> dict[str, UUID]:
+    """Chave da padrão → id, mesmo depois de renomeada."""
+    rows = conn.execute(
+        "select default_key, id from categories where default_key is not null"
+    ).fetchall()
+    return dict(rows)
 
 
 def list_categories(conn: Connection[Any], include_archived: bool = False) -> list[Category]:

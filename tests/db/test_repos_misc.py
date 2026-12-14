@@ -52,14 +52,17 @@ def test_ensure_categories_idempotente(conn: psycopg.Connection, as_app: AsApp) 
 
 
 def test_categorias_padrao_uma_vez(conn: psycopg.Connection, as_app: AsApp) -> None:
+    padrao = {"mercado": "Mercado", "outros": "Outros"}
     as_app(A)
-    assert categories.ensure_defaults(conn, ["Mercado", "Outros"])
-    [mercado] = [c for c in categories.list_categories(conn) if c.name == "Mercado"]
-    assert categories.rename_category(conn, mercado.id, "Supermercado")
-    assert not categories.ensure_defaults(conn, ["Mercado", "Outros"])
+    assert categories.ensure_defaults(conn, padrao)
+    ids = categories.default_ids(conn)
+    assert categories.rename_category(conn, ids["mercado"], "Supermercado")
+    assert not categories.ensure_defaults(conn, padrao)
     assert [c.name for c in categories.list_categories(conn)] == ["Outros", "Supermercado"]
+    assert categories.default_ids(conn) == ids  # a renomeada é achada pela chave
     as_app(B)  # cada usuário tem as suas
-    assert categories.ensure_defaults(conn, ["Mercado"])
+    assert categories.ensure_defaults(conn, padrao)
+    assert set(categories.default_ids(conn).values()).isdisjoint(ids.values())
 
 
 def test_crud(conn: psycopg.Connection, as_app: AsApp) -> None:
