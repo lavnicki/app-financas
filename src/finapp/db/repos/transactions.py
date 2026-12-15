@@ -191,6 +191,15 @@ def list_by_purchase_key(conn: Connection[Any], key: str) -> list[Transaction]:
         ).fetchall()
 
 
+def list_by_bill(conn: Connection[Any], account_id: UUID, bill_id: UUID) -> list[Transaction]:
+    """As transações da conta ligadas à fatura pelo `bill_id`, em qualquer data (A-T13)."""
+    with conn.cursor(row_factory=class_row(Transaction)) as cur:
+        return cur.execute(
+            "select * from transactions where account_id = %s and bill_id = %s order by date, id",
+            (account_id, bill_id),
+        ).fetchall()
+
+
 def list_by_merchant_from(
     conn: Connection[Any], merchant_norm: str, from_month: date
 ) -> list[Transaction]:
