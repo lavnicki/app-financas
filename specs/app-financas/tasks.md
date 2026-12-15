@@ -8,6 +8,7 @@
 
 ## Ordem e paralelismo
 ```
+A-T0 (antes do próximo merge: CI dos gates e dono delegado)
 A-T1 → A-T2a → A-T2b → A-T2c → A-T2d → A-T3a → A-T3b → A-T3c → A-T3d → A-T3e → A-T3f → A-T3g → A-T4
 A-T1 → A-T5 → A-T6 → A-T7
 A-T5 → (A-T9 ∥ A-T10 ∥ A-T11 ∥ A-T12)      # regras puras, todas em paralelo
@@ -22,6 +23,18 @@ A-T4 → A-T30;  A-T13 + A-T15 + A-T16 + A-T30 → A-T29
 ```
 
 ## Fundação
+
+- [ ] **A-T0 Adoção da fábrica v0.2.0: CI dos gates G1/G2 e dono delegado** — covers [NF17, NF18] e FR7/FR12 da fábrica — tier: strong — [antes do próximo merge da A-T3]
+  - Decisão delegada (2026-12-15): sem G1/G2 no CI o `fabrica merge-check` bloqueia todo merge delegado; o CI que a A-T4 criaria vem para cá.
+  - files: criar `.github/workflows/ci.yml`, `.github/workflows/review-gate.yml`, `.fabrica/policy.toml`, `config/sensitive_allowlist.txt`; editar `.github/workflows/pr-gates.yml`, `.fabrica/version`, `.fabrica/levels.md` e `specs/app-financas/tasks.md` (só esta entrada, a ordem e a A-T4)
+  - inputs/outputs:
+    - `ci.yml` (em `pull_request` e `push` na `main`, sem filtro de `paths`): job `quality` = `python scripts/check.py` (sem banco, os testes de `tests/db` pulam); job `db` = Postgres 16 em `services` (porta 5433, usuário e senha fictícios do `docker-compose.yml`), `FINAPP_REQUIRE_DB=1` e `pytest tests/db`; job `sensitive` = `lavnicki/fabrica/actions/scan-sensitive@<versão>`.
+    - `config/sensitive_allowlist.txt`: só o domínio reservado `exemplo.test` (nas caixas usadas pelos testes) e o `users.noreply.github.com`.
+    - `pr-gates.yml` e `review-gate.yml` copiados dos templates da fábrica na versão de `.fabrica/version` (`v0.2.0`): `size` no primeiro; `review` só em `pull_request_review` no segundo.
+    - `.fabrica/policy.toml`: `level = 1`, `delegated_owner = true`, `[checks]` G1 = `quality`, `db`; G2 = `sensitive`; G3 = `review`; G4 = `size`. `levels.md` com a linha do Histórico da decisão do dono.
+  - follow: `runbook-orca.md` da fábrica, seção "Dono delegado (FR12)"
+  - do not touch: `src/`, `tests/`
+  - done when: os jobs `quality`, `db`, `sensitive` e `size` passam no PR e `review` passa no parecer; `parse_policy` da fábrica aceita o `policy.toml` — test: CI verde no PR
 
 - [ ] **A-T1 Esqueleto do pacote e Postgres local** — covers [NF18, ADR-12] — tier: light
   - files: criar `pyproject.toml`, `src/finapp/__init__.py`, `src/finapp/cli.py`, `src/finapp/config.py`, `docker-compose.yml`, `scripts/check.py`, `.gitignore`, `.env.example`, `tests/test_smoke.py`
@@ -143,14 +156,14 @@ A-T4 → A-T30;  A-T13 + A-T15 + A-T16 + A-T30 → A-T29
   - done when: duas correções em parcelas diferentes deixam a compra com a última (`user`, `user`, `installment`), cada edição guarda a sua escolha e só as editadas têm `user_category_seq`, crescente; juntar a categoria de uma escolha guardada ou de uma categoria anterior à herança a leva ao destino (com a mesma origem); corrigir para uma categoria arquivada dá `LookupError`; com a 1ª parcela e a 2ª (pendente, sem chave) corrigidas numa **mesma** transação, nas duas ordens, a reconciliação aplica a última edição nas duas e repeti-la não muda nada; compras A e B com a mesma chave, A1/3 e B2/3 (ainda sem chave) corrigidas para categorias diferentes, nas duas ordens de chegada de B2 e B1, com A3/3 automática: se B2 chega antes, A3 recebe `installment` com a categoria de B2; quando B1 chega (ambiguidade), e depois de uma reimportação, A1 e B2 ficam cada uma com a sua escolha, B1 com a decisão automática e A3 com a categoria e a origem automáticas anteriores à herança, em `released`; a compra que **perde** uma parcela (B2 efetivada com outro valor muda de chave) devolve à que ficou a sua escolha guardada (A1 volta a Mercado, B2 mantém Saúde), sem avançar a ordem; quando a única parcela editada sai da compra (B2 muda de chave), a A1 que tinha herdado a escolha dela volta à categoria automática anterior e aparece em `released`; uma `installment` que herdou sobre uma categoria automática volta a ela (categoria e origem) quando a associação é desfeita por ambiguidade, saída da única editada ou `detach_from_purchase`, e fica sem categoria se essa categoria foi arquivada; `detach_from_purchase` numa `user` que exibia a escolha de outra parcela devolve a própria (A1 pendente corrigida para Mercado, B2 para Saúde, A1 efetivada sem chave volta a Mercado, sem avançar a ordem) e numa `installment` a devolve à categoria automática anterior (sem ela, sem categoria) e devolve `True`; a escolha mais recente considera só parcelas ativas; com duas conexões, uma correção em andamento faz a reconciliação esperar, e a escolha confirmada fica em todas as parcelas e sobrevive a outra reconciliação; com duas conexões, a rodada (com `lock_categorization`) efetivando fevereiro e vinculando-o a janeiro e confirmando **primeiro**, e `correct_category` de fevereiro iniciada durante ela: a correção espera, lê a chave já vinculada e, depois de uma reimportação, janeiro fica `installment` e fevereiro `user` com a categoria corrigida; com A1/3 em Mercado, B2/3 em Saúde e A2/3 colidindo com B2, estornar só A2 mantém A1 Mercado e B2 Saúde, também na reconciliação seguinte e na reativação de A2; com `user_id = A`, gravar em `user_category_id` ou em `inherited_over_category_id` uma categoria de B é rejeitado pelo banco e o vínculo anterior fica intacto — test: `pytest tests/db/test_repos_purchases.py -q`
 
 - [ ] **A-T4 Suíte de isolamento por tabela + job de banco no CI** — covers [R19, NF17, RK4] — tier: strong — (depends on A-T3g)
-  - files: criar `tests/db/test_isolation.py`; editar `tests/db/conftest.py` (criado na A-T2a: reaproveitar as fixtures de banco descartável) e `.github/workflows/ci.yml` (criar se não existir: job `quality` = `python scripts/check.py` sem banco, e job `db` com `services: postgres:16`, `FINAPP_REQUIRE_DB=1` (sem Postgres o job falha, não pula), `finapp migrate` e `pytest tests/db`)
+  - files: criar `tests/db/test_isolation.py`; editar `tests/db/conftest.py` (criado na A-T2a: reaproveitar as fixtures de banco descartável); o `.github/workflows/ci.yml` (jobs `quality`, `db` e `sensitive`) já vem da A-T0
   - inputs/outputs:
     - `conftest.py`: sobre as fixtures da A-T2a (banco descartável já migrado), cria os usuários A e B com 1 linha em cada tabela com `user_id`.
     - `test_isolation.py`: lista as tabelas com coluna `user_id` via `information_schema` e, para **cada uma**, conectado como `finapp_app`: (1) com `app.user_id = A`, não vê linhas de B; (2) não consegue `UPDATE`/`DELETE`/`INSERT` com `user_id = B`; (3) sem `app.user_id`, vê 0 linhas; (4) `relforcerowsecurity = true` em `pg_class`. Uma tabela nova com `user_id` e sem fixture no `conftest` → falha com a mensagem "adicione a tabela ao teste de isolamento".
-    - `ci.yml`: o job `db` roda com `paths` filtrando `src/finapp/db/**`, `tests/db/**` e `migrations` **e também** em `push` na `main` (sempre). Incluir `uses: <OWNER>/fabrica/actions/scan-sensitive@<versão de .fabrica/version>` no job `quality`.
+    - `ci.yml`: não mude. O job `db` roda em todo PR, sem filtro de `paths`: o `merge-check` exige o check `db` em todo commit.
   - follow: ADR-02; design, "Qualidade e testes"
   - do not touch: `src/finapp/db/migrations/`
-  - done when: todas as tabelas passam nas 4 verificações; o CI tem os jobs `quality` e `db` — test: `pytest tests/db/test_isolation.py -q`
+  - done when: todas as tabelas passam nas 4 verificações e o job `db` do CI roda a suíte — test: `pytest tests/db/test_isolation.py -q`
 
 ## Conector de dados
 

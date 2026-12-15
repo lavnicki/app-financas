@@ -1,0 +1,7 @@
+# Strings fictícias liberadas no G2 (scan-sensitive). Uma por linha; a linha que contém a string é ignorada.
+# Domínio reservado para teste (RFC 2606), nas variações de caixa usadas pelos testes de e-mail.
+@exemplo.test
+@Exemplo.test
+@exemplo.TEST
+# E-mail "noreply" do GitHub (identidade de commit, não é dado pessoal).
+@users.noreply.github.com
