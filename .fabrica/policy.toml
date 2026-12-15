@@ -1,0 +1,14 @@
+# fabrica: v0.2.0 (copiado de templates/policy.toml)
+# Política lida pelo `fabrica merge-check` (FR12), sempre na branch padrão.
+# Muda só por decisão do dono, no mesmo PR que o `.fabrica/levels.md`.
+# Formato estrito: só estas chaves; `level` igual a "Nível atual" do levels.md.
+
+level = 1
+delegated_owner = true
+
+# Nomes EXATOS dos check runs do CI que provam cada gate (FR7).
+[checks]
+G1 = ["quality", "db"]
+G2 = ["sensitive"]
+G3 = ["review"]
+G4 = ["size"]

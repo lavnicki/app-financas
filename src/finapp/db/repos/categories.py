@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from psycopg import Connection
+from psycopg import Connection, sql
 from psycopg.rows import class_row
 from pydantic import BaseModel
 
@@ -23,8 +23,7 @@ class Category(BaseModel):
 
 
 def ensure_defaults(conn: Connection[Any], defaults: Mapping[str, str]) -> bool:
-    """Cria as categorias padrão (chave estável → nome) só se o usuário ainda não tiver
-    nenhuma (`True` se criou). Uma padrão renomeada ou arquivada não volta (A-T13, A-T15)."""
+    """Cria as padrão (chave → nome) só se o usuário não tiver nenhuma; não recria (A-T13)."""
     ja_tem = conn.execute("select exists (select from categories where is_default)").fetchone()
     if ja_tem is None or ja_tem[0]:
         return False
@@ -42,10 +41,7 @@ FALLBACK_KEY = "outros"
 
 
 def default_ids(conn: Connection[Any]) -> dict[str, UUID]:
-    """Chave da padrão → id da categoria ativa: segue `merged_into` até o fim da junção.
-
-    Chave cuja categoria foi arquivada sem junção aponta para a do fallback (`outros`).
-    """
+    """Chave → id ativo (segue `merged_into`); arquivada sem junção → a do fallback."""
     rows = conn.execute(
         "with recursive c(key, id, merged_into, archived, n) as ("
         " select default_key, id, merged_into, archived_at is not null, 0"
@@ -95,42 +91,40 @@ def archive_category(conn: Connection[Any], id: UUID) -> bool:
     return cur.rowcount == 1
 
 
+def lock_categorization(conn: Connection[Any]) -> None:
+    """Trava do usuário até o commit ou rollback; antes de qualquer trava de linha (deadlock)."""
+    conn.execute(
+        "select pg_advisory_xact_lock(hashtextextended(current_setting('app.user_id'), 0))"
+    )
+
+
 def merge_categories(conn: Connection[Any], origem: UUID, destino: UUID) -> None:
-    """Move transações, regras e o mapa do usuário de `origem` para `destino`, em todo o
-    histórico, grava `merged_into` e arquiva `origem`. Tudo ou nada (savepoint). O mapa global
-    não muda."""
+    """Move transações, regras e mapa do usuário para `destino` e arquiva `origem` (savepoint)."""
+    lock_categorization(conn)
     with conn.transaction():
         ativas = {
             r[0]
             for r in conn.execute(
-                # Trava as duas linhas (em ordem de id): duas junções inversas concorrentes
-                # não criam ciclo; a segunda revalida e vê a origem já arquivada.
                 "select id from categories where id = any(%s) and archived_at is null"
                 " order by id for update",
                 ([origem, destino],),
             ).fetchall()
         }
-        # Destino arquivado (inclusive já juntado) criaria ciclo em `merged_into`.
+        # Em ordem de id; destino arquivado (inclusive já juntado) criaria ciclo.
         if origem == destino or ativas != {origem, destino}:
             raise LookupError("categoria de origem ou destino inválida")
+        for tabela, coluna in (
+            ("transactions", "category_id"),
+            ("transactions", "user_category_id"),  # 0005 (A-T3g): escolha guardada
+            ("transactions", "inherited_over_category_id"),  # e a anterior à herança
+            ("category_rules", "category_id"),
+            ("provider_category_map", "category_id"),
+        ):
+            mover = sql.SQL("update {} set {} = %s where {} = %s")
+            col = sql.Identifier(coluna)
+            conn.execute(mover.format(sql.Identifier(tabela), col, col), (destino, origem))
         conn.execute(
-            "update transactions set category_id = %s where category_id = %s", (destino, origem)
-        )
-        conn.execute(  # a escolha direta guardada (0005, A-T3g) também segue a junção
-            "update transactions set user_category_id = %s where user_category_id = %s",
-            (destino, origem),
-        )
-        conn.execute(
-            "update category_rules set category_id = %s where category_id = %s",
-            (destino, origem),
-        )
-        conn.execute(
-            "update provider_category_map set category_id = %s where category_id = %s",
-            (destino, origem),
-        )
-        conn.execute(
-            "update categories set merged_into = %s, archived_at = coalesce(archived_at, now())"
-            " where id = %s",
+            "update categories set merged_into = %s, archived_at = now() where id = %s",
             (destino, origem),
         )
 
@@ -147,8 +141,7 @@ def upsert_provider_map(conn: Connection[Any], provider_category: str, category_
 
 
 def user_provider_map(conn: Connection[Any]) -> dict[str, UUID]:
-    """Só as linhas do usuário que apontam para categoria ativa (a arquivada não recebe compra
-    nova). O mapa global da E1 vem do YAML, por chave (A-T12/A-T13)."""
+    """Só as linhas do usuário com categoria ativa (o global vem do YAML, A-T13)."""
     rows = conn.execute(
         "select m.provider_category, m.category_id from provider_category_map m"
         " join categories c on c.id = m.category_id"

@@ -62,7 +62,7 @@ def test_upsert_de_conta_nao_duplica(
     assert accounts.list_accounts(conn)[0].error_since == T0
 
 
-def test_fatura_em_aberto_e_upsert(conn: psycopg.Connection, conta_de_a: accounts.Account) -> None:
+def test_proxima_fatura_e_upsert(conn: psycopg.Connection, conta_de_a: accounts.Account) -> None:
     acc = conta_de_a.id
     paga = accounts.upsert_bill(conn, acc, "b-nov", date(2026, 11, 3), date(2026, 11, 10), None)
     accounts.upsert_bill(conn, acc, "b-dez", date(2026, 12, 3), date(2026, 12, 10), Decimal("1"))
@@ -70,10 +70,23 @@ def test_fatura_em_aberto_e_upsert(conn: psycopg.Connection, conta_de_a: account
         conn, acc, "b-dez", date(2026, 12, 3), date(2026, 12, 10), Decimal("2")
     )
     assert [b.id for b in accounts.list_bills(conn, acc)] == [paga.id, dez.id]
-    aberta = accounts.open_bill(conn, acc, date(2026, 12, 1))
-    assert aberta is not None
-    assert (aberta.id, aberta.total_amount) == (dez.id, Decimal("2"))
-    assert accounts.open_bill(conn, acc, date(2026, 12, 11)) is None
+    jan = accounts.upsert_bill(conn, acc, "b-jan", date(2027, 1, 3), date(2027, 1, 10), None)
+    proxima = accounts.next_bill(conn, acc, date(2026, 12, 1))  # duas futuras: a mais próxima
+    assert proxima is not None
+    assert (proxima.id, proxima.total_amount) == (dez.id, Decimal("2"))
+    assert accounts.next_bill(conn, acc, date(2026, 12, 11)) == jan
+    assert accounts.next_bill(conn, acc, date(2027, 1, 11)) is None
+
+
+def test_ensure_bill_reserva_e_nao_apaga(
+    conn: psycopg.Connection, conta_de_a: accounts.Account
+) -> None:
+    acc = conta_de_a.id
+    reservada = accounts.ensure_bill(conn, acc, "b-1")
+    completa = accounts.upsert_bill(conn, acc, "b-1", date(2026, 12, 3), date(2026, 12, 10), None)
+    assert completa.id == reservada
+    assert accounts.ensure_bill(conn, acc, "b-1") == reservada  # não apaga as datas
+    assert accounts.list_bills(conn, acc) == [completa]
 
 
 def test_emprestimo_preserva_edicao_manual(
@@ -117,7 +130,7 @@ def test_outro_usuario_nao_ve_nem_grava(
     as_app(B)
     assert accounts.list_accounts(conn) == []
     assert accounts.list_bills(conn, conta_de_a.id) == []
-    assert accounts.open_bill(conn, conta_de_a.id, date(2026, 12, 1)) is None
+    assert accounts.next_bill(conn, conta_de_a.id, date(2026, 12, 1)) is None
     assert accounts.list_loans(conn) == []
     conn.execute("savepoint s")
     # Mesmo com a chave da conta de A, B não sobrescreve nada: a linha existe, mas o RLS barra.
@@ -128,3 +141,29 @@ def test_outro_usuario_nao_ve_nem_grava(
     conn.execute("rollback to savepoint s")
     with pytest.raises(psycopg.errors.ForeignKeyViolation):
         accounts.upsert_bill(conn, conta_de_a.id, "b-2", None, None, None)
+
+
+def test_conta_ausente_e_marcada_e_volta(
+    conn: psycopg.Connection, conta_de_a: accounts.Account
+) -> None:
+    cx = conta_de_a.connection_id
+    outra = accounts.upsert_account(conn, cx, "acc-2", "checking", "CC", None, None, None)
+    assert accounts.mark_missing_accounts(conn, cx, {"acc-2"}) == 1  # só a ausente da conexão
+    conn.execute("update accounts set missing_since = %s where id = %s", (T0, conta_de_a.id))
+    assert accounts.mark_missing_accounts(conn, cx, {"acc-2"}) == 0  # mantém a 1ª ausência
+    vistas = {v.id: v.missing_since for v in accounts.list_accounts(conn)}
+    assert vistas == {conta_de_a.id: T0, outra.id: None}
+    volta = accounts.upsert_account(conn, cx, "acc-1", "credit_card", "C", None, None, None)
+    assert (volta.id, volta.missing_since) == (conta_de_a.id, None)
+
+
+def test_emprestimo_ausente_e_marcado_e_volta(
+    conn: psycopg.Connection, conta_de_a: accounts.Account
+) -> None:
+    acc, cx = conta_de_a.id, conta_de_a.connection_id
+    loan = accounts.upsert_loan(conn, cx, acc, "l-1", *[None] * 5)
+    conn.execute("update loans set manual_overrides = '{\"x\": 1}' where id = %s", (loan.id,))
+    assert accounts.mark_missing_loans(conn, cx, set()) == 1
+    assert accounts.list_loans(conn)[0].missing_since is not None
+    volta = accounts.upsert_loan(conn, cx, acc, "l-1", *[None] * 5)
+    assert (volta.id, volta.missing_since, volta.manual_overrides) == (loan.id, None, {"x": 1})
