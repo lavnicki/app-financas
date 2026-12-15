@@ -1,14 +1,7 @@
-"""Escolha direta da categoria e compra parcelada (R7, R9), sobre a 0005.
-
-`correct_category` (A-T18) e `reconcile_purchase` (A-T13) travam as parcelas da `purchase_key`
-(`for update`, em ordem de id) antes de ler, e a correção trava antes a categoria (`for share`,
-como `transactions.set_category`): correção, importação e junção da mesma compra se
-serializam, sem ciclo de espera. Cada edição direta guarda a sua escolha (`user_category_id`) e a
-sua ordem (`user_category_seq`); a categoria vigente da compra é a da edição mais recente.
-
-Chave ambígua (duas transações ativas com o mesmo número de parcela, não nulo: compras distintas
-que a A-T10 não separa): nada se propaga; cada edição direta volta à sua escolha e as herdadas
-ficam sem categoria, para a rodada decidir de novo."""
+"""Escolha direta e compra parcelada (R7, R9), sobre a 0005: a compra fica com a edição direta
+mais recente; a herdada (`installment`) guarda a automática de antes (`inherited_over_*`). Chave
+ambígua (mesmo `installment_no` não nulo, ativas ou estornadas: a A-T10 não separa): nada se
+propaga."""
 
 from __future__ import annotations
 
@@ -16,28 +9,59 @@ from typing import Any
 from uuid import UUID
 
 from psycopg import Connection
+from pydantic import BaseModel
 
+from finapp.db.repos import categories
 from finapp.db.repos import transactions as txs
 
 
+class Reconciled(BaseModel):
+    category_id: UUID | None  # a categoria aplicada à compra
+    released: list[UUID]  # as parcelas que deixaram de ser `installment` nesta chamada
+
+
+# `user` volta à própria escolha; `installment` à anterior, se ativa (senão fica sem nada).
+_DESFAZ = (
+    "update transactions t set"
+    " category_id = case when t.category_source = 'user'"
+    " then coalesce(t.user_category_id, t.category_id) else a.id end,"
+    " category_source = case when t.category_source = 'user' then 'user'"
+    " when a.id is not null then t.inherited_over_source end,"
+    " inherited_over_category_id = null, inherited_over_source = null"
+    " from transactions o left join categories a"
+    " on a.id = o.inherited_over_category_id and a.archived_at is null"
+    " where o.id = t.id and t.category_source in ('user', 'installment') and "
+)
+
+
+def _desfaz(conn: Connection[Any], where: str, params: tuple[Any, ...]) -> list[UUID]:
+    rows = conn.execute(
+        _DESFAZ + where + " returning t.id, t.category_source is distinct from 'user'", params
+    ).fetchall()
+    return [r[0] for r in rows if r[1]]
+
+
 def _lock(conn: Connection[Any], purchase_key: str) -> bool:
-    """Trava as parcelas e diz se a chave é ambígua."""
+    """Trava as parcelas e diz se a chave é ambígua (estornadas contam)."""
     nums = [
         r[0]
         for r in conn.execute(
-            "select installment_no, removed_at from transactions where purchase_key = %s"
+            "select installment_no from transactions where purchase_key = %s"
             " order by id for update",
             (purchase_key,),
         ).fetchall()
-        if r[0] is not None and r[1] is None
+        if r[0] is not None
     ]
     return len(nums) != len(set(nums))
 
 
 def correct_category(conn: Connection[Any], tx_id: UUID, category_id: UUID) -> bool:
-    """Edição direta (A-T18): a transação fica `user` com a categoria, guarda a escolha com a
-    próxima ordem e a compra dela é reconciliada. `False` se a transação não é do usuário;
-    `LookupError` se a categoria não está ativa."""
+    """Edição direta (A-T18), com a trava do usuário antes de ler a chave. `False` se a transação
+    não é do usuário; `LookupError` se a categoria não está ativa."""
+    categories.lock_categorization(conn)
+    row = conn.execute("select purchase_key from transactions where id = %s", (tx_id,)).fetchone()
+    if row is None:
+        return False
     if (
         conn.execute(
             "select 1 from categories where id = %s and archived_at is null for share",
@@ -46,15 +70,13 @@ def correct_category(conn: Connection[Any], tx_id: UUID, category_id: UUID) -> b
         is None
     ):
         raise LookupError("categoria inexistente ou arquivada")
-    row = conn.execute("select purchase_key from transactions where id = %s", (tx_id,)).fetchone()
-    if row is None:
-        return False
     if row[0] is not None:
         _lock(conn, row[0])
     txs.set_category(conn, tx_id, category_id, "user")
     conn.execute(
         "update transactions set user_category_id = %s,"
-        " user_category_seq = nextval('transactions_user_category_seq') where id = %s",
+        " user_category_seq = nextval('transactions_user_category_seq'),"
+        " inherited_over_category_id = null, inherited_over_source = null where id = %s",
         (category_id, tx_id),
     )
     if row[0] is not None:
@@ -62,34 +84,42 @@ def correct_category(conn: Connection[Any], tx_id: UUID, category_id: UUID) -> b
     return True
 
 
-def reconcile_purchase(conn: Connection[Any], purchase_key: str) -> UUID | None:
-    """Rodada (A-T13), para cada compra que ganha, perde ou reativa uma parcela (a chave nova e
-    a anterior): se alguma parcela ativa é `user`,
-    a compra inteira fica com a escolha mais recente (as `user` continuam `user`, as demais viram
-    `installment`) e devolve essa categoria; sem escolha do usuário ou com chave ambígua, `None`.
-    Não avança a ordem."""
+def reconcile_purchase(conn: Connection[Any], purchase_key: str) -> Reconciled:
+    """Rodada (A-T13): com `user` ativa, as ativas ficam com a edição mais recente (as demais
+    viram `installment`); sem ela, ou com chave ambígua, desfaz a herança."""
     if _lock(conn, purchase_key):
-        conn.execute(
-            "update transactions set"
-            " category_id = case when category_source = 'user'"
-            " then coalesce(user_category_id, category_id) end,"
-            " category_source = case when category_source = 'user' then 'user' end"
-            " where purchase_key = %s and category_source in ('user', 'installment')",
-            (purchase_key,),
+        return Reconciled(
+            category_id=None, released=_desfaz(conn, "t.purchase_key = %s", (purchase_key,))
         )
-        return None
     row = conn.execute(
         "select coalesce(user_category_id, category_id) from transactions"
         " where purchase_key = %s and category_source = 'user' and removed_at is null"
-        " order by user_category_seq desc nulls last, id limit 1",
+        " order by user_category_seq desc nulls last, id desc limit 1",
         (purchase_key,),
     ).fetchone()
     if row is None:
-        return None
+        where = "t.purchase_key = %s and t.category_source = 'installment'"
+        return Reconciled(category_id=None, released=_desfaz(conn, where, (purchase_key,)))
     conn.execute(
-        "update transactions set category_id = %s, category_source = case"
-        " when category_source = 'user' then 'user' else 'installment' end"
-        " where purchase_key = %s",
+        "update transactions set category_id = %s"
+        " where purchase_key = %s and category_source = 'user' and removed_at is null",
         (row[0], purchase_key),
     )
-    return UUID(str(row[0]))
+    conn.execute(  # guarda a categoria automática só na 1ª herança
+        "update transactions set"
+        " inherited_over_category_id = case when category_source = 'installment'"
+        " then inherited_over_category_id else category_id end,"
+        " inherited_over_source = case when category_source = 'installment'"
+        " then inherited_over_source else category_source end,"
+        " category_id = %s, category_source = 'installment'"
+        " where purchase_key = %s and category_source is distinct from 'user'"
+        " and removed_at is null",
+        (row[0], purchase_key),
+    )
+    return Reconciled(category_id=row[0], released=[])
+
+
+def detach_from_purchase(conn: Connection[Any], tx_id: UUID) -> bool:
+    """A transação sai da compra. `True` se deixou de ser `installment`."""
+    conn.execute("select 1 from transactions where id = %s for update", (tx_id,))
+    return bool(_desfaz(conn, "t.id = %s", (tx_id,)))
