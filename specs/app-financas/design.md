@@ -81,14 +81,14 @@ As tabelas compartilháveis (`accounts`, `transactions`, `bills`, `budgets`) tam
 | `households` | `id`, `created_at` | Grupo "casa" (máx. 2 membros, por constraint/trigger) |
 | `household_members` | `household_id`, `user_id`, `joined_at` | pk composta |
 | `shares` | `id`, `user_id` (dono), `household_id`, `resource_type` (`account`/`budget`), `resource_id` | Compartilhamento seletivo (R20) |
-| `connections` | `id`, `user_id`, `provider` (`pluggy`), `provider_item_id`, `institution`, `status`, `provider_updated_at`, `last_success_at`, `last_error`, `error_notified_at` | `provider_item_id` é sensível: nunca vai para logs |
-| `accounts` | `id`, `user_id`, `connection_id`, `provider_account_id`, `kind` (`checking`/`credit_card`/`loan`), `name`, `balance`, `credit_limit`, `balance_at` | unique (`connection_id`, `provider_account_id`) |
+| `connections` | `id`, `user_id`, `provider` (`pluggy`), `provider_item_id`, `institution`, `status`, `provider_updated_at` (data do item na última importação com sucesso), `last_success_at`, `last_error`, `error_since` (início do episódio de erro, 0003), `error_notified_at` | unique (`user_id`, `provider_item_id`) (0003). `provider_item_id` é sensível: nunca vai para logs |
+| `accounts` | `id`, `user_id`, `connection_id`, `provider_account_id`, `kind` (`checking`/`credit_card`/`loan`), `name`, `balance`, `credit_limit`, `balance_at`, `missing_since` (0003: a conta não veio na última listagem completa da conexão; a rodada marca depois de listar e o próximo upsert da conta limpa) | unique (`connection_id`, `provider_account_id`) |
 | `raw_records` | `id`, `user_id`, `connection_id`, `entity` (`transaction`/`bill`/`loan`/`account`), `provider_id`, `payload jsonb`, `fetched_at` | Camada bruta (NF12). unique (`connection_id`, `entity`, `provider_id`), upsert |
-| `transactions` | `id`, `user_id`, `account_id`, `provider_tx_id`, `date`, `amount` (negativo = saída), `description`, `merchant_norm`, `provider_category`, `status` (`pending`/`posted`), `bill_id`, `competence_month date`, `installment_no`, `installment_total`, `purchase_key`, `category_id`, `category_source` (`map`/`rule`/`user`/`default`), `internal_kind` (null/`bill_payment`/`transfer`), `internal_source` (`auto`/`user`), `internal_pair_id`, `removed_at` | unique (`account_id`, `provider_tx_id`) → R4/NF8 |
+| `transactions` | `id`, `user_id`, `account_id`, `provider_tx_id`, `date`, `amount` (negativo = saída), `description`, `merchant_norm`, `provider_category`, `status` (`pending`/`posted`), `bill_id`, `competence_month date`, `installment_no`, `installment_total`, `purchase_key`, `category_id`, `category_source` (`map`/`rule`/`user`/`default`/`installment`: herdada de outra parcela da compra, protegida como `user` mas fora do numerador do M1; 0003), `user_category_id` e `user_category_seq` (a escolha direta do usuário nesta transação, guardada separada da vigente, e a ordem crescente das edições diretas, por sequência; só a edição direta avança; 0005), `internal_kind` (null/`bill_payment`/`transfer`), `internal_source` (`auto`/`user`), `internal_pair_id`, `removed_at` | unique (`account_id`, `provider_tx_id`) → R4/NF8 |
 | `bills` | `id`, `user_id`, `account_id`, `provider_bill_id`, `close_date`, `due_date`, `total_amount` | Conciliação NF10. unique (`account_id`, `provider_bill_id`) |
-| `loans` | `id`, `user_id`, `account_id`, `provider_loan_id`, `outstanding`, `installment_amount`, `installments_paid`, `installments_total`, `end_date`, `manual_overrides jsonb` | R15 (campos faltantes editáveis). unique (`account_id`, `provider_loan_id`) |
-| `categories` | `id`, `user_id`, `name`, `is_default`, `archived_at` | unique (`user_id`, lower(`name`)) |
-| `provider_category_map` | `provider_category`, `category_name`, `user_id` (null = padrão global) | Mapa Pluggy → categorias do app |
+| `loans` | `id`, `user_id`, `account_id`, `provider_loan_id`, `outstanding`, `installment_amount`, `installments_paid`, `installments_total`, `end_date`, `manual_overrides jsonb`, `missing_since` (0003, como em `accounts`) | R15 (campos faltantes editáveis). unique (`account_id`, `provider_loan_id`) |
+| `categories` | `id`, `user_id`, `name`, `is_default`, `default_key`, `merged_into`, `archived_at` | unique (`user_id`, lower(`name`)); unique (`user_id`, `default_key`): a chave da padrão sobrevive a renomear; `merged_into` aponta o destino de uma junção (0004) |
+| `provider_category_map` | `provider_category`, `category_name`, `category_id`, `user_id` (null = padrão global) | Mapa Pluggy → categorias do app. Linha do usuário aponta pelo `category_id` (0004); linha global, pelo nome. Na E1 o mapa global vem do YAML com chaves (A-T12) |
 | `category_rules` | `id`, `user_id`, `merchant_norm`, `category_id`, `source_tx_id`, `created_at` | unique (`user_id`, `merchant_norm`) |
 | `budgets` | `id`, `user_id`, `month date`, `category_id`, `amount`, `alerts_enabled` | unique (`user_id`, `month`, `category_id`) |
 | `recurring` | `id`, `user_id`, `merchant_norm`, `typical_amount`, `day_of_month`, `status` (`suggested`/`confirmed`/`rejected`) | R16 |
@@ -96,9 +96,12 @@ As tabelas compartilháveis (`accounts`, `transactions`, `bills`, `budgets`) tam
 | `sync_runs` | `id`, `started_at`, `finished_at`, `status`, `stats jsonb` | Sem dado financeiro; só contagens |
 
 **Papéis do Postgres:**
-- `finapp_app` (LOGIN, `NOBYPASSRLS`, não é dono das tabelas): usado pelo web e pelo sync, com DML só nas tabelas do app.
+- `finapp_app` (LOGIN, `NOBYPASSRLS`, não é dono das tabelas): usado pelo web, com DML só nas tabelas do app.
+- `finapp_sync` (LOGIN, `NOBYPASSRLS`, membro de `finapp_app`; 0003): usado só pelo job `finapp-sync`. Além do DML herdado, é o único que executa `finapp_sync_user_ids`.
 - `finapp_migrator` (LOGIN, com `USAGE, CREATE` em `public`; dono das tabelas do app e da `schema_migrations`, não do schema `public`): usado pelo job `finapp-migrate` e, por exceção administrativa, pelo `finapp user invite` (A-T30, job avulso). Com o RLS forçado, o dono das tabelas também passa pelas policies, então o backup (A-T27) não usa este papel sem um procedimento próprio. O bootstrap (A-T25) roda uma vez com o administrador do Supabase.
 - Os papéis `anon` e `authenticated` do Supabase ficam **sem nenhum grant**, e a Data API fica desligada no painel (ADR-02).
+- Funções `security definer` (as únicas leituras fora do `app.user_id`; donas `finapp_migrator`, `search_path` fixo, sem `EXECUTE` para `PUBLIC`): `finapp_user_by_email` (login, 0001; `finapp_app`) e `finapp_sync_user_ids` (ids para a rodada de sincronização, 0003; só `finapp_sync`, para uma sessão web não enumerar usuários). Ambas devolvem só ids.
+- Migração que cria papel (0000, 0003) roda com o administrador no bootstrap (A-T25); o job `finapp-migrate` (`finapp_migrator`, sem `CREATEROLE`) só aplica as que não criam papel.
 
 ## Fluxos
 
@@ -109,14 +112,14 @@ As tabelas compartilháveis (`accounts`, `transactions`, `bills`, `budgets`) tam
 
 ### Rodada de sincronização (`finapp-sync`, Scheduler 4x/dia: 06h, 11h, 16h, 21h, America/Sao_Paulo)
 Para cada usuário, em transação própria com `app.user_id`, e para cada conexão:
-1. `GET item`. Se o status for de erro de login/consentimento → R5 (marca, avisa uma vez). Se `provider_updated_at` não mudou → pula (barato).
+1. `GET item`. Se o status for de erro de login/consentimento → R5 (marca, avisa uma vez). Pula (barato) só se já houve sucesso, não há episódio de erro aberto e a data do item é conhecida e igual à `provider_updated_at` gravada no último sucesso; na dúvida, importa.
 2. Busca contas, transações (primeira vez: 12 meses; depois: desde `last_success_at − 10 dias` de sobreposição), faturas e empréstimos.
 3. Upsert em `raw_records` e normalização → upsert em `accounts`/`transactions`/`bills`/`loans` (chave = id do provedor). Transações que sumiram do provedor ganham `removed_at` (estorno, R4).
 4. Regras puras em ordem: `merchant` → `installments` (competência) → `internal` (pares) → `categorize` → `recurring` (sugestões).
 5. `notify/alerts`: limiares de orçamento do mês corrente e erros de conexão → e-mails não repetidos.
 6. Atualiza `last_success_at`. Uma falha numa conexão **não** interrompe as demais (log + `last_error`).
 
-A rodada é **idempotente**: repetir não muda o resultado. Edições do usuário (`category_source='user'`, `internal_source='user'`) nunca são sobrescritas.
+A rodada é **idempotente**: repetir não muda o resultado. A categorização de um usuário (rodada, correção manual com reaplicação e junção) é serializada por uma trava transacional por usuário (`categories.lock_categorization`; a junção de categorias também a toma), tomada antes de qualquer leitura de regras, mapas ou chaves de compra. Edições do usuário (`category_source='user'` ou `'installment'`, `internal_source='user'`) nunca são sobrescritas por uma decisão automática da rodada. Única exceção (R9): sempre que uma transação entra, sai ou troca de compra parcelada (inclusive a efetivação que perde ou muda a chave, a que muda só o número da parcela dentro da mesma chave, a remoção e a reativação: qualquer mudança de `purchase_key`, `installment_no` ou `removed_at`), a rodada chama, se ela saiu de uma chave, `purchases.detach_from_purchase` (uma `user` volta à própria escolha guardada; uma `installment` fica sem categoria) e, só depois de gravar o lote inteiro da conta (a ordem do lote não muda o resultado), `purchases.reconcile_purchase` uma vez para cada chave afetada (nova e anterior), sobre o grupo final, sem consultar antes as origens; só parcelas **ativas** participam; se houver parcela `user`, ele aplica a todas as parcelas a última edição direta do usuário (maior `user_category_seq`), com as parcelas travadas antes da leitura: as `user` continuam `user` (contam no M1 só as editadas diretamente) e as demais ficam `installment` (fora do M1). Se a chave for ambígua (duas compras distintas com a mesma chave estimada: duas linhas, ativas ou estornadas, com a mesma chave e o mesmo número de parcela) ou não restar parcela `user` ativa, nada se propaga: cada `user` volta à sua escolha guardada e as herdadas voltam à categoria e à origem automáticas anteriores à herança (guardadas na 0005) ou, sem elas, ficam sem categoria e são decididas de novo na mesma rodada; as liberadas com competência no mês corrente ou depois recebem a regra vigente (o intervalo do `reapply`), e as de meses fechados mantêm a classificação restaurada.
 
 ### Requisição web
 IAP → `auth.py` valida o JWT → `users` por e-mail → `with db.user_session(user.id)` (`BEGIN; SET LOCAL app.user_id = …`) → repositório → template.
@@ -127,7 +130,7 @@ IAP → `auth.py` valida o JWT → `users` por e-mail → `with db.user_session(
 Maiúsculas, sem acento, remove prefixos de adquirente/carteira (`PAG*`, `MP*`, `PG *`, `IFD*`, `PIX `, `EC *`…, lista em `config/merchant_prefixes.yaml`), remove sufixo de parcela (`PARC 03/12`, `3/12`), datas, números com ≥ 4 dígitos e espaços repetidos. Exemplo: `"PAG*JoaoRestaurante 03/12"` → `"JOAORESTAURANTE"`.
 
 ### Categoria (ADR-05)
-Ordem: (1) `category_source='user'` manual → mantém; (2) regra do usuário por `merchant_norm` exato; (3) `provider_category_map` do usuário, depois o global; (4) `Outros`. Corrigir uma transação cria/atualiza a regra (`merchant_norm` → categoria) e reaplica a regra às transações **futuras e às não editadas do mês corrente**. Parcelas da mesma compra (`purchase_key`) recebem a mesma categoria (R9).
+Ordem: (1) `category_source` `user` (manual) ou `installment` (herdada de outra parcela) → mantém; (2) regra do usuário por `merchant_norm` exato; (3) `provider_category_map` do usuário, depois o global; (4) `Outros`. Corrigir uma transação cria/atualiza a regra (`merchant_norm` → categoria) e reaplica a regra às transações **futuras e às não editadas do mês corrente**. Parcelas da mesma compra (`purchase_key`) recebem a mesma categoria (R9).
 
 ### Movimentação interna (ADR-06)
 - **Pagamento de fatura:** saída da conta corrente do mesmo usuário com |valor| = `total_amount` de uma fatura de cartão do usuário (tolerância R$ 0,00) e data entre `due_date − 10` e `due_date + 3` dias; **ou** categoria do provedor do tipo "pagamento de cartão". Pagamento parcial: casa com a fatura pelo intervalo de datas + categoria do provedor.
@@ -170,7 +173,7 @@ Jinja2 + HTMX, com CSS *classless* responsivo (Pico.css, servido localmente, sem
 ## Segurança e governança
 - **Projeto GCP dedicado** `finapp-*` (ADR-01), com budget de US$ 1 e alerta.
 - **Acesso:** IAP com OAuth client próprio (criado à mão, como em JA-ADR-0022), público *External* em modo de teste com os convidados como *test users*, e `roles/iap.httpsResourceAccessor` por e-mail convidado. O app também valida o JWT e confere `users`.
-- **Segredos** no Secret Manager, montados em runtime: `pluggy-client-id`, `pluggy-client-secret`, `db-url-app`, `db-url-migrator`, `resend-api-key`. O Terraform cria só os containers; os valores são colocados pelo dono à mão (JA-ADR-0017). **Agentes nunca recebem esses valores.**
+- **Segredos** no Secret Manager, montados em runtime: `pluggy-client-id`, `pluggy-client-secret`, `db-url-app`, `db-url-sync`, `db-url-migrator`, `resend-api-key`. O Terraform cria só os containers; os valores são colocados pelo dono à mão (JA-ADR-0017). **Agentes nunca recebem esses valores.**
 - **CI/CD sem chave:** WIF preso ao repositório e à `main` (deploy/apply). Os PRs só rodam testes, com Postgres local e dados fictícios.
 - **Banco:** TLS obrigatório, RLS forçado, `finapp_app` sem BYPASSRLS, Data API do Supabase desligada, `anon`/`authenticated` sem grants.
 - **LGPD mínima (R21):** termo de consentimento na primeira entrada (versão gravada em `users.consent_at`). `finapp user export` e uma tela de exportação (CSV). A exclusão apaga as linhas do usuário em cascata e revoga as conexões na Pluggy (`DELETE item`).
@@ -181,7 +184,7 @@ Jinja2 + HTMX, com CSS *classless* responsivo (Pico.css, servido localmente, sem
 | Cloud Run service | Algumas centenas de requisições/dia, escala a zero | Free tier |
 | Cloud Run Jobs | 4 execuções/dia × ~1 min + migrações | Free tier |
 | Cloud Scheduler | 1 job | Free (3 jobs grátis) |
-| Secret Manager | 5 segredos, poucos acessos | ~US$ 0 |
+| Secret Manager | 6 segredos, poucos acessos | ~US$ 0 |
 | Artifact Registry | 1 imagem (< 0,5 GB) | Free tier |
 | Supabase | < 50 MB de dados | Free (projeto mantido ativo pelo job diário) |
 | Resend | < 100 e-mails/mês | Free |
