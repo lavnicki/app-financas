@@ -127,6 +127,17 @@ def test_consultas(conn: psycopg.Connection, conta: uuid.UUID) -> None:
     assert achada.id == dez
 
 
+def test_por_fatura_em_qualquer_data(conn: psycopg.Connection, conta: uuid.UUID) -> None:
+    fatura, outra = (accounts.ensure_bill(conn, conta, b) for b in ("b-1", "b-2"))
+    antiga = _tx("t1", date=date(2020, 1, 5), bill_id=fatura)
+    ids = [txs.upsert_transaction(conn, conta, t).id for t in (antiga, _tx("t2", bill_id=outra))]
+    cx = conn.execute("select connection_id from accounts where id = %s", (conta,)).fetchone()
+    assert cx is not None
+    vizinha = accounts.upsert_account(conn, cx[0], "acc-2", "checking", None, None, None, None)
+    txs.upsert_transaction(conn, vizinha.id, _tx("t3", bill_id=fatura))  # outra conta: fica fora
+    assert [t.id for t in txs.list_by_bill(conn, conta, fatura)] == ids[:1]
+
+
 def test_estorno(conn: psycopg.Connection, conta: uuid.UUID) -> None:
     for pid in ("t1", "t2", "t3"):
         txs.upsert_transaction(conn, conta, _tx(pid))

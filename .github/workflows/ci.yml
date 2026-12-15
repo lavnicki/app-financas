@@ -1,0 +1,55 @@
+# fabrica: v0.2.0 — gates G1 (quality, db) e G2 (sensitive). Os nomes dos jobs são os de
+# `[checks]` no `.fabrica/policy.toml`: renomear aqui exige mudar lá (decisão do dono).
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - run: python scripts/check.py
+
+  db:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: finapp
+          POSTGRES_PASSWORD: finapp
+          POSTGRES_DB: finapp
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U finapp"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      FINAPP_DB_URL: postgresql://finapp:finapp@localhost:5433/finapp
+      FINAPP_REQUIRE_DB: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - run: python -m pytest tests/db -q
+
+  sensitive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: lavnicki/fabrica/actions/scan-sensitive@v0.2.0

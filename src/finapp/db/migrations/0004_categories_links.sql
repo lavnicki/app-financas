@@ -1,10 +1,8 @@
--- 0004: vínculos estáveis das categorias (A-T3e; R6, R7). Renomear ou juntar não quebra o
--- mapa do provedor nem as categorias padrão.
+-- 0004: vínculos estáveis das categorias (A-T3e; R6, R7): renomear ou juntar não os quebra.
 
 set local role finapp_migrator;
 
--- `default_key`: chave estável da categoria padrão (o YAML da A-T12 usa chaves, não nomes).
--- `merged_into`: destino de uma junção; `default_ids` segue o caminho até a categoria ativa.
+-- `default_key`: chave estável da padrão (YAML da A-T12); `merged_into`: destino da junção.
 alter table categories
   add column default_key text,
   add column merged_into uuid,

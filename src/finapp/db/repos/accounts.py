@@ -24,6 +24,7 @@ class Account(BaseModel):
     balance: Decimal | None
     credit_limit: Decimal | None
     balance_at: datetime | None
+    missing_since: datetime | None  # deixou de vir na listagem completa da conexão
 
 
 class AccountView(Account):
@@ -57,6 +58,7 @@ class Loan(BaseModel):
     installments_total: int | None
     end_date: date | None
     manual_overrides: dict[str, Any]
+    missing_since: datetime | None
 
 
 def upsert_account(
@@ -77,12 +79,40 @@ def upsert_account(
             " %s, %s, %s, %s, %s, %s, %s)"
             " on conflict (connection_id, provider_account_id) do update set"
             " kind = excluded.kind, name = excluded.name, balance = excluded.balance,"
-            " credit_limit = excluded.credit_limit, balance_at = excluded.balance_at"
-            " returning *",
+            " credit_limit = excluded.credit_limit, balance_at = excluded.balance_at,"
+            " missing_since = null returning *",
             (connection_id, provider_account_id, kind, name, balance, credit_limit, balance_at),
         ).fetchone()
     assert row is not None
     return row
+
+
+def mark_missing_accounts(
+    conn: Connection[Any], connection_id: UUID, present_provider_account_ids: set[str]
+) -> int:
+    """Depois de uma listagem completa: marca as contas da conexão que não vieram (A-T13).
+
+    Mantém a data da 1ª ausência; a linha, o histórico e os dados ficam. `upsert_account` limpa.
+    """
+    cur = conn.execute(
+        "update accounts set missing_since = now() where connection_id = %s"
+        " and missing_since is null and provider_account_id <> all(%s)",
+        (connection_id, list(present_provider_account_ids)),
+    )
+    return cur.rowcount
+
+
+def mark_missing_loans(
+    conn: Connection[Any], connection_id: UUID, present_provider_loan_ids: set[str]
+) -> int:
+    """O mesmo para os empréstimos da conexão (em qualquer conta dela); `upsert_loan` limpa."""
+    cur = conn.execute(
+        "update loans l set missing_since = now() from accounts a"
+        " where a.id = l.account_id and a.connection_id = %s"
+        " and l.missing_since is null and l.provider_loan_id <> all(%s)",
+        (connection_id, list(present_provider_loan_ids)),
+    )
+    return cur.rowcount
 
 
 def list_accounts(conn: Connection[Any]) -> list[AccountView]:
@@ -118,6 +148,25 @@ def upsert_bill(
     return row
 
 
+def ensure_bill(conn: Connection[Any], account_id: UUID, provider_bill_id: str) -> UUID:
+    """Reserva a fatura pela chave do provedor (datas e total nulos) e devolve o id local.
+
+    Se já existe, não mexe em nada: `upsert_bill` completa a mesma linha depois.
+    """
+    conn.execute(
+        "insert into bills (user_id, account_id, provider_bill_id)"
+        " values (nullif(current_setting('app.user_id', true), '')::uuid, %s, %s)"
+        " on conflict (account_id, provider_bill_id) do nothing",
+        (account_id, provider_bill_id),
+    )
+    row = conn.execute(
+        "select id from bills where account_id = %s and provider_bill_id = %s",
+        (account_id, provider_bill_id),
+    ).fetchone()
+    assert row is not None
+    return UUID(str(row[0]))
+
+
 def list_bills(conn: Connection[Any], account_id: UUID) -> list[Bill]:
     with conn.cursor(row_factory=class_row(Bill)) as cur:
         return cur.execute(
@@ -125,8 +174,9 @@ def list_bills(conn: Connection[Any], account_id: UUID) -> list[Bill]:
         ).fetchall()
 
 
-def open_bill(conn: Connection[Any], account_id: UUID, today: date) -> Bill | None:
-    """A fatura em aberto: a de vencimento mais próximo a partir de `today`."""
+def next_bill(conn: Connection[Any], account_id: UUID, today: date) -> Bill | None:
+    """A próxima fatura por vencimento (menor `due_date >= today`). Só para exibir: o provedor
+    não distingue a fatura quitada antes do vencimento, então não afirma que está em aberto."""
     with conn.cursor(row_factory=class_row(Bill)) as cur:
         return cur.execute(
             "select * from bills where account_id = %s and due_date >= %s"
@@ -156,7 +206,8 @@ def upsert_loan(
     with conn.cursor(row_factory=class_row(Loan)) as cur:
         row = cur.execute(
             "update loans l set account_id = %s, outstanding = %s, installment_amount = %s,"
-            " installments_paid = %s, installments_total = %s, end_date = %s"
+            " installments_paid = %s, installments_total = %s, end_date = %s,"
+            " missing_since = null"
             " from accounts a where a.id = l.account_id and a.connection_id = %s"
             " and l.provider_loan_id = %s returning l.*",
             (account_id, *campos, connection_id, provider_loan_id),
