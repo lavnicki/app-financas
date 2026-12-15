@@ -1,14 +1,13 @@
-# fabrica: v0.1.4 (copiado de templates/pr-gates.yml)
-# Gates G3 (review cruzado) e G4 (tamanho). GitHub Free em repositório privado não tem
-# branch protection: os jobs ficam vermelhos no PR e o dono só faz merge com tudo verde (FQ7).
-# O revisor publica o veredito como review do PR (`gh pr review <n> --comment --body-file ...`).
+# fabrica: v0.2.0 (copiado de templates/pr-gates.yml)
+# O G3 (`review`) fica num workflow
+# separado, `review-gate.yml`, que só roda no parecer: um job pulado aqui deixaria
+# um check `review` com `skipped` no commit, e o `fabrica merge-check` (FR12) exige todas as
+# execuções aprovadas. Os jobs `size` e `review` devem ser exigidos na branch protection.
 name: pr-gates
 
 on:
   pull_request:
     types: [opened, synchronize, edited, reopened]
-  pull_request_review:
-    types: [submitted, edited]
 
 permissions:
   contents: read
@@ -22,15 +21,6 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha }}
-      - uses: lavnicki/fabrica/actions/pr-size@v0.1.4
+      - uses: lavnicki/fabrica/actions/pr-size@v0.2.0
         with:
           base: origin/${{ github.event.pull_request.base.ref }}
-
-  review:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: lavnicki/fabrica/actions/review-gate@v0.1.4
-        with:
-          repo: ${{ github.repository }}
-          pr: ${{ github.event.pull_request.number }}
-          token: ${{ secrets.GITHUB_TOKEN }}

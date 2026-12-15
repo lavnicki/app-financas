@@ -156,10 +156,16 @@ def test_sem_pool_da_erro_claro(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_local_role_aplica_papel_e_rls(db_url: str) -> None:
     """Modo local (A-T29): conexão de superusuário, mas cada transação no papel pedido."""
     try:
-        init_pool(db_url, local_role="finapp_sync", min_size=1, max_size=1)
-        with system_session() as conn:
-            assert conn.execute("select current_user").fetchone() == ("finapp_sync",)
-            assert conn.execute("select count(*) from connections").fetchone() == (0,)
+        # `finapp_sync` nasce na 0003 (A-T3b): antes dela, só o papel web é exercitado.
+        with psycopg.connect(db_url) as admin:
+            tem_sync = admin.execute(
+                "select exists (select 1 from pg_roles where rolname = 'finapp_sync')"
+            ).fetchone() == (True,)
+        if tem_sync:
+            init_pool(db_url, local_role="finapp_sync", min_size=1, max_size=1)
+            with system_session() as conn:
+                assert conn.execute("select current_user").fetchone() == ("finapp_sync",)
+                assert conn.execute("select count(*) from connections").fetchone() == (0,)
         init_pool(db_url, local_role="finapp_app", min_size=1, max_size=1)
         with user_session(A) as conn:
             assert conn.execute("select current_user").fetchone() == ("finapp_app",)
