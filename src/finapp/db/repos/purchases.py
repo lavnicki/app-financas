@@ -1,7 +1,6 @@
-"""Escolha direta e compra parcelada (R7, R9), sobre a 0005: a compra fica com a edição direta
-mais recente; a herdada (`installment`) guarda a automática de antes (`inherited_over_*`). Chave
-ambígua (mesmo `installment_no` não nulo, ativas ou estornadas: a A-T10 não separa): nada se
-propaga."""
+"""Escolha direta e compra parcelada (R7, R9, 0005): a compra fica com a edição direta mais
+recente; a herdada guarda a automática anterior (`inherited_over_*`). Chave ambígua (mesmo
+`installment_no` não nulo, ativas ou estornadas): nada se propaga."""
 
 from __future__ import annotations
 
