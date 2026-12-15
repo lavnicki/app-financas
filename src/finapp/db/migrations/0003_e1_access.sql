@@ -1,7 +1,6 @@
 -- 0003: papel do sync, chaves para os upserts e a lista de usuários da rodada (ADR-02, ADR-04).
 --
--- Cria papel: roda com o administrador no bootstrap (A-T25), como a 0000. O resto roda como
--- `finapp_migrator`, dono das tabelas e da função.
+-- Papel: administrador no bootstrap (A-T25), como a 0000; o resto como `finapp_migrator`.
 
 -- ---------------------------------------------------------------- papel do sync (administrador)
 
@@ -27,6 +26,10 @@ set local role finapp_migrator;
 alter table connections add column error_since timestamptz,
   add constraint connections_user_item_key unique (user_id, provider_item_id);
 
+-- `missing_since`: deixou de vir na listagem completa da conexão; linha e histórico ficam.
+alter table accounts add column missing_since timestamptz;
+alter table loans add column missing_since timestamptz;
+
 -- `nulls not distinct`: também não duplica as linhas globais (user_id nulo).
 alter table provider_category_map
   add constraint provider_category_map_key unique nulls not distinct (user_id, provider_category);
@@ -38,8 +41,8 @@ alter table transactions drop constraint transactions_category_source_check,
 
 -- ---------------------------------------------------------------- lista de usuários do sync
 
--- A rodada percorre os usuários antes de existir `app.user_id`. Dona `finapp_migrator`, que lê
--- `users` pela `p_login_lookup` da 0001. Só o `finapp_sync` executa: a sessão web não enumera.
+-- A rodada lista os usuários antes de `app.user_id`; dona `finapp_migrator` (lê `users` pela
+-- `p_login_lookup` da 0001). Só o `finapp_sync` executa: a sessão web não enumera.
 create function finapp_sync_user_ids() returns setof uuid
   language sql
   stable
@@ -51,7 +54,7 @@ $$;
 revoke all on function finapp_sync_user_ids() from public;
 grant execute on function finapp_sync_user_ids() to finapp_sync;
 
--- Supabase: privilégios padrão podem dar EXECUTE a `anon`/`authenticated`; tira explicitamente.
+-- Supabase: privilégios padrão podem dar EXECUTE a `anon`/`authenticated`; tira.
 do $$
 declare
   papel text;
