@@ -132,9 +132,16 @@ def merge_categories(conn: Connection[Any], origem: UUID, destino: UUID) -> None
         # Em ordem de id; destino arquivado (inclusive já juntado) criaria ciclo.
         if origem == destino or ativas != {origem, destino}:
             raise LookupError("categoria de origem ou destino inválida")
-        for tabela in ("transactions", "category_rules", "provider_category_map"):
-            mover = sql.SQL("update {} set category_id = %s where category_id = %s")
-            conn.execute(mover.format(sql.Identifier(tabela)), (destino, origem))
+        for tabela, coluna in (
+            ("transactions", "category_id"),
+            ("transactions", "user_category_id"),  # 0005 (A-T3g): escolha guardada
+            ("transactions", "inherited_over_category_id"),  # e a anterior à herança
+            ("category_rules", "category_id"),
+            ("provider_category_map", "category_id"),
+        ):
+            mover = sql.SQL("update {} set {} = %s where {} = %s")
+            col = sql.Identifier(coluna)
+            conn.execute(mover.format(sql.Identifier(tabela), col, col), (destino, origem))
         conn.execute(
             "update categories set merged_into = %s, archived_at = now() where id = %s",
             (destino, origem),
