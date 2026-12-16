@@ -9,11 +9,23 @@ begin
   if not exists (select from pg_roles where rolname = 'finapp_sync') then
     -- Sem senha: o dono define na A-T25, como a do migrator.
     create role finapp_sync login nobypassrls;
+  elsif exists (select from pg_roles where rolname = 'finapp_sync'
+                and (not rolcanlogin or rolbypassrls or rolsuper)) then
+    -- Papel que já existia com atributos incompatíveis: o sync escaparia do RLS (R19, NF17).
+    raise exception 'finapp_sync já existe sem LOGIN ou com BYPASSRLS/SUPERUSER';
   end if;
   -- Herda o DML do app. No PG16, repetir o grant exigiria ADMIN sobre `finapp_app`, que o
-  -- administrador do bootstrap pode não ter: só concede se a herança ainda não existir.
+  -- administrador do bootstrap pode não ter: só concede se a herança ainda não existir. No
+  -- PG16+, `with inherit true` vale mesmo com o papel NOINHERIT ou a associação sem herança.
   if not pg_has_role('finapp_sync', 'finapp_app', 'usage') then
-    grant finapp_app to finapp_sync;
+    if current_setting('server_version_num')::int >= 160000 then
+      execute 'grant finapp_app to finapp_sync with inherit true';
+    else
+      grant finapp_app to finapp_sync;
+    end if;
+    if not pg_has_role('finapp_sync', 'finapp_app', 'usage') then
+      raise exception 'finapp_sync não herda os privilégios de finapp_app';
+    end if;
   end if;
 end
 $$;
