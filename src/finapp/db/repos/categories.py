@@ -22,18 +22,37 @@ class Category(BaseModel):
     archived_at: datetime | None
 
 
+def lock_categorization(conn: Connection[Any]) -> None:
+    """Trava do usuário até o commit ou rollback, reentrante. Toda função que muda o grafo de
+    categorias a toma antes de qualquer leitura e de qualquer trava de linha (deadlock)."""
+    conn.execute(
+        "select pg_advisory_xact_lock(hashtextextended(current_setting('app.user_id'), 0))"
+    )
+
+
 def ensure_defaults(conn: Connection[Any], defaults: Mapping[str, str]) -> bool:
-    """Cria as padrão (chave → nome) só se o usuário não tiver nenhuma; não recria (A-T13)."""
-    ja_tem = conn.execute("select exists (select from categories where is_default)").fetchone()
-    if ja_tem is None or ja_tem[0]:
-        return False
-    with conn.cursor() as cur:
-        cur.executemany(
-            "insert into categories (user_id, name, is_default, default_key)"
-            " values (nullif(current_setting('app.user_id', true), '')::uuid, %s, true, %s)"
-            " on conflict do nothing",
-            [(nome, chave) for chave, nome in defaults.items()],
-        )
+    """Cria as padrão (chave → nome) só se o usuário não tiver nenhuma; não recria (A-T13).
+
+    Uma categoria do usuário com o nome de uma padrão (sem caixa) é adotada como a padrão
+    daquela chave e, se foi arquivada sem junção, volta a ficar ativa. Num savepoint: ou todas
+    as chaves resolvem para uma categoria ativa, ou nada muda (`ValueError`)."""
+    with conn.transaction():
+        lock_categorization(conn)  # outra sessão do usuário espera e relê
+        ja_tem = conn.execute("select exists (select from categories where is_default)")
+        if (row := ja_tem.fetchone()) is None or row[0]:
+            return False
+        with conn.cursor() as cur:
+            cur.executemany(
+                "insert into categories (user_id, name, is_default, default_key)"
+                " values (nullif(current_setting('app.user_id', true), '')::uuid, %s, true, %s)"
+                " on conflict (user_id, lower(name)) do update set is_default = true,"
+                " default_key = excluded.default_key, archived_at = case"
+                " when categories.merged_into is null then null else categories.archived_at end",
+                [(nome, chave) for chave, nome in defaults.items()],
+            )
+        # Nomes iguais sem caixa (a 2ª chave toma a linha) ou homônima sem destino ativo.
+        if faltam := sorted(set(defaults) - set(default_ids(conn))):
+            raise ValueError("chaves sem categoria ativa: " + ", ".join(faltam))
     return True
 
 
@@ -41,15 +60,21 @@ FALLBACK_KEY = "outros"
 
 
 def default_ids(conn: Connection[Any]) -> dict[str, UUID]:
-    """Chave → id ativo (segue `merged_into`); arquivada sem junção → a do fallback."""
+    """Chave → id ativo (segue `merged_into` até o fim); arquivada sem junção → a do fallback.
+    Uma instrução só (um snapshot): o `union` para num ciclo, e a chave sem destino final vira
+    `ValueError`."""
     rows = conn.execute(
-        "with recursive c(key, id, merged_into, archived, n) as ("
-        " select default_key, id, merged_into, archived_at is not null, 0"
+        "with recursive c(key, id, merged_into, archived) as ("
+        " select default_key, id, merged_into, archived_at is not null"
         " from categories where default_key is not null"
-        " union all select c.key, k.id, k.merged_into, k.archived_at is not null, c.n + 1"
-        " from c join categories k on k.id = c.merged_into where c.n < 50)"
-        " select key, id, archived from c where merged_into is null"
+        " union select c.key, k.id, k.merged_into, k.archived_at is not null"
+        " from c join categories k on k.id = c.merged_into)"
+        " select k.default_key, f.id, f.archived from categories k"
+        " left join c f on f.key = k.default_key and f.merged_into is null"
+        " where k.default_key is not null"
     ).fetchall()
+    if faltam := sorted(key for key, id, _ in rows if id is None):  # sem fim: ciclo
+        raise ValueError("ciclo em merged_into: " + ", ".join(faltam))
     ids = {key: id for key, id, arquivada in rows if not arquivada}
     for key, _, arquivada in rows:
         if arquivada and FALLBACK_KEY in ids:
@@ -82,6 +107,7 @@ def rename_category(conn: Connection[Any], id: UUID, name: str) -> bool:
 
 def archive_category(conn: Connection[Any], id: UUID) -> bool:
     """A categoria do fallback não pode ser arquivada: o usuário a junta em outra ativa."""
+    lock_categorization(conn)
     conn.execute("select 1 from categories where id = %s for update", (id,))
     if default_ids(conn).get(FALLBACK_KEY) == id:
         raise ValueError("a categoria do fallback não pode ser arquivada; junte-a em outra")
@@ -89,13 +115,6 @@ def archive_category(conn: Connection[Any], id: UUID) -> bool:
         "update categories set archived_at = coalesce(archived_at, now()) where id = %s", (id,)
     )
     return cur.rowcount == 1
-
-
-def lock_categorization(conn: Connection[Any]) -> None:
-    """Trava do usuário até o commit ou rollback; antes de qualquer trava de linha (deadlock)."""
-    conn.execute(
-        "select pg_advisory_xact_lock(hashtextextended(current_setting('app.user_id'), 0))"
-    )
 
 
 def merge_categories(conn: Connection[Any], origem: UUID, destino: UUID) -> None:

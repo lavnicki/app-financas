@@ -1,26 +1,22 @@
-"""A-T3e: migração 0004 e categorias (padrão, mapa do usuário, junção), com o RLS ligado."""
+"""A-T3e: migração 0004 e categorias (padrão, mapa do usuário), com o RLS ligado."""
 
 from __future__ import annotations
 
-import threading
 import uuid
-from collections.abc import Callable, Iterator
-from datetime import date
-from decimal import Decimal
+from collections.abc import Callable
+from itertools import pairwise
+from typing import Any
 
 import psycopg
 import pytest
 
-from finapp.db.repos import accounts, categories, connections
-from finapp.db.repos import transactions as txs
+from finapp.db.repos import categories
 
 A = uuid.UUID("00000000-0000-4000-8000-0000000000a5")
 B = uuid.UUID("00000000-0000-4000-8000-0000000000b5")
-C = uuid.UUID("00000000-0000-4000-8000-0000000000c5")
-D = uuid.UUID("00000000-0000-4000-8000-0000000000d5")
+E = uuid.UUID("00000000-0000-4000-8000-0000000000e5")
 
 AsApp = Callable[[uuid.UUID | None], None]
-Abrir = Callable[[uuid.UUID], psycopg.Connection]
 
 
 @pytest.fixture(autouse=True)
@@ -29,18 +25,6 @@ def dois_usuarios(conn: psycopg.Connection) -> None:
         "insert into users (id, email) values (%s, 'a@example.com'), (%s, 'b@example.com')", (A, B)
     )
     conn.execute("insert into provider_category_map values ('Food', 'Alimentação', null)")
-
-
-def _tx(conn: psycopg.Connection, conta: uuid.UUID, pid: str, dia: date) -> uuid.UUID:
-    tx = txs.TxIn(
-        provider_tx_id=pid,
-        date=dia,
-        amount=Decimal("-1"),
-        description=None,
-        provider_category=None,
-        status="posted",
-    )
-    return txs.upsert_transaction(conn, conta, tx).id
 
 
 def test_categorias_padrao_uma_vez(conn: psycopg.Connection, as_app: AsApp) -> None:
@@ -91,132 +75,103 @@ def test_mapa_do_usuario_pelo_id(conn: psycopg.Connection, as_app: AsApp) -> Non
     assert categories.user_provider_map(conn) == {}
 
 
-def test_juntar_categorias(conn: psycopg.Connection, as_app: AsApp) -> None:
-    as_app(B)  # B tem uma categoria com o mesmo nome: não pode ser tocada
-    de_b = categories.create_category(conn, "Feira")
-    categories.upsert_provider_map(conn, "Groceries", de_b.id)
+def test_adota_categoria_com_nome_de_padrao(conn: psycopg.Connection, as_app: AsApp) -> None:
     as_app(A)
-    categories.ensure_defaults(conn, {"mercado": "Mercado", "outros": "Outros"})
-    padrao = categories.default_ids(conn)
-    feira = categories.create_category(conn, "Feira").id
-    cx = connections.upsert_connection(conn, "item", None, "UPDATED")
-    conta = accounts.upsert_account(conn, cx.id, "acc", "checking", None, None, None, None).id
-    meses = [_tx(conn, conta, "t1", date(2026, 10, 5)), _tx(conn, conta, "t2", date(2026, 11, 5))]
-    for t in meses:
-        txs.set_category(conn, t, feira, "user")
-    conn.execute(
-        "insert into category_rules (user_id, merchant_norm, category_id)"
-        " values (%s, 'feira do bairro', %s)",
-        (A, feira),
-    )
-    categories.upsert_provider_map(conn, "Groceries", feira)
-
-    categories.merge_categories(conn, padrao["mercado"], feira)  # antes de qualquer sync
-    assert categories.default_ids(conn) == {"mercado": feira, "outros": padrao["outros"]}
-    categories.merge_categories(conn, feira, padrao["outros"])  # junção em cadeia
-
-    alvo = padrao["outros"]
-    assert {txs.get_transaction(conn, t).category_id for t in meses} == {alvo}  # type: ignore[union-attr]
-    assert conn.execute("select category_id from category_rules").fetchall() == [(alvo,)]
-    assert categories.user_provider_map(conn) == {"Groceries": alvo}
-    assert categories.default_ids(conn) == {"mercado": alvo, "outros": alvo}
-    assert [c.name for c in categories.list_categories(conn)] == ["Outros"]
-    # De outro usuário; para uma arquivada; autojunção (criaria ciclo no fallback).
-    for origem, destino in ((de_b.id, alvo), (alvo, feira), (alvo, alvo)):
-        with pytest.raises(LookupError):
-            categories.merge_categories(conn, origem, destino)
-    assert categories.default_ids(conn) == {"mercado": alvo, "outros": alvo}
-    as_app(B)
-    assert [c.id for c in categories.list_categories(conn)] == [de_b.id]
-    assert categories.user_provider_map(conn) == {"Groceries": de_b.id}
-    as_app(None)
-    assert conn.execute(
-        "select category_name from provider_category_map where user_id is null"
-    ).fetchall() == [("Alimentação",)]
+    minha = categories.create_category(conn, "OUTROS").id
+    arquivada = categories.create_category(conn, "mercado").id
+    assert categories.archive_category(conn, arquivada)
+    assert categories.ensure_defaults(conn, {"mercado": "Mercado", "outros": "Outros"})
+    assert categories.default_ids(conn) == {"mercado": arquivada, "outros": minha}
+    assert [c.name for c in categories.list_categories(conn)] == ["mercado", "OUTROS"]
 
 
-@pytest.fixture
-def abrir(db_url: str, migrated: list[str]) -> Iterator[Callable[[uuid.UUID], psycopg.Connection]]:
-    """Conexões próprias, fora da transação do teste, para os usuários C e D (apagados no fim)."""
-    novos = "insert into users (id, email) values (%s, 'c@example.com'), (%s, 'd@example.com')"
+def test_cadeia_longa_de_juncoes(conn: psycopg.Connection, as_app: AsApp) -> None:
+    as_app(A)
+    categories.ensure_defaults(conn, {"outros": "Outros"})
+    elos = [categories.default_ids(conn)["outros"]]
+    elos += [categories.create_category(conn, f"C{i}").id for i in range(51)]
+    juntar = "update categories set merged_into = %s, archived_at = now() where id = %s"
+    for origem, destino in pairwise(elos):
+        conn.execute(juntar, (destino, origem))
+    assert categories.default_ids(conn) == {"outros": elos[-1]}
+    with pytest.raises(ValueError, match="fallback"):  # o destino final continua protegido
+        categories.archive_category(conn, elos[-1])
+
+
+def test_falha_no_lote_nao_muda_nada(conn: psycopg.Connection, as_app: AsApp) -> None:
+    as_app(A)
+    antiga = categories.create_category(conn, "Mercado").id
+    assert categories.archive_category(conn, antiga)
+    with pytest.raises(psycopg.errors.NotNullViolation):  # a 2ª chave falha
+        categories.ensure_defaults(conn, {"mercado": "Mercado", "outros": None})  # type: ignore[dict-item]
+    [c] = categories.list_categories(conn, include_archived=True)
+    assert (c.id, c.is_default, c.archived_at is not None) == (antiga, False, True)
+    assert categories.ensure_defaults(conn, {"mercado": "Mercado", "outros": "Outros"})
+    assert categories.default_ids(conn)["mercado"] == antiga
+    assert len(categories.list_categories(conn)) == 2
+
+
+def test_nomes_repetidos_no_lote(conn: psycopg.Connection, as_app: AsApp) -> None:
+    as_app(A)
+    with pytest.raises(ValueError, match="sem categoria ativa"):
+        categories.ensure_defaults(conn, {"outros": "Outros", "diversos": "OUTROS"})
+    assert categories.list_categories(conn, include_archived=True) == []
+    assert categories.ensure_defaults(conn, {"outros": "Outros", "diversos": "Diversos"})
+    assert set(categories.default_ids(conn)) == {"outros", "diversos"}
+
+
+def test_homonima_sem_destino_ativo(conn: psycopg.Connection, as_app: AsApp) -> None:
+    as_app(A)
+    outros, destino = (categories.create_category(conn, n).id for n in ("Outros", "Destino"))
+    juntar = "update categories set merged_into = %s, archived_at = now() where id = %s"
+    conn.execute(juntar, (destino, outros))
+    assert categories.archive_category(conn, destino)
+    with pytest.raises(ValueError, match="outros"):
+        categories.ensure_defaults(conn, {"mercado": "Mercado", "outros": "Outros"})
+    todas = categories.list_categories(conn, include_archived=True)
+    assert [(c.name, c.is_default, c.merged_into) for c in todas] == [
+        ("Destino", False, None),
+        ("Outros", False, destino),
+    ]
+
+
+def test_default_ids_numa_instrucao(db_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Outra sessão confirma as padrão logo depois da 1ª leitura: sem falso ciclo."""
     with psycopg.connect(db_url, autocommit=True) as su:
-        su.execute(novos, (C, D))
+        su.execute("insert into users (id, email) values (%s, 'e@example.com')", (E,))
+    try:
+        with psycopg.connect(db_url) as leitor, psycopg.connect(db_url) as outra:
+            for c in (leitor, outra):
+                c.execute("set role finapp_app")
+                c.execute("select set_config('app.user_id', %s, false)", (str(E),))
+                c.commit()
+            ler = leitor.execute
 
-    def _abrir(uid: uuid.UUID) -> psycopg.Connection:
-        c = psycopg.connect(db_url)
-        c.execute("set role finapp_app")
-        c.execute("select set_config('app.user_id', %s, false)", (str(uid),))
-        return c
+            def ler_e_outra_cria(*args: Any, **kwargs: Any) -> Any:
+                cur = ler(*args, **kwargs)
+                if not categories.ensure_defaults(outra, {"outros": "Outros"}):
+                    return cur
+                outra.commit()
+                return cur
 
-    yield _abrir
-    with psycopg.connect(db_url, autocommit=True) as su:
-        su.execute("delete from users where id = any(%s)", ([C, D],))
-
-
-def _esperando(alvo: Callable[[], object]) -> threading.Thread:
-    """Inicia `alvo` numa thread e confere que ela ficou esperando uma trava."""
-    t = threading.Thread(target=alvo)
-    t.start()
-    t.join(0.5)
-    assert t.is_alive()
-    return t
-
-
-def _juntar(abrir: Abrir, origem: uuid.UUID, destino: uuid.UUID, erros: list[Exception]) -> None:
-    with abrir(C) as c:
-        try:
-            categories.merge_categories(c, origem, destino)
-        except LookupError as e:
-            erros.append(e)
+            monkeypatch.setattr(leitor, "execute", ler_e_outra_cria)
+            assert categories.default_ids(leitor) == {}
+            monkeypatch.undo()
+            assert set(categories.default_ids(leitor)) == {"outros"}
+    finally:
+        with psycopg.connect(db_url, autocommit=True) as su:
+            su.execute("delete from users where id = %s", (E,))
 
 
-def test_juncoes_inversas_concorrentes(abrir: Abrir) -> None:
-    """Outros → Mercado e Mercado → Outros ao mesmo tempo: só uma vence, sem ciclo."""
-    with abrir(C) as c:
-        categories.ensure_defaults(c, {"mercado": "Mercado", "outros": "Outros"})
-        m, o = (categories.default_ids(c)[k] for k in ("mercado", "outros"))
-    erros: list[Exception] = []
-    with abrir(C) as primeira:  # a inversa espera o commit e revalida
-        categories.merge_categories(primeira, o, m)
-        inversa = _esperando(lambda: _juntar(abrir, m, o, erros))
-    inversa.join()
-    assert len(erros) == 1
-    with abrir(C) as c:
-        assert categories.default_ids(c) == {"mercado": m, "outros": m}
-        assert [x.id for x in categories.list_categories(c)] == [m]
-
-
-def test_juncao_e_gravacao_concorrentes(abrir: Abrir) -> None:
-    """A rodada leu o id de Mercado; a junção em Restaurante espera a gravação ou a recusa."""
-    with abrir(C) as c:
-        cx = connections.upsert_connection(c, "item-j", None, "UPDATED")
-        conta = accounts.upsert_account(c, cx.id, "a", "checking", None, None, None, None).id
-        t1, t2 = (_tx(c, conta, p, date(2026, 11, 2)) for p in ("j1", "j2"))
-        m1, r1, m2, r2 = (categories.create_category(c, n).id for n in ("M1", "R1", "M2", "R2"))
-    with abrir(C) as rodada:  # grava antes: a junção espera e depois move a compra
-        assert txs.set_category(rodada, t1, m1, "map")
-        juncao = _esperando(lambda: _juntar(abrir, m1, r1, []))
-    juncao.join()
-    with abrir(C) as rodada:  # junção antes: a gravação com o id lido é recusada
-        categories.merge_categories(rodada, m2, r2)
-        rodada.commit()
-        with pytest.raises(LookupError):
-            txs.set_category(rodada, t2, m2, "map")
-    with abrir(C) as c:
-        lidas = [txs.get_transaction(c, t) for t in (t1, t2)]
-        assert [x.category_id for x in lidas if x] == [r1, None]
-
-
-def test_trava_de_categorizacao(abrir: Abrir) -> None:
-    """A 2ª conexão do mesmo usuário espera o commit da 1ª; a trava de C não bloqueia D."""
-    with abrir(C) as primeira, abrir(C) as segunda, abrir(D) as outro:
-        categories.lock_categorization(primeira)
-        outro.execute("set lock_timeout = '2s'")
-        categories.lock_categorization(outro)  # bloqueada, daria LockNotAvailable
-        espera = _esperando(lambda: categories.lock_categorization(segunda))
-        primeira.commit()
-        espera.join(5)
-        assert not espera.is_alive()
+def test_chave_em_ciclo(conn: psycopg.Connection, as_app: AsApp) -> None:
+    as_app(A)
+    categories.ensure_defaults(conn, {"outros": "Outros"})
+    a, b = categories.default_ids(conn)["outros"], categories.create_category(conn, "B").id
+    for origem, destino in ((a, b), (b, a)):
+        conn.execute("update categories set merged_into = %s where id = %s", (destino, origem))
+    conn.execute("set local statement_timeout = '5s'")  # só interrompe uma regressão
+    with pytest.raises(ValueError, match="ciclo"):
+        categories.default_ids(conn)
 
 
 def test_vinculo_com_categoria_de_outro_usuario(conn: psycopg.Connection, as_app: AsApp) -> None:
