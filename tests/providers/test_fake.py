@@ -79,7 +79,9 @@ def test_parcelas_pagamento_de_fatura_e_conciliacao(provider: DataProvider) -> N
 
 
 def test_dois_meses_prefixos_e_ids_unicos(provider: DataProvider) -> None:
-    todas = [t for c in (CORRENTE, POUPANCA, CARTAO) for t in _txs(provider, c).values()]
+    contas = (CORRENTE, POUPANCA, CARTAO)
+    # Direto das listas: o dicionário de `_txs` esconderia um id repetido na mesma conta.
+    todas = [t for c in contas for t in provider.list_transactions(c, INICIO)]
     assert {t.date.month for t in todas} == {9, 10}
     assert max(Counter(t.id for t in todas).values()) == 1
     for prefixo in ("PAG*", "MP*", "PIX "):
