@@ -27,25 +27,27 @@ def ensure_defaults(conn: Connection[Any], defaults: Mapping[str, str]) -> bool:
 
     Uma categoria do usuário com o nome de uma padrão (sem caixa) é adotada como a padrão
     daquela chave e, se foi arquivada sem junção, volta a ficar ativa. Num savepoint: ou todas
-    as chaves ganham categoria, ou nada muda."""
-    ja_tem = conn.execute("select exists (select from categories where is_default)").fetchone()
-    if ja_tem is None or ja_tem[0]:
-        return False
-    with conn.transaction(), conn.cursor() as cur:
-        cur.executemany(
-            "insert into categories (user_id, name, is_default, default_key)"
-            " values (nullif(current_setting('app.user_id', true), '')::uuid, %s, true, %s)"
-            " on conflict (user_id, lower(name)) do update set is_default = true,"
-            " default_key = excluded.default_key, archived_at = case"
-            " when categories.merged_into is null then null else categories.archived_at end",
-            [(nome, chave) for chave, nome in defaults.items()],
+    as chaves resolvem para uma categoria ativa, ou nada muda (`ValueError`)."""
+    with conn.transaction():
+        # Mesma trava da `lock_categorization` (A-T3e2): outra sessão do usuário espera e relê.
+        conn.execute(
+            "select pg_advisory_xact_lock(hashtextextended(current_setting('app.user_id'), 0))"
         )
-        # Dois nomes iguais sem caixa caem na mesma linha e a 2ª chave toma o lugar da 1ª.
-        gravadas = cur.execute(
-            "select count(*) from categories where default_key = any(%s)", (list(defaults),)
-        ).fetchone()
-        if gravadas is None or gravadas[0] != len(defaults):
-            raise ValueError("duas categorias padrão com o mesmo nome")
+        ja_tem = conn.execute("select exists (select from categories where is_default)")
+        if (row := ja_tem.fetchone()) is None or row[0]:
+            return False
+        with conn.cursor() as cur:
+            cur.executemany(
+                "insert into categories (user_id, name, is_default, default_key)"
+                " values (nullif(current_setting('app.user_id', true), '')::uuid, %s, true, %s)"
+                " on conflict (user_id, lower(name)) do update set is_default = true,"
+                " default_key = excluded.default_key, archived_at = case"
+                " when categories.merged_into is null then null else categories.archived_at end",
+                [(nome, chave) for chave, nome in defaults.items()],
+            )
+        # Nomes iguais sem caixa (a 2ª chave toma a linha) ou homônima sem destino ativo.
+        if faltam := sorted(set(defaults) - set(default_ids(conn))):
+            raise ValueError("chaves sem categoria ativa: " + ", ".join(faltam))
     return True
 
 

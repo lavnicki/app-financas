@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+import time
 import uuid
 from collections.abc import Callable
 from itertools import pairwise
@@ -113,11 +115,70 @@ def test_falha_no_lote_nao_muda_nada(conn: psycopg.Connection, as_app: AsApp) ->
 
 def test_nomes_repetidos_no_lote(conn: psycopg.Connection, as_app: AsApp) -> None:
     as_app(A)
-    with pytest.raises(ValueError, match="mesmo nome"):
+    with pytest.raises(ValueError, match="sem categoria ativa"):
         categories.ensure_defaults(conn, {"outros": "Outros", "diversos": "OUTROS"})
     assert categories.list_categories(conn, include_archived=True) == []
     assert categories.ensure_defaults(conn, {"outros": "Outros", "diversos": "Diversos"})
     assert set(categories.default_ids(conn)) == {"outros", "diversos"}
+
+
+def test_homonima_sem_destino_ativo(conn: psycopg.Connection, as_app: AsApp) -> None:
+    as_app(A)
+    outros, destino = (categories.create_category(conn, n).id for n in ("Outros", "Destino"))
+    juntar = "update categories set merged_into = %s, archived_at = now() where id = %s"
+    conn.execute(juntar, (destino, outros))
+    assert categories.archive_category(conn, destino)
+    with pytest.raises(ValueError, match="outros"):
+        categories.ensure_defaults(conn, {"mercado": "Mercado", "outros": "Outros"})
+    todas = categories.list_categories(conn, include_archived=True)
+    assert [(c.name, c.is_default, c.merged_into) for c in todas] == [
+        ("Destino", False, None),
+        ("Outros", False, destino),
+    ]
+
+
+def _usuario_e(db_url: str) -> psycopg.Connection:
+    c = psycopg.connect(db_url)
+    c.execute("set role finapp_app")
+    c.execute("select set_config('app.user_id', %s, false)", (str(E),))
+    c.commit()
+    return c
+
+
+def test_inicializacao_concorrente(db_url: str) -> None:
+    """A 2ª sessão espera a 1ª (que cria e arquiva Mercado), relê e não desfaz o arquivamento."""
+    padrao = {"mercado": "Mercado", "outros": "Outros"}
+    with psycopg.connect(db_url, autocommit=True) as su:
+        su.execute("insert into users (id, email) values (%s, 'e@example.com')", (E,))
+    try:
+        with _usuario_e(db_url) as primeira, _usuario_e(db_url) as segunda:
+            primeira.execute("select 1")  # transação aberta, como na `user_session`
+            assert categories.ensure_defaults(primeira, padrao)
+            assert categories.archive_category(
+                primeira, categories.default_ids(primeira)["mercado"]
+            )
+            resultado: list[bool] = []
+            t = threading.Thread(
+                target=lambda: resultado.append(categories.ensure_defaults(segunda, padrao))
+            )
+            t.start()
+            with psycopg.connect(db_url, autocommit=True) as monitor:
+                prazo = time.monotonic() + 10
+                consulta = "select cardinality(pg_blocking_pids(%s)) > 0"
+                while (
+                    not (r := monitor.execute(consulta, (segunda.info.backend_pid,)).fetchone())
+                    or not r[0]
+                ):
+                    assert t.is_alive(), "terminou sem esperar a trava"
+                    assert time.monotonic() < prazo, "não ficou bloqueada no prazo"
+                    time.sleep(0.02)
+            primeira.commit()
+            t.join(10)
+            assert resultado == [False]
+            assert [c.name for c in categories.list_categories(segunda)] == ["Outros"]
+    finally:
+        with psycopg.connect(db_url, autocommit=True) as su:
+            su.execute("delete from users where id = %s", (E,))
 
 
 def test_default_ids_numa_instrucao(db_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
