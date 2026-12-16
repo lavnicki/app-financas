@@ -1,0 +1,50 @@
+{
+  "total": 3,
+  "totalPages": 1,
+  "page": 1,
+  "results": [
+    {
+      "id": "acc-exemplo-corrente",
+      "itemId": "item-exemplo-1",
+      "type": "BANK",
+      "subtype": "CHECKING_ACCOUNT",
+      "name": "Conta Corrente Exemplo",
+      "marketingName": null,
+      "number": "0000-0",
+      "owner": "Pessoa Exemplo",
+      "balance": 6722.85,
+      "currencyCode": "BRL",
+      "creditData": null
+    },
+    {
+      "id": "acc-exemplo-poupanca",
+      "itemId": "item-exemplo-1",
+      "type": "BANK",
+      "subtype": "SAVINGS_ACCOUNT",
+      "name": "Poupanca Exemplo",
+      "marketingName": null,
+      "number": "0000-0",
+      "owner": "Pessoa Exemplo",
+      "balance": 300.0,
+      "currencyCode": "BRL",
+      "creditData": null
+    },
+    {
+      "id": "acc-exemplo-cartao",
+      "itemId": "item-exemplo-1",
+      "type": "CREDIT",
+      "subtype": "CREDIT_CARD",
+      "name": "Cartao Exemplo",
+      "marketingName": null,
+      "number": "0000-0",
+      "owner": "Pessoa Exemplo",
+      "balance": 559.8,
+      "currencyCode": "BRL",
+      "creditData": {
+        "creditLimit": 8000.0,
+        "availableCreditLimit": 7440.2,
+        "balanceDueDate": "2026-11-10"
+      }
+    }
+  ]
+}

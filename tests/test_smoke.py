@@ -70,7 +70,18 @@ def test_get_settings_le_arquivos_montados(monkeypatch: pytest.MonkeyPatch, tmp_
 
 
 def test_cli_subcomandos_registrados() -> None:
-    assert set(COMMANDS) == {"migrate", "sync", "dev", "user", "report", "dump-shape"}
+    assert set(COMMANDS) == {"migrate", "sync", "dev", "user", "report", "dump-shape", "serve"}
+
+
+def test_serve_sobe_uvicorn_na_porta_8080(monkeypatch: pytest.MonkeyPatch) -> None:
+    chamadas: list[tuple[object, dict[str, object]]] = []
+
+    def falso_run(app: object, **kwargs: object) -> None:
+        chamadas.append((app, kwargs))
+
+    monkeypatch.setattr("uvicorn.run", falso_run)
+    assert main(["serve"]) == 0
+    assert chamadas == [("finapp.web.main:app", {"host": "0.0.0.0", "port": 8080})]
 
 
 # `migrate` ganhou implementação na A-T2 (tests/db/test_migrate.py).

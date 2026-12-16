@@ -1,0 +1,206 @@
+{
+  "results": [
+    {
+      "id": "tx-exemplo-k01",
+      "accountId": "acc-exemplo-cartao",
+      "date": "2026-09-03T12:00:00.000Z",
+      "description": "PAG*PadariaExemplo",
+      "amount": 42.9,
+      "amountInAccountCurrency": null,
+      "currencyCode": "BRL",
+      "category": "Eating out",
+      "status": "POSTED",
+      "type": "DEBIT",
+      "creditCardMetadata": {
+        "billId": "bill-exemplo-2026-10"
+      }
+    },
+    {
+      "id": "tx-exemplo-k02",
+      "accountId": "acc-exemplo-cartao",
+      "date": "2026-09-07T12:00:00.000Z",
+      "description": "MP*MERCADOEXEMPLO",
+      "amount": 189.35,
+      "amountInAccountCurrency": null,
+      "currencyCode": "BRL",
+      "category": "Groceries",
+      "status": "POSTED",
+      "type": "DEBIT",
+      "creditCardMetadata": {
+        "billId": "bill-exemplo-2026-10"
+      }
+    },
+    {
+      "id": "tx-exemplo-k03",
+      "accountId": "acc-exemplo-cartao",
+      "date": "2026-09-15T12:00:00.000Z",
+      "description": "LOJA EXEMPLO PARC 03/12",
+      "amount": 150.0,
+      "amountInAccountCurrency": null,
+      "currencyCode": "BRL",
+      "category": "Shopping",
+      "status": "POSTED",
+      "type": "DEBIT",
+      "creditCardMetadata": {
+        "billId": "bill-exemplo-2026-10",
+        "installmentNumber": 3,
+        "totalInstallments": 12,
+        "totalAmount": 1800.0,
+        "purchaseDate": "2026-07-15T12:00:00.000Z"
+      }
+    },
+    {
+      "id": "tx-exemplo-k04",
+      "accountId": "acc-exemplo-cartao",
+      "date": "2026-09-18T12:00:00.000Z",
+      "description": "STREAMING EXEMPLO",
+      "amount": 39.9,
+      "amountInAccountCurrency": null,
+      "currencyCode": "BRL",
+      "category": "Digital services",
+      "status": "POSTED",
+      "type": "DEBIT",
+      "creditCardMetadata": {
+        "billId": "bill-exemplo-2026-10"
+      }
+    },
+    {
+      "id": "tx-exemplo-k05",
+      "accountId": "acc-exemplo-cartao",
+      "date": "2026-09-20T12:00:00.000Z",
+      "description": "LIVRARIA EXEMPLO",
+      "amount": 80.0,
+      "amountInAccountCurrency": null,
+      "currencyCode": "BRL",
+      "category": "Bookstore",
+      "status": "POSTED",
+      "type": "DEBIT",
+      "creditCardMetadata": {
+        "billId": "bill-exemplo-2026-10"
+      }
+    },
+    {
+      "id": "tx-exemplo-k06",
+      "accountId": "acc-exemplo-cartao",
+      "date": "2026-09-22T12:00:00.000Z",
+      "description": "ESTORNO LIVRARIA EXEMPLO",
+      "amount": -80.0,
+      "amountInAccountCurrency": null,
+      "currencyCode": "BRL",
+      "category": "Bookstore",
+      "status": "POSTED",
+      "type": "CREDIT",
+      "creditCardMetadata": {
+        "billId": "bill-exemplo-2026-10"
+      }
+    },
+    {
+      "id": "tx-exemplo-k07",
+      "accountId": "acc-exemplo-cartao",
+      "date": "2026-10-03T12:00:00.000Z",
+      "description": "PAG*PadariaExemplo",
+      "amount": 37.5,
+      "amountInAccountCurrency": null,
+      "currencyCode": "BRL",
+      "category": "Eating out",
+      "status": "POSTED",
+      "type": "DEBIT",
+      "creditCardMetadata": {
+        "billId": "bill-exemplo-2026-11"
+      }
+    },
+    {
+      "id": "tx-exemplo-k08",
+      "accountId": "acc-exemplo-cartao",
+      "date": "2026-10-07T12:00:00.000Z",
+      "description": "MP*MERCADOEXEMPLO",
+      "amount": 212.4,
+      "amountInAccountCurrency": null,
+      "currencyCode": "BRL",
+      "category": "Groceries",
+      "status": "POSTED",
+      "type": "DEBIT",
+      "creditCardMetadata": {
+        "billId": "bill-exemplo-2026-11"
+      }
+    },
+    {
+      "id": "tx-exemplo-k09",
+      "accountId": "acc-exemplo-cartao",
+      "date": "2026-10-10T12:00:00.000Z",
+      "description": "PAGAMENTO RECEBIDO",
+      "amount": -422.15,
+      "amountInAccountCurrency": null,
+      "currencyCode": "BRL",
+      "category": "Credit card payment",
+      "status": "POSTED",
+      "type": "CREDIT",
+      "creditCardMetadata": null
+    },
+    {
+      "id": "tx-exemplo-k10",
+      "accountId": "acc-exemplo-cartao",
+      "date": "2026-10-15T12:00:00.000Z",
+      "description": "LOJA EXEMPLO PARC 04/12",
+      "amount": 150.0,
+      "amountInAccountCurrency": null,
+      "currencyCode": "BRL",
+      "category": "Shopping",
+      "status": "POSTED",
+      "type": "DEBIT",
+      "creditCardMetadata": {
+        "billId": "bill-exemplo-2026-11",
+        "installmentNumber": 4,
+        "totalInstallments": 12,
+        "totalAmount": 1800.0,
+        "purchaseDate": "2026-07-15T12:00:00.000Z"
+      }
+    },
+    {
+      "id": "tx-exemplo-k11",
+      "accountId": "acc-exemplo-cartao",
+      "date": "2026-10-18T12:00:00.000Z",
+      "description": "STREAMING EXEMPLO",
+      "amount": 39.9,
+      "amountInAccountCurrency": null,
+      "currencyCode": "BRL",
+      "category": "Digital services",
+      "status": "POSTED",
+      "type": "DEBIT",
+      "creditCardMetadata": {
+        "billId": "bill-exemplo-2026-11"
+      }
+    },
+    {
+      "id": "tx-exemplo-k12",
+      "accountId": "acc-exemplo-cartao",
+      "date": "2026-10-29T12:00:00.000Z",
+      "description": "POSTO EXEMPLO",
+      "amount": 120.0,
+      "amountInAccountCurrency": null,
+      "currencyCode": "BRL",
+      "category": "Gas stations",
+      "status": "POSTED",
+      "type": "DEBIT",
+      "creditCardMetadata": {
+        "billId": "bill-exemplo-2026-11"
+      }
+    }
+  ],
+  "next": null,
+  "previousResults": [
+    {
+      "id": "tx-exemplo-k12",
+      "accountId": "acc-exemplo-cartao",
+      "date": "2026-10-29T12:00:00.000Z",
+      "description": "POSTO EXEMPLO",
+      "amount": 120.0,
+      "amountInAccountCurrency": null,
+      "currencyCode": "BRL",
+      "category": "Gas stations",
+      "status": "PENDING",
+      "type": "DEBIT",
+      "creditCardMetadata": null
+    }
+  ]
+}

@@ -1,0 +1,89 @@
+{
+  "results": [
+    {
+      "id": "tx-exemplo-c01",
+      "accountId": "acc-exemplo-corrente",
+      "date": "2026-09-05T12:00:00.000Z",
+      "description": "PIX RECEBIDO SALARIO EXEMPLO",
+      "amount": 5000.0,
+      "amountInAccountCurrency": null,
+      "currencyCode": "BRL",
+      "category": "Salary",
+      "status": "POSTED",
+      "type": "CREDIT"
+    },
+    {
+      "id": "tx-exemplo-c02",
+      "accountId": "acc-exemplo-corrente",
+      "date": "2026-09-08T12:00:00.000Z",
+      "description": "PIX ENVIADO ALUGUEL EXEMPLO",
+      "amount": -1500.0,
+      "amountInAccountCurrency": null,
+      "currencyCode": "BRL",
+      "category": "Housing",
+      "status": "POSTED",
+      "type": "DEBIT"
+    },
+    {
+      "id": "tx-exemplo-c03",
+      "accountId": "acc-exemplo-corrente",
+      "date": "2026-09-12T12:00:00.000Z",
+      "description": "PIX TRANSFERENCIA POUPANCA",
+      "amount": -300.0,
+      "amountInAccountCurrency": null,
+      "currencyCode": "BRL",
+      "category": "Same person transfer",
+      "status": "POSTED",
+      "type": "DEBIT"
+    },
+    {
+      "id": "tx-exemplo-s01",
+      "accountId": "acc-exemplo-poupanca",
+      "date": "2026-09-12T12:00:00.000Z",
+      "description": "PIX TRANSFERENCIA RECEBIDA",
+      "amount": 300.0,
+      "amountInAccountCurrency": null,
+      "currencyCode": "BRL",
+      "category": "Same person transfer",
+      "status": "POSTED",
+      "type": "CREDIT"
+    },
+    {
+      "id": "tx-exemplo-c04",
+      "accountId": "acc-exemplo-corrente",
+      "date": "2026-10-05T12:00:00.000Z",
+      "description": "PIX RECEBIDO SALARIO EXEMPLO",
+      "amount": 5000.0,
+      "amountInAccountCurrency": null,
+      "currencyCode": "BRL",
+      "category": "Salary",
+      "status": "POSTED",
+      "type": "CREDIT"
+    },
+    {
+      "id": "tx-exemplo-c05",
+      "accountId": "acc-exemplo-corrente",
+      "date": "2026-10-09T12:00:00.000Z",
+      "description": "PAGAMENTO FATURA CARTAO EXEMPLO",
+      "amount": -422.15,
+      "amountInAccountCurrency": null,
+      "currencyCode": "BRL",
+      "category": "Credit card payment",
+      "status": "POSTED",
+      "type": "DEBIT"
+    },
+    {
+      "id": "tx-exemplo-c06",
+      "accountId": "acc-exemplo-corrente",
+      "date": "2026-10-14T12:00:00.000Z",
+      "description": "PIX ENVIADO FEIRA EXEMPLO",
+      "amount": -55.0,
+      "amountInAccountCurrency": null,
+      "currencyCode": "BRL",
+      "category": "Groceries",
+      "status": "POSTED",
+      "type": "DEBIT"
+    }
+  ],
+  "next": null
+}
