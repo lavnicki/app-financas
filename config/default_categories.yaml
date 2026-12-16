@@ -1,0 +1,21 @@
+# Categorias padrão (R6): chave estável → nome. A chave não muda; o usuário pode renomear.
+mercado: Mercado
+restaurante: Restaurante
+delivery: Delivery
+transporte: Transporte
+combustivel: Combustível
+moradia: Moradia
+contas: Contas (luz/água/internet)
+saude: Saúde
+educacao: Educação
+lazer: Lazer
+assinaturas: Assinaturas
+compras: Compras
+viagem: Viagem
+impostos_taxas: Impostos e taxas
+pets: Pets
+presentes: Presentes
+investimento: Investimento (aporte)
+salario: Salário
+outras_receitas: Outras receitas
+outros: Outros
