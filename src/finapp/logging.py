@@ -28,6 +28,7 @@ _SENSITIVE = tuple(
     )
 )
 _TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,63}")
+_DONE = object()  # marca de registro já tratado, comparada por identidade
 _EXTRAS = ("event", "run_id", "count", "duration_ms", "status", "connection_ref")
 # Atributos que todo LogRecord tem; o que sobrar no registro veio de `extra`.
 _STANDARD = frozenset(vars(logging.makeLogRecord({}))) | {"message", "asctime", "taskName"}
@@ -77,29 +78,37 @@ def _extra_value(key: str, value: object) -> object:
         return round(value) if isinstance(value, int | float) else REDACTED
     if key == "status" and type(value) is int:
         return value
-    return value if isinstance(value, str) and _TOKEN.fullmatch(value) else REDACTED
+    if isinstance(value, str) and _TOKEN.fullmatch(value) and _redact(value) == value:
+        return value
+    return REDACTED
 
 
 class RedactingFilter(logging.Filter):
     """Reescreve o registro antes da formatação. Nunca descarta registros."""
 
     def filter(self, record: logging.LogRecord) -> bool:
-        if getattr(record, "_redacted", False):
+        if getattr(record, "_redacted", None) is _DONE:
             return True
         message = _message(record)
         # O texto da exceção pode citar valores e dados de linhas: ficam só o tipo e os frames.
         if record.exc_info and record.exc_info[0]:
             kind, _, tb = record.exc_info
-            frames = "".join(traceback.format_tb(tb))
+            # Sem `format_tb`: ele copia as linhas de código, que podem ter literais.
+            frames = "".join(
+                f'  File "{f.filename}", line {f.lineno}, in {f.name}\n'
+                for f in traceback.extract_tb(tb)
+            )
             message = f"{message}\n{frames}{kind.__name__}: {REDACTED}"
         record.msg, record.args = message, None
         record.exc_info = record.exc_text = None
         if record.stack_info:
-            record.stack_info = _redact(record.stack_info)
+            # Só o título e as linhas "File ..."; o código-fonte vem recuado com 4 espaços.
+            lines = record.stack_info.splitlines()
+            record.stack_info = "\n".join(x for x in lines if not x.startswith("    "))
         for key in set(vars(record)) - _STANDARD:
             value = getattr(record, key)
             setattr(record, key, _extra_value(key, value) if key in _EXTRAS else REDACTED)
-        record._redacted = True
+        record._redacted = _DONE
         return True
 
 

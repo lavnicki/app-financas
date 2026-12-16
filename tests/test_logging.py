@@ -167,3 +167,36 @@ def test_dev_e_texto_redigido_e_configure_nao_duplica(
     assert f"description={REDACTED}" in linha
     assert EMAIL not in linha
     assert DESC not in linha
+
+
+def test_extra_com_a_chave_do_marcador_nao_desliga_o_filtro(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    prod = _prod(capsys)
+    log.info("x", extra={"_redacted": True, "description": DESC})
+    saida = _um(prod)
+    assert saida["description"] == REDACTED
+    assert "_redacted" not in saida
+
+
+@pytest.mark.parametrize("campo", ["event", "status"])
+@pytest.mark.parametrize("valor", ["abcdef12-9a47-4d2b-8e11-5c7a0d9f1234", "total12.34"])
+def test_token_com_padrao_sensivel_sai_redigido(
+    capsys: pytest.CaptureFixture[str], campo: str, valor: str
+) -> None:
+    prod = _prod(capsys)
+    log.info("x", extra={campo: valor})
+    assert _um(prod)[campo] == REDACTED
+
+
+def test_traceback_e_stack_sem_codigo_fonte(capsys: pytest.CaptureFixture[str]) -> None:
+    prod = _prod(capsys)
+    try:
+        raise ValueError("literal@example.com")
+    except ValueError:
+        log.exception("falhou", stack_info=True)  # literal@example.com PADARIA
+    mensagem = str(_um(prod)["message"])
+    assert "test_traceback_e_stack_sem_codigo_fonte" in mensagem
+    assert "Stack (most recent call last):" in mensagem
+    for trecho in ("literal", "PADARIA", "raise ", "log.exception"):
+        assert trecho not in mensagem
