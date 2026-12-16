@@ -141,7 +141,7 @@ Ordem: (1) `category_source` `user` (manual) ou `installment` (herdada de outra 
 ### Parcelas e competência (ADR-07)
 - Cartão: `competence_month` = mês da fatura (`bill_id` → `due_date`). Se a fatura ainda não existir, usa a data de fechamento prevista do cartão.
 - Conta corrente: mês da `date`.
-- `purchase_key` = hash(`account_id`, `merchant_norm`, valor da parcela, `installment_total`, data da 1ª parcela estimada com o dia limitado a 28), para agrupar as parcelas de uma compra mesmo quando o lançamento cai no fim de um mês curto.
+- `purchase_key` = hash(`account_id`, `merchant_norm`, valor da parcela, `installment_total`, data da 1ª parcela estimada com o dia limitado a 28), para agrupar as parcelas de uma compra mesmo quando o lançamento cai no fim de um mês curto. Sem identificador do provedor, o histórico pode ser indistinguível: parcelas com a mesma chave e números diferentes são tratadas como uma compra só; com o mesmo número, a chave é ambígua (ver "Rodada de sincronização"). A A-T8 confere se a Pluggy traz a data original da compra em cada parcela, o que tornaria a estimativa desnecessária.
 - Parcelas futuras (R12): o provedor costuma trazer só as parcelas já lançadas. As futuras são **projetadas** a partir de `installment_no`/`installment_total` e não são gravadas como transações.
 
 ### Orçamento e alertas
