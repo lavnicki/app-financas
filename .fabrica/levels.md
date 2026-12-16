@@ -12,9 +12,13 @@ Nível atual: 1
 
 ## Concordâncias seguidas
 
-Concordâncias seguidas: 9
+Concordâncias seguidas: 25
 
 Contadas até 2026-12-14: #5, #6, #8, #9, #16, #13, #20, #14 e #15. Nenhum apontamento do revisor foi recusado; o #13 chegou ao 4º ciclo (`needs-human`) e o dono delegou a correção à sessão principal, sem discordar do revisor.
+
+Contadas até 2026-12-15: #21 (divisão da A-T3).
+
+Contadas em 2026-12-16, todas por merge delegado (FR12) depois de o coordenador seguir o revisor: #53, #34, #55, #35, #58, #36, #37, #62, #64, #38, #67, #39, #70, #40 e #73. Nenhum apontamento foi recusado. Minors e o major do #36 viraram issues de follow-up (#54, #59, #60, #61, #65, #66, #68, #69, #72, #74). Os 4º ciclos (#35, #38) e a reespecificação do #64 foram decisões delegadas registradas nos PRs.
 
 Conta os PRs seguidos em que o dono concordou com o revisor. Zera a cada discordância. Chegando a 10, o dono pode decidir subir ao nível 2. Regressão em produção vinda de PR auto-aprovado desce um nível, com uma linha no histórico.
 
