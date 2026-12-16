@@ -10,10 +10,12 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import re
 import sys
 import traceback
 from collections.abc import Mapping
+from types import TracebackType
 from uuid import UUID
 
 REDACTED = "[redacted]"
@@ -41,12 +43,12 @@ def _redact(text: str) -> str:
 
 
 def _safe_arg(value: object) -> object:
-    """Só inteiros passam: texto livre pode ser descrição, e float/Decimal pode ser dinheiro."""
-    return value if value is None or isinstance(value, int) else REDACTED
+    """Só `int`/`bool` exatos: texto, float e subclasses (com `__str__` próprio) podem vazar."""
+    return value if value is None or type(value) in (int, bool) else REDACTED
 
 
 def _message(record: logging.LogRecord) -> str:
-    if not isinstance(record.msg, str):
+    if type(record.msg) is not str:  # subclasse de str pode redefinir `%` e `__str__`
         return REDACTED
     args: object = record.args
     if not args:
@@ -58,56 +60,80 @@ def _message(record: logging.LogRecord) -> str:
         safe = tuple(_safe_arg(value) for value in record.args or ())
     try:
         return _redact(record.msg % safe)
-    except (TypeError, ValueError, KeyError):
+    except Exception:  # TypeError, KeyError, OverflowError (%c), MemoryError...
         return f"{_redact(record.msg)} {REDACTED}"
 
 
 def _extra_value(key: str, value: object) -> object:
     if value is None:
         return None
-    if key == "connection_ref":  # sempre o hash, mesmo que passem o id do provedor
-        return hashlib.sha256(str(value).encode()).hexdigest()[:8]
-    if key == "run_id":  # o nosso `sync_runs.id`: é UUID, mas não é do provedor
-        try:
+    try:  # `str()` chama o `__str__` do objeto, que pode lançar
+        if key == "connection_ref":  # sempre o hash, mesmo que passem o id do provedor
+            return hashlib.sha256(str(value).encode()).hexdigest()[:8]
+        if key == "run_id":  # o nosso `sync_runs.id`: é UUID, mas não é do provedor
             return value if type(value) is int else str(UUID(str(value)))
-        except ValueError:
-            return REDACTED
-    if key == "count":
-        return value if type(value) is int else REDACTED
-    if key == "duration_ms":
-        return round(value) if isinstance(value, int | float) else REDACTED
-    if key == "status" and type(value) is int:
+    except Exception:
+        return REDACTED
+    if type(value) is int and key in ("count", "duration_ms", "status"):
         return value
-    if isinstance(value, str) and _TOKEN.fullmatch(value) and _redact(value) == value:
-        return value
+    if key == "duration_ms" and type(value) is float and math.isfinite(value):
+        return round(value)
+    if key in ("event", "status") and type(value) is str and _TOKEN.fullmatch(value):
+        return value if _redact(value) == value else REDACTED
     return REDACTED
 
 
+def _frames(tb: TracebackType | None) -> str:
+    # Só metadados do frame: nem o código-fonte (pode ter literais) nem o texto da exceção.
+    return "".join(
+        f'  File "{_redact(f.f_code.co_filename)}", line {lineno}, in {f.f_code.co_name}\n'
+        for f, lineno in traceback.walk_tb(tb)
+    )
+
+
+def _scrub(record: logging.LogRecord) -> None:
+    message = _message(record)
+    exc = record.exc_info
+    if isinstance(exc, tuple) and exc and isinstance(exc[0], type):
+        message = f"{message}\n{_frames(exc[2])}{exc[0].__name__}: {REDACTED}"
+    record.msg, record.args = message, None
+    record.exc_info = record.exc_text = None
+    if record.stack_info:
+        # Só o título e as linhas "File ..."; o código-fonte vem recuado com 4 espaços.
+        lines = str(record.stack_info).splitlines()
+        record.stack_info = "\n".join(_redact(x) for x in lines if not x.startswith("    "))
+    record.name = _redact(str(record.name))  # o modo texto imprime o nome do logger
+    # A chave também é impressa: fora da allowlist (ou se não for texto), vira `[redacted]`.
+    fields = record.__dict__
+    extras = {k: v for k, v in fields.items() if k not in _STANDARD}
+    for key in extras:
+        del fields[key]
+    for key, value in extras.items():
+        if type(key) is str and key in _EXTRAS:
+            fields[key] = _extra_value(key, value)
+        else:
+            fields[REDACTED] = REDACTED
+
+
+def _scrub_all(record: logging.LogRecord) -> None:
+    """Último recurso, se algo escapou de `_scrub`: nada do registro original sobra."""
+    record.msg, record.args = REDACTED, None
+    record.exc_info = record.exc_text = record.stack_info = None
+    record.name = REDACTED
+    for key in [k for k in record.__dict__ if k not in _STANDARD]:
+        del record.__dict__[key]
+
+
 class RedactingFilter(logging.Filter):
-    """Reescreve o registro antes da formatação. Nunca descarta registros."""
+    """Reescreve o registro antes da formatação. Nunca descarta registros nem lança."""
 
     def filter(self, record: logging.LogRecord) -> bool:
-        if getattr(record, "_redacted", None) is _DONE:
+        if record.__dict__.get("_redacted") is _DONE:
             return True
-        message = _message(record)
-        # O texto da exceção pode citar valores e dados de linhas: ficam só o tipo e os frames.
-        if record.exc_info and record.exc_info[0]:
-            kind, _, tb = record.exc_info
-            # Sem `format_tb`: ele copia as linhas de código, que podem ter literais.
-            frames = "".join(
-                f'  File "{f.filename}", line {f.lineno}, in {f.name}\n'
-                for f in traceback.extract_tb(tb)
-            )
-            message = f"{message}\n{frames}{kind.__name__}: {REDACTED}"
-        record.msg, record.args = message, None
-        record.exc_info = record.exc_text = None
-        if record.stack_info:
-            # Só o título e as linhas "File ..."; o código-fonte vem recuado com 4 espaços.
-            lines = record.stack_info.splitlines()
-            record.stack_info = "\n".join(x for x in lines if not x.startswith("    "))
-        for key in set(vars(record)) - _STANDARD:
-            value = getattr(record, key)
-            setattr(record, key, _extra_value(key, value) if key in _EXTRAS else REDACTED)
+        try:
+            _scrub(record)
+        except Exception:
+            _scrub_all(record)
         record._redacted = _DONE
         return True
 
