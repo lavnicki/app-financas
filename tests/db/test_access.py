@@ -83,16 +83,21 @@ def test_so_o_sync_executa_a_funcao(conn: psycopg.Connection) -> None:
     assert not _executa(conn, "finapp_app")
 
 
-def test_revoga_de_anon_e_authenticated(conn: psycopg.Connection) -> None:
-    """Supabase: os dois papéis existem e o privilégio padrão do migrator lhes dá EXECUTE."""
+def test_revoga_execute_de_qualquer_outro_papel(conn: psycopg.Connection) -> None:
+    """Privilégio padrão do migrator dá EXECUTE a outros papéis (no Supabase, `anon` e
+    `authenticated`): depois da 0003, só a dona e o sync executam."""
+    papeis = ["anon", "authenticated", "finapp_t_extra"]
+    for papel in papeis:
+        if not _sim(conn, "select exists (select from pg_roles where rolname = %s)", papel):
+            conn.execute(sql.SQL("create role {}").format(sql.Identifier(papel)))
     conn.execute(
-        "create role anon; create role authenticated; alter default privileges for role"
-        " finapp_migrator grant execute on functions to anon, authenticated;"
-        " drop function finapp_sync_user_ids(); set local role finapp_migrator"
+        sql.SQL(
+            "alter default privileges for role finapp_migrator grant execute on functions to {}"
+        ).format(sql.SQL(", ").join(map(sql.Identifier, papeis)))
     )
+    conn.execute("drop function finapp_sync_user_ids(); set local role finapp_migrator")
     conn.execute(_trecho("create function finapp_sync_user_ids"))
-    assert not _executa(conn, "anon")
-    assert not _executa(conn, "authenticated")
+    assert [p for p in papeis if _executa(conn, p)] == []
     assert _executa(conn, "finapp_sync")
 
 
@@ -102,6 +107,21 @@ def test_chaves_novas(conn: psycopg.Connection) -> None:
     assert conn.execute(sql_, (chaves,)).fetchone() == (2,)
     colunas = "select count(*) from information_schema.columns where column_name = 'missing_since'"
     assert conn.execute(colunas + " and table_name in ('accounts', 'loans')").fetchone() == (2,)
+    tipo = "select data_type from information_schema.columns where column_name = 'error_since'"
+    assert conn.execute(tipo + " and table_name = 'connections'").fetchone() == (
+        "timestamp with time zone",
+    )
+    # `category_source` aceita `installment` e recusa origem desconhecida (só o CHECK: as FKs
+    # ficam desligadas pelo `session_replication_role`, na transação desfeita do teste).
+    conn.execute("set local session_replication_role = replica")
+    tx = (
+        "insert into transactions (user_id, account_id, provider_tx_id, date, amount, status,"
+        " category_source) values (gen_random_uuid(), gen_random_uuid(), %s, '2026-12-01', 1,"
+        " 'posted', %s)"
+    )
+    conn.execute(tx, ("t1", "installment"))
+    with pytest.raises(psycopg.errors.CheckViolation), conn.transaction():
+        conn.execute(tx, ("t2", "outra"))
     # `nulls not distinct`: nem as linhas globais (user_id nulo) duplicam.
     conn.execute("insert into provider_category_map values ('x', 'X', null)")
     with pytest.raises(psycopg.errors.UniqueViolation):
