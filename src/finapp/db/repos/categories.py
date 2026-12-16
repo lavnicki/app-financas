@@ -40,6 +40,12 @@ def ensure_defaults(conn: Connection[Any], defaults: Mapping[str, str]) -> bool:
             " when categories.merged_into is null then null else categories.archived_at end",
             [(nome, chave) for chave, nome in defaults.items()],
         )
+        # Dois nomes iguais sem caixa caem na mesma linha e a 2ª chave toma o lugar da 1ª.
+        gravadas = cur.execute(
+            "select count(*) from categories where default_key = any(%s)", (list(defaults),)
+        ).fetchone()
+        if gravadas is None or gravadas[0] != len(defaults):
+            raise ValueError("duas categorias padrão com o mesmo nome")
     return True
 
 
@@ -48,18 +54,20 @@ FALLBACK_KEY = "outros"
 
 def default_ids(conn: Connection[Any]) -> dict[str, UUID]:
     """Chave → id ativo (segue `merged_into` até o fim); arquivada sem junção → a do fallback.
-    O `union` para num ciclo, e a chave sem destino final vira `ValueError`."""
+    Uma instrução só (um snapshot): o `union` para num ciclo, e a chave sem destino final vira
+    `ValueError`."""
     rows = conn.execute(
         "with recursive c(key, id, merged_into, archived) as ("
         " select default_key, id, merged_into, archived_at is not null"
         " from categories where default_key is not null"
         " union select c.key, k.id, k.merged_into, k.archived_at is not null"
         " from c join categories k on k.id = c.merged_into)"
-        " select key, id, archived from c where merged_into is null"
+        " select k.default_key, f.id, f.archived from categories k"
+        " left join c f on f.key = k.default_key and f.merged_into is null"
+        " where k.default_key is not null"
     ).fetchall()
-    chaves = conn.execute("select default_key from categories where default_key is not null")
-    if faltam := {r[0] for r in chaves} - {key for key, _, _ in rows}:  # sem fim: ciclo
-        raise ValueError("ciclo em merged_into: " + ", ".join(sorted(faltam)))
+    if faltam := sorted(key for key, id, _ in rows if id is None):  # sem fim: ciclo
+        raise ValueError("ciclo em merged_into: " + ", ".join(faltam))
     ids = {key: id for key, id, arquivada in rows if not arquivada}
     for key, _, arquivada in rows:
         if arquivada and FALLBACK_KEY in ids:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable
 from itertools import pairwise
+from typing import Any
 
 import psycopg
 import pytest
@@ -13,6 +14,7 @@ from finapp.db.repos import categories
 
 A = uuid.UUID("00000000-0000-4000-8000-0000000000a5")
 B = uuid.UUID("00000000-0000-4000-8000-0000000000b5")
+E = uuid.UUID("00000000-0000-4000-8000-0000000000e5")
 
 AsApp = Callable[[uuid.UUID | None], None]
 
@@ -107,6 +109,43 @@ def test_falha_no_lote_nao_muda_nada(conn: psycopg.Connection, as_app: AsApp) ->
     assert categories.ensure_defaults(conn, {"mercado": "Mercado", "outros": "Outros"})
     assert categories.default_ids(conn)["mercado"] == antiga
     assert len(categories.list_categories(conn)) == 2
+
+
+def test_nomes_repetidos_no_lote(conn: psycopg.Connection, as_app: AsApp) -> None:
+    as_app(A)
+    with pytest.raises(ValueError, match="mesmo nome"):
+        categories.ensure_defaults(conn, {"outros": "Outros", "diversos": "OUTROS"})
+    assert categories.list_categories(conn, include_archived=True) == []
+    assert categories.ensure_defaults(conn, {"outros": "Outros", "diversos": "Diversos"})
+    assert set(categories.default_ids(conn)) == {"outros", "diversos"}
+
+
+def test_default_ids_numa_instrucao(db_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Outra sessão confirma as padrão logo depois da 1ª leitura: sem falso ciclo."""
+    with psycopg.connect(db_url, autocommit=True) as su:
+        su.execute("insert into users (id, email) values (%s, 'e@example.com')", (E,))
+    try:
+        with psycopg.connect(db_url) as leitor, psycopg.connect(db_url) as outra:
+            for c in (leitor, outra):
+                c.execute("set role finapp_app")
+                c.execute("select set_config('app.user_id', %s, false)", (str(E),))
+                c.commit()
+            ler = leitor.execute
+
+            def ler_e_outra_cria(*args: Any, **kwargs: Any) -> Any:
+                cur = ler(*args, **kwargs)
+                if not categories.ensure_defaults(outra, {"outros": "Outros"}):
+                    return cur
+                outra.commit()
+                return cur
+
+            monkeypatch.setattr(leitor, "execute", ler_e_outra_cria)
+            assert categories.default_ids(leitor) == {}
+            monkeypatch.undo()
+            assert set(categories.default_ids(leitor)) == {"outros"}
+    finally:
+        with psycopg.connect(db_url, autocommit=True) as su:
+            su.execute("delete from users where id = %s", (E,))
 
 
 def test_chave_em_ciclo(conn: psycopg.Connection, as_app: AsApp) -> None:
