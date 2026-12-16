@@ -1,7 +1,7 @@
 <!-- fabrica: v0.2.0 -->
 # Nível de autonomia deste produto
 
-Nível atual: 1
+Nível atual: 2
 
 ## Histórico
 
@@ -9,6 +9,7 @@ Nível atual: 1
 |---|---|---|---|
 | 2026-12-14 | 0 | 1 | O dono passou a lançar o Codex como revisor (PRs #5 e #6) |
 | 2026-12-15 | 1 | 1 | Dono delegado (FR12) ligado por decisão do dono ("quero que você faça tudo, usando a fábrica de software, não quero ficar aprovando coisas"); política em `.fabrica/policy.toml` (G1 = `quality`, `db`; G2 = `sensitive`; G3 = `review`; G4 = `size`) |
+| 2026-12-16 | 1 | 2 | Decisão do dono, com 25 concordâncias seguidas (critério: 10). O dono delegado (FR12) continua ligado: o merge segue pelo `fabrica merge-check`, que no nível 2 exige o label `level-2` no PR. Sem auto-merge do GitHub (repositório privado no plano Free, FQ7) |
 
 ## Concordâncias seguidas
 
@@ -18,7 +19,7 @@ Contadas até 2026-12-14: #5, #6, #8, #9, #16, #13, #20, #14 e #15. Nenhum apont
 
 Contadas até 2026-12-15: #21 (divisão da A-T3).
 
-Contadas em 2026-12-16, todas por merge delegado (FR12) depois de o coordenador seguir o revisor: #53, #34, #55, #35, #58, #36, #37, #62, #64, #38, #67, #39, #70, #40 e #73. Nenhum apontamento foi recusado. Minors e o major do #36 viraram issues de follow-up (#54, #59, #60, #61, #65, #66, #68, #69, #72, #74). Os 4º ciclos (#35, #38) e a reespecificação do #64 foram decisões delegadas registradas nos PRs.
+Contadas em 2026-12-16, todas por merge delegado (FR12) depois de o coordenador seguir o revisor (o #53 foi mergeado em 2026-12-15 e entrou na contagem em 2026-12-16): #53, #34, #55, #35, #58, #36, #37, #62, #64, #38, #67, #39, #70, #40 e #73. Nenhum apontamento foi recusado. Minors e o major do #36 viraram issues de follow-up (#54, #59, #60, #61, #65, #66, #68, #69, #72, #74). Os 4º ciclos (#35, #38) e a reespecificação do #64 foram decisões delegadas registradas nos PRs.
 
 Conta os PRs seguidos em que o dono concordou com o revisor. Zera a cada discordância. Chegando a 10, o dono pode decidir subir ao nível 2. Regressão em produção vinda de PR auto-aprovado desce um nível, com uma linha no histórico.
 

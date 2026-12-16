@@ -3,7 +3,7 @@
 # Muda só por decisão do dono, no mesmo PR que o `.fabrica/levels.md`.
 # Formato estrito: só estas chaves; `level` igual a "Nível atual" do levels.md.
 
-level = 1
+level = 2
 delegated_owner = true
 
 # Nomes EXATOS dos check runs do CI que provam cada gate (FR7).
