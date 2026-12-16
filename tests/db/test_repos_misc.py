@@ -52,8 +52,25 @@ def test_rodadas_so_com_contagens(conn: psycopg.Connection, as_app: AsApp) -> No
         sync_runs.finish_run(conn, run, "ok", {"descricao": "PADARIA"})  # type: ignore[dict-item]
     with pytest.raises(TypeError):
         sync_runs.finish_run(conn, run, "ok", {"ok": True})
+    with pytest.raises(ValueError, match="negativa"):
+        sync_runs.finish_run(conn, run, "ok", {"transactions": -1})
+    aberta = "select finished_at is null from sync_runs where id = %s"
+    assert conn.execute(aberta, (run,)).fetchone() == (True,)
+    sync_runs.finish_run(conn, run, "ok", {"transactions": 0})
     sync_runs.finish_run(conn, run, "ok", {"transactions": 3})
     row = conn.execute(
         "select status, stats, finished_at is not null from sync_runs where id = %s", (run,)
     ).fetchone()
     assert row == ("ok", {"transactions": 3}, True)
+
+
+def test_rodadas_recusadas_na_sessao_do_usuario(conn: psycopg.Connection, as_app: AsApp) -> None:
+    as_app(None)
+    run = sync_runs.start_run(conn)
+    as_app(A)  # `user_session`: com `app.user_id`
+    with pytest.raises(PermissionError):
+        sync_runs.start_run(conn)
+    with pytest.raises(PermissionError):
+        sync_runs.finish_run(conn, run, "ok", {"transactions": 1})
+    row = conn.execute("select count(*), bool_and(finished_at is null) from sync_runs").fetchone()
+    assert row == (1, True)
