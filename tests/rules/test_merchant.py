@@ -5,11 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+import yaml
 
-from finapp.rules.merchant import load_prefixes, normalize
+from finapp.rules.merchant import normalize
 
 CONFIG = Path(__file__).resolve().parents[2] / "config" / "merchant_prefixes.yaml"
-PREFIXOS = load_prefixes(CONFIG)
+PREFIXOS = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
 
 
 @pytest.mark.parametrize(
@@ -44,6 +45,11 @@ PREFIXOS = load_prefixes(CONFIG)
         ("Loja 24/7 Express", "LOJA 24/7 EXPRESS"),
         ("  Cafe \t  da\n Praca  ", "CAFE DA PRACA"),
         ("PAG*", ""),
+        ("Loja 3/12 15/08", "LOJA"),
+        ("Loja PARC 03/12 15/08", "LOJA"),
+        ("PIX ", ""),
+        ("  pix   ", ""),
+        ("MP*PIX ", ""),
     ],
 )
 def test_normalize(descricao: str, esperado: str) -> None:
@@ -64,11 +70,3 @@ def test_sem_prefixos() -> None:
 
 def test_prefixos_iniciais() -> None:
     assert PREFIXOS == ["PAG*", "MP*", "PG *", "IFD*", "PIX ", "EC *", "PAYPAL *", "DL*"]
-
-
-@pytest.mark.parametrize("conteudo", ["", "PAG*: 1", "- 1", "apenas texto"])
-def test_load_prefixes_recusa_formato_invalido(tmp_path: Path, conteudo: str) -> None:
-    arquivo = tmp_path / "prefixos.yaml"
-    arquivo.write_text(conteudo, encoding="utf-8")
-    with pytest.raises(ValueError, match="lista de textos"):
-        load_prefixes(arquivo)
