@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from psycopg import Connection
+from psycopg import Connection, sql
 from psycopg.rows import class_row
 from pydantic import BaseModel
 
@@ -115,6 +115,30 @@ def archive_category(conn: Connection[Any], id: UUID) -> bool:
         "update categories set archived_at = coalesce(archived_at, now()) where id = %s", (id,)
     )
     return cur.rowcount == 1
+
+
+def merge_categories(conn: Connection[Any], origem: UUID, destino: UUID) -> None:
+    """Move transações, regras e mapa do usuário para `destino` e arquiva `origem` (savepoint)."""
+    lock_categorization(conn)
+    with conn.transaction():
+        ativas = {
+            r[0]
+            for r in conn.execute(
+                "select id from categories where id = any(%s) and archived_at is null"
+                " order by id for update",
+                ([origem, destino],),
+            ).fetchall()
+        }
+        # Em ordem de id; destino arquivado (inclusive já juntado) criaria ciclo.
+        if origem == destino or ativas != {origem, destino}:
+            raise LookupError("categoria de origem ou destino inválida")
+        for tabela in ("transactions", "category_rules", "provider_category_map"):
+            mover = sql.SQL("update {} set category_id = %s where category_id = %s")
+            conn.execute(mover.format(sql.Identifier(tabela)), (destino, origem))
+        conn.execute(
+            "update categories set merged_into = %s, archived_at = now() where id = %s",
+            (destino, origem),
+        )
 
 
 def upsert_provider_map(conn: Connection[Any], provider_category: str, category_id: UUID) -> None:
