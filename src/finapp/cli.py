@@ -19,7 +19,13 @@ COMMANDS: dict[str, str] = {
     "user": "gerencia usuários (invite, delete, export)",
     "report": "gera relatórios",
     "dump-shape": "exporta o formato dos dados do provedor (sem dados reais)",
+    "serve": "sobe o servidor web (uvicorn, porta 8080)",
 }
+
+# Porta fixa do contêiner (ver Dockerfile). O app só é importado quando `serve` roda.
+SERVE_APP = "finapp.web.main:app"
+SERVE_HOST = "0.0.0.0"  # noqa: S104 (dentro do contêiner, o tráfego chega pela rede do Cloud Run)
+SERVE_PORT = 8080
 
 NAO_IMPLEMENTADO = 2
 
@@ -54,6 +60,14 @@ def _migrate() -> int:
     return 0
 
 
+def _serve() -> int:
+    # Import tardio: uvicorn só é carregado aqui, e o módulo web só existe a partir da A-T15.
+    import uvicorn
+
+    uvicorn.run(SERVE_APP, host=SERVE_HOST, port=SERVE_PORT)
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="finapp", description="App de finanças pessoais.")
     subcomandos = parser.add_subparsers(dest="comando", required=True)
@@ -63,6 +77,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.comando == "migrate":
         return _migrate()
+    if args.comando == "serve":
+        return _serve()
     print(f"finapp {args.comando}: não implementado", file=sys.stderr)
     return NAO_IMPLEMENTADO
 

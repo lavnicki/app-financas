@@ -1,0 +1,19 @@
+# Segredos e configuração local: nunca vão para a imagem (só o modelo .env.example).
+.env*
+!.env.example
+
+# Dados reais e exportações do formato do provedor.
+.data
+dump-shape
+
+# Fora da imagem de produção.
+tests
+.git
+.venv
+.github
+specs
+**/__pycache__
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.coverage
