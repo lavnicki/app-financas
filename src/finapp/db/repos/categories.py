@@ -117,13 +117,6 @@ def archive_category(conn: Connection[Any], id: UUID) -> bool:
     return cur.rowcount == 1
 
 
-def lock_categorization(conn: Connection[Any]) -> None:
-    """Trava do usuário até o commit ou rollback; antes de qualquer trava de linha (deadlock)."""
-    conn.execute(
-        "select pg_advisory_xact_lock(hashtextextended(current_setting('app.user_id'), 0))"
-    )
-
-
 def merge_categories(conn: Connection[Any], origem: UUID, destino: UUID) -> None:
     """Move transações, regras e mapa do usuário para `destino` e arquiva `origem` (savepoint)."""
     lock_categorization(conn)

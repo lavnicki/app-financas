@@ -23,6 +23,9 @@ D = uuid.UUID("00000000-0000-4000-8000-0000000000d5")
 AsApp = Callable[[uuid.UUID | None], None]
 Abrir = Callable[[uuid.UUID], psycopg.Connection]
 Fim = Callable[[], None]
+Esperando = Callable[
+    [psycopg.Connection, psycopg.Connection, Callable[[psycopg.Connection], object]], Fim
+]
 
 
 @pytest.fixture(autouse=True)
@@ -108,14 +111,19 @@ def abrir(db_url: str, migrated: list[str]) -> Iterator[Callable[[uuid.UUID], ps
 
 
 @pytest.fixture
-def esperando(
-    db_url: str,
-) -> Callable[[psycopg.Connection, Callable[[psycopg.Connection], object]], Fim]:
-    """Roda `alvo(c)` numa thread e comprova, por `pg_blocking_pids` (prazo de 10 s), que `c`
-    ficou bloqueada por outra sessão. Devolve `fim()`: espera a thread e repassa a exceção."""
+def esperando(db_url: str) -> Esperando:
+    """`esperando(primeira, c, alvo)`: roda `alvo(c)` numa thread e comprova, por
+    `pg_blocking_pids` (prazo de 10 s), que `c` ficou bloqueada. Devolve `fim()`, que confirma
+    `primeira` antes de esperar a thread e repassa a exceção dela. Se a espera não se
+    comprova, `primeira` é desfeita antes de esperar a thread: o teste não pendura."""
 
-    def _esperando(c: psycopg.Connection, alvo: Callable[[psycopg.Connection], object]) -> Fim:
+    def _esperando(
+        primeira: psycopg.Connection,
+        c: psycopg.Connection,
+        alvo: Callable[[psycopg.Connection], object],
+    ) -> Fim:
         erros: list[BaseException] = []
+        c.execute("set lock_timeout = '15s'")
 
         def rodar() -> None:
             try:
@@ -125,18 +133,27 @@ def esperando(
 
         t = threading.Thread(target=rodar)
         t.start()
-        with psycopg.connect(db_url, autocommit=True) as monitor:
-            prazo = time.monotonic() + 10
-            consulta = "select cardinality(pg_blocking_pids(%s)) > 0"
-            while (
-                not (r := monitor.execute(consulta, (c.info.backend_pid,)).fetchone()) or not r[0]
-            ):
-                assert t.is_alive(), "terminou sem ficar bloqueada"
-                assert time.monotonic() < prazo, "não ficou bloqueada no prazo"
-                time.sleep(0.02)
+        try:
+            with psycopg.connect(db_url, autocommit=True) as monitor:
+                prazo = time.monotonic() + 10
+                consulta = "select cardinality(pg_blocking_pids(%s)) > 0"
+                while (
+                    not (r := monitor.execute(consulta, (c.info.backend_pid,)).fetchone())
+                    or not r[0]
+                ):
+                    assert t.is_alive(), "terminou sem ficar bloqueada"
+                    assert time.monotonic() < prazo, "não ficou bloqueada no prazo"
+                    time.sleep(0.02)
+        except BaseException:
+            primeira.rollback()
+            t.join(20)
+            raise
 
         def fim() -> None:
-            t.join(10)
+            try:
+                primeira.commit()
+            finally:
+                t.join(20)
             assert not t.is_alive()
             if erros:
                 raise erros[0]
@@ -146,9 +163,6 @@ def esperando(
     return _esperando
 
 
-Esperando = Callable[[psycopg.Connection, Callable[[psycopg.Connection], object]], Fim]
-
-
 def test_juncoes_inversas_concorrentes(abrir: Abrir, esperando: Esperando) -> None:
     """Outros → Mercado e Mercado → Outros ao mesmo tempo: só uma vence, sem ciclo."""
     with abrir(C) as c:
@@ -156,8 +170,7 @@ def test_juncoes_inversas_concorrentes(abrir: Abrir, esperando: Esperando) -> No
         m, o = (categories.default_ids(c)[k] for k in ("mercado", "outros"))
     with abrir(C) as primeira, abrir(C) as inversa:  # a inversa espera o commit e revalida
         categories.merge_categories(primeira, o, m)
-        fim = esperando(inversa, lambda x: categories.merge_categories(x, m, o))
-        primeira.commit()
+        fim = esperando(primeira, inversa, lambda x: categories.merge_categories(x, m, o))
         with pytest.raises(LookupError):
             fim()
     with abrir(C) as c:
@@ -174,8 +187,7 @@ def test_juncao_e_gravacao_concorrentes(abrir: Abrir, esperando: Esperando) -> N
         m1, r1, m2, r2 = (categories.create_category(c, n).id for n in ("M1", "R1", "M2", "R2"))
     with abrir(C) as rodada, abrir(C) as juncao:  # grava antes: a junção espera e move a compra
         assert txs.set_category(rodada, t1, m1, "map")
-        fim = esperando(juncao, lambda x: categories.merge_categories(x, m1, r1))
-        rodada.commit()
+        fim = esperando(rodada, juncao, lambda x: categories.merge_categories(x, m1, r1))
         fim()
     with abrir(C) as rodada:  # junção antes: a gravação com o id lido é recusada
         categories.merge_categories(rodada, m2, r2)
@@ -193,6 +205,36 @@ def test_trava_de_categorizacao(abrir: Abrir, esperando: Esperando) -> None:
         categories.lock_categorization(primeira)
         outro.execute("set lock_timeout = '2s'")
         categories.lock_categorization(outro)  # bloqueada, daria LockNotAvailable
-        fim = esperando(segunda, categories.lock_categorization)
-        primeira.commit()
+        fim = esperando(primeira, segunda, categories.lock_categorization)
         fim()
+
+
+def test_padroes_concorrentes(abrir: Abrir, esperando: Esperando) -> None:
+    """A 2ª `ensure_defaults` espera a 1ª (que cria e arquiva Mercado), relê e devolve False."""
+    padrao = {"mercado": "Mercado", "outros": "Outros"}
+    with abrir(C) as primeira, abrir(C) as segunda:
+        assert categories.ensure_defaults(primeira, padrao)
+        assert categories.archive_category(primeira, categories.default_ids(primeira)["mercado"])
+        feito: list[bool] = []
+        fim = esperando(
+            primeira, segunda, lambda x: feito.append(categories.ensure_defaults(x, padrao))
+        )
+        fim()
+        assert feito == [False]
+        assert [c.name for c in categories.list_categories(segunda)] == ["Outros"]
+
+
+def test_adocao_e_arquivamento_concorrentes(abrir: Abrir, esperando: Esperando) -> None:
+    """A adota `Outros` (já juntada em Destino); B tenta arquivar Destino: espera e é recusada."""
+    with abrir(C) as c:
+        outros, destino = (categories.create_category(c, n).id for n in ("Outros", "Destino"))
+        juntar = "update categories set merged_into = %s, archived_at = now() where id = %s"
+        c.execute(juntar, (destino, outros))
+    with abrir(C) as primeira, abrir(C) as segunda:
+        assert categories.ensure_defaults(primeira, {"outros": "Outros"})
+        fim = esperando(primeira, segunda, lambda x: categories.archive_category(x, destino))
+        with pytest.raises(ValueError, match="fallback"):
+            fim()
+    with abrir(C) as c:
+        assert categories.default_ids(c) == {"outros": destino}
+        assert [x.id for x in categories.list_categories(c)] == [destino]
