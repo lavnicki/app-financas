@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 from datetime import date
 from decimal import Decimal
 
@@ -163,3 +164,77 @@ def test_project_future_valida_entrada() -> None:
         project_future([], date(2026, 3, 1), -1)
     with pytest.raises(ValueError, match="parcela"):
         project_future([_ref("a", date(2026, 1, 1), 5, 4)], date(2026, 3, 1), 1)
+
+
+def test_purchase_key_fim_de_mes_curto_fica_na_mesma_chave() -> None:
+    k1 = _chave(1, date(2026, 1, 31), total=3)
+    assert k1 == _chave(2, date(2026, 2, 28), total=3)
+    assert k1 == _chave(3, date(2026, 3, 31), total=3)
+    assert k1 == _chave(1, date(2026, 1, 28), total=3)  # dias 28..31 do mesmo mês: chave ambígua
+    assert k1 != _chave(1, date(2026, 1, 27), total=3)
+
+
+def test_fim_de_mes_projeta_uma_so_parcela_em_marco() -> None:
+    refs = []
+    for no, d in ((1, date(2026, 1, 31)), (2, date(2026, 2, 28))):
+        chave = _chave(no, d, total=3)
+        refs.append(_ref(chave, competence_month("checking", d, None, None), no, 3))
+    assert project_future(refs, date(2026, 3, 1), 2) == {
+        date(2026, 3, 1): Decimal("-100"),
+        date(2026, 4, 1): Decimal("0"),
+    }
+
+
+def _todas_as_ordens(refs: list[InstallmentRef]) -> list[list[InstallmentRef]]:
+    return [list(p) for p in itertools.permutations(refs)]
+
+
+def test_project_future_duas_compras_iguais_na_mesma_chave() -> None:
+    refs = [
+        _ref("x", date(2026, 1, 1), 1, 3),
+        _ref("x", date(2026, 2, 1), 2, 3),
+        _ref("x", date(2026, 1, 1), 1, 3),
+        _ref("x", date(2026, 2, 1), 2, 3),
+    ]
+    for ordem in _todas_as_ordens(refs):
+        assert project_future(ordem, date(2026, 3, 1), 2) == {
+            date(2026, 3, 1): Decimal("-200"),
+            date(2026, 4, 1): Decimal("0"),
+        }
+
+
+def _fim_de_mes(no: int) -> InstallmentRef:
+    """Sem fatura, fechamento dia 28: 1/3 em 31/01 e 2/3 em 28/02 têm competência em março."""
+    d = date(2026, 1, 31) if no == 1 else date(2026, 2, 28)
+    return _ref(_chave(no, d, total=3), competence_month("credit_card", d, None, 28), no, 3)
+
+
+def test_project_future_fim_de_mes_com_competencia_igual() -> None:
+    assert _fim_de_mes(1).competence_month == _fim_de_mes(2).competence_month == date(2026, 3, 1)
+    for ordem in _todas_as_ordens([_fim_de_mes(1), _fim_de_mes(2)]):
+        assert project_future(ordem, date(2026, 4, 1), 2) == {
+            date(2026, 4, 1): Decimal("-100"),
+            date(2026, 5, 1): Decimal("0"),
+        }
+
+
+def test_project_future_duas_compras_iguais_no_fim_de_mes() -> None:
+    refs = [_fim_de_mes(1), _fim_de_mes(2), _fim_de_mes(1), _fim_de_mes(2)]
+    for ordem in _todas_as_ordens(refs):
+        assert project_future(ordem, date(2026, 4, 1), 2) == {
+            date(2026, 4, 1): Decimal("-200"),
+            date(2026, 5, 1): Decimal("0"),
+        }
+
+
+def test_project_future_chave_ambigua_com_competencias_diferentes() -> None:
+    refs = [
+        _ref("x", date(2026, 2, 1), 1, 3),
+        _ref("x", date(2026, 3, 1), 2, 3),
+        _ref("x", date(2026, 3, 1), 1, 3),
+    ]
+    for ordem in _todas_as_ordens(refs):
+        assert project_future(ordem, date(2026, 4, 1), 2) == {
+            date(2026, 4, 1): Decimal("-200"),
+            date(2026, 5, 1): Decimal("0"),
+        }

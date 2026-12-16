@@ -4,14 +4,18 @@
   transação. Sem a fatura, o cartão é estimado pelo dia de fechamento (decisão registrada na issue
   da A-T10): fecha no mês da compra se o dia da compra for <= `card_close_day`, senão no seguinte, e
   vence no mês seguinte ao do fechamento. `bill_due` sempre prevalece sobre a estimativa.
-- `purchase_key`: agrupa as parcelas de uma compra (sha256 truncado).
-- `project_future`: parcelas futuras projetadas por mês; não são gravadas (ADR-07).
+- `purchase_key`: agrupa as parcelas de uma compra (sha256 truncado). A data estimada da 1ª parcela
+  tem o dia limitado a 28, para que 31/01 e 28/02 da mesma compra caiam na mesma chave.
+- `project_future`: parcelas futuras projetadas por mês; não são gravadas (ADR-07). As compras de
+  uma chave têm o mesmo calendário; uma chave com parcelas de mesmo número é ambígua (várias
+  compras) e projeta uma vez por compra.
 """
 
 from __future__ import annotations
 
 import calendar
 import hashlib
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
@@ -20,6 +24,7 @@ from typing import Literal
 
 CENTAVOS = Decimal("0.01")
 TAMANHO_CHAVE = 32
+DIA_MAXIMO_DA_CHAVE = 28
 
 
 @dataclass(frozen=True)
@@ -84,7 +89,8 @@ def purchase_key(
 ) -> str:
     """Chave da compra: hash de conta, loja, valor, total e data estimada da 1ª parcela."""
     _valida_parcela(installment_no, installment_total)
-    primeira = _soma_meses(tx_date, -(installment_no - 1))
+    deslocada = _soma_meses(tx_date, -(installment_no - 1))
+    primeira = deslocada.replace(day=min(deslocada.day, DIA_MAXIMO_DA_CHAVE))
     valor = installment_amount.quantize(CENTAVOS)
     texto = "\x1f".join(
         [account_id, merchant_norm, str(valor), str(installment_total), primeira.isoformat()]
@@ -97,25 +103,30 @@ def project_future(
 ) -> dict[date, Decimal]:
     """Soma das parcelas ainda não lançadas por mês, de `from_month` até `months` meses.
 
-    Usa só a parcela de maior número de cada `purchase_key` (as anteriores já foram lançadas).
+    Por `purchase_key`: `m` = maior quantidade de parcelas com o mesmo número (compras na chave),
+    `N` = maior número lançado e `c` = maior competência entre as parcelas `N`. Cada parcela
+    `k` > `N` soma `m` * valor em `c` + (`k` - `N`) meses. Não depende da ordem da entrada.
     Devolve todos os meses da janela, com 0 onde não há parcela.
     """
     if from_month.day != 1:
         raise ValueError("from_month precisa ser o dia 1")
     if months < 0:
         raise ValueError("months negativo")
-    ultima: dict[str, InstallmentRef] = {}
+    por_chave: dict[str, list[InstallmentRef]] = {}
     for ref in installments:
         _valida_parcela(ref.installment_no, ref.installment_total)
-        atual = ultima.get(ref.purchase_key)
-        if atual is None or ref.installment_no > atual.installment_no:
-            ultima[ref.purchase_key] = ref
+        por_chave.setdefault(ref.purchase_key, []).append(ref)
     janela = [_soma_meses(from_month, i) for i in range(months)]
     total = {mes: Decimal("0") for mes in janela}
-    for ref in ultima.values():
-        base = _inicio(ref.competence_month)
-        for k in range(1, ref.installment_total - ref.installment_no + 1):
+    for refs in por_chave.values():
+        compras = max(Counter(r.installment_no for r in refs).values())
+        maior = max(r.installment_no for r in refs)
+        ultimas = [r for r in refs if r.installment_no == maior]
+        base = max(_inicio(r.competence_month) for r in ultimas)
+        valor = min(r.amount for r in ultimas)
+        parcelas = max(r.installment_total for r in ultimas)
+        for k in range(1, parcelas - maior + 1):
             mes = _soma_meses(base, k)
             if mes in total:
-                total[mes] += ref.amount
+                total[mes] += compras * valor
     return total
