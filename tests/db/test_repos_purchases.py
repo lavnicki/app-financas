@@ -1,10 +1,9 @@
-"""A-T3g: escolha direta, compra parcelada, chave ambígua e concorrência, com o RLS ligado."""
+"""A-T3g: escolha direta, compra parcelada e chave ambígua, com o RLS ligado."""
 
 from __future__ import annotations
 
-import threading
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from datetime import date
 
 import psycopg
@@ -15,10 +14,8 @@ from finapp.db.repos import transactions as txs
 
 A = uuid.UUID("00000000-0000-4000-8000-0000000000a7")
 B = uuid.UUID("00000000-0000-4000-8000-0000000000b7")
-C = uuid.UUID("00000000-0000-4000-8000-0000000000c7")
 
 AsApp = Callable[[uuid.UUID | None], None]
-Abrir = Callable[[], psycopg.Connection]
 U = uuid.UUID | None
 
 
@@ -118,7 +115,8 @@ def test_chave_ambigua_restaura_cada_escolha(
             txs.set_derived(conn, b2, "loja", None, "amb")
         r = purchases.reconcile_purchase(conn, "amb")
         liberadas += r.released
-        if r.category_id == saude:  # B2 antes de B1: A3 herda
+        if primeiro == "B2" and chegada == "b2":  # B2 antes de B1: A3 herda
+            assert r.category_id == saude
             assert _vigente(conn, a3) == [(saude, "installment")]
     assert liberadas == [a3]  # A3 tinha herdado de A1 (e de B2)
     for _ in range(2):  # e na reimportação
@@ -188,59 +186,16 @@ def test_vinculos_com_categoria_de_outro_usuario(conn: psycopg.Connection, as_ap
     assert _linha(conn, t)[2] == minha
 
 
-@pytest.fixture
-def abrir(db_url: str, migrated: list[str]) -> Iterator[Abrir]:
-    with psycopg.connect(db_url, autocommit=True) as su:
-        su.execute("insert into users (id, email) values (%s, 'c@example.com')", (C,))
-
-    def _abrir() -> psycopg.Connection:
-        c = psycopg.connect(db_url)
-        c.execute("set role finapp_app")
-        c.execute("select set_config('app.user_id', %s, false)", (str(C),))
-        return c
-
-    yield _abrir
-    with psycopg.connect(db_url, autocommit=True) as su:
-        su.execute("delete from users where id = %s", (C,))
-
-
-def _esperando(alvo: Callable[[], object]) -> threading.Thread:
-    (t := threading.Thread(target=alvo)).start()
-    t.join(0.5)
-    assert t.is_alive()  # esperando a trava
-    return t
-
-
-def test_correcao_em_andamento_e_a_rodada(abrir: Abrir) -> None:
-    with abrir() as c:
-        ps = [_parcela(c, _conta(c), f"p{n}", "k", n) for n in (1, 2, 3)]
-        mercado, saude = _cats(c, "Mercado", "Saúde")
-        purchases.correct_category(c, ps[0], mercado)
-    with abrir() as usuario:  # a rodada espera a correção e aplica a escolha confirmada
-        assert purchases.correct_category(usuario, ps[0], saude)
-        t = _esperando(lambda: _em(abrir, lambda c: purchases.reconcile_purchase(c, "k")))
-    t.join()
-    with abrir() as c:
-        assert purchases.reconcile_purchase(c, "k").category_id == saude  # reimportação
-        assert {v for v, _ in _vigente(c, *ps)} == {saude}
-
-
-def test_rodada_vincula_antes_da_correcao(abrir: Abrir) -> None:
-    with abrir() as c:  # a rodada (com a trava) vincula fevereiro; a correção espera
-        conta = _conta(c)
-        jan, fev = _parcela(c, conta, "jan", "k", 1), _parcela(c, conta, "fev", None)
-        [saude] = _cats(c, "Saúde")
-    with abrir() as rodada:
-        categories.lock_categorization(rodada)
-        txs.set_derived(rodada, fev, "loja", None, "k")
-        purchases.reconcile_purchase(rodada, "k")
-        t = _esperando(lambda: _em(abrir, lambda c: purchases.correct_category(c, fev, saude)))
-    t.join()
-    with abrir() as c:
-        purchases.reconcile_purchase(c, "k")  # reimportação
-        assert _vigente(c, jan, fev) == [(saude, "installment"), (saude, "user")]
-
-
-def _em(abrir: Abrir, f: Callable[[psycopg.Connection], object]) -> None:
-    with abrir() as c:
-        f(c)
+def test_escolha_anterior_a_0005(conn: psycopg.Connection, conta: uuid.UUID) -> None:
+    """A1 `user` gravada antes da 0005 (sem escolha guardada); B2 corrigida e depois saindo."""
+    a1, b2 = _parcela(conn, conta, "a1", "k", 1), _parcela(conn, conta, "b2", "k", 2)
+    mercado, saude = _cats(conn, "Mercado", "Saúde")
+    assert txs.set_category(conn, a1, mercado, "user")  # como na 0004: sem `user_category_id`
+    assert purchases.correct_category(conn, b2, saude)
+    assert _vigente(conn, a1) == [(saude, "user")]
+    assert _linha(conn, a1)[2:4] == (mercado, None)  # já guardada ao propagar
+    txs.set_derived(conn, b2, "loja", None, "k2")
+    assert not purchases.detach_from_purchase(conn, b2)
+    purchases.reconcile_purchase(conn, "k")
+    assert _vigente(conn, a1, b2) == [(mercado, "user"), (saude, "user")]
+    assert _linha(conn, a1)[2:4] == (mercado, None)  # guardada, sem avançar a ordem

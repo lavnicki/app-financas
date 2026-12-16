@@ -99,8 +99,9 @@ def reconcile_purchase(conn: Connection[Any], purchase_key: str) -> Reconciled:
     if row is None:
         where = "t.purchase_key = %s and t.category_source = 'installment'"
         return Reconciled(category_id=None, released=_desfaz(conn, where, (purchase_key,)))
-    conn.execute(
-        "update transactions set category_id = %s"
+    conn.execute(  # `user` editada antes da 0005: guarda a vigente, sem avançar a ordem
+        "update transactions set user_category_id = coalesce(user_category_id, category_id),"
+        " category_id = %s"
         " where purchase_key = %s and category_source = 'user' and removed_at is null",
         (row[0], purchase_key),
     )
