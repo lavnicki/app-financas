@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from datetime import date
 
 import psycopg
@@ -28,16 +28,39 @@ def _conta(conn: psycopg.Connection) -> uuid.UUID:
     return accounts.upsert_account(conn, c.id, "acc", "credit_card", None, None, None, None).id
 
 
-def _parcela(
-    conn: psycopg.Connection, conta: uuid.UUID, pid: str, chave: str | None, n: int | None = None
-) -> uuid.UUID:
-    tx = txs.TxIn.model_validate(
+def _tx(pid: str, n: int | None, status: str = "posted") -> txs.TxIn:
+    return txs.TxIn.model_validate(
         {"provider_tx_id": pid, "installment_no": n, "date": date(2026, 11, 28), "amount": -10}
-        | {"status": "posted", "description": None, "provider_category": None}
+        | {"status": status, "description": None, "provider_category": None}
     )
-    t = txs.upsert_transaction(conn, conta, tx).id
+
+
+def _parcela(
+    conn: psycopg.Connection,
+    conta: uuid.UUID,
+    pid: str,
+    chave: str | None,
+    n: int | None = None,
+    status: str = "posted",
+) -> uuid.UUID:
+    t = txs.upsert_transaction(conn, conta, _tx(pid, n, status)).id
     txs.set_derived(conn, t, "loja", None, chave)
     return t
+
+
+def _reimporta(
+    conn: psycopg.Connection,
+    conta: uuid.UUID,
+    esperado: Sequence[tuple[object, ...]],
+    *parcelas: tuple[uuid.UUID, str, int],
+) -> None:
+    """O provedor reapresenta as parcelas: mesmos ids, nada perdido antes de reconciliar."""
+    for t, pid, n in parcelas:
+        assert txs.upsert_transaction(conn, conta, _tx(pid, n)).id == t
+    ids = [t for t, _, _ in parcelas]
+    assert _vigente(conn, *ids) == list(esperado)
+    purchases.reconcile_purchase(conn, "k")
+    assert _vigente(conn, *ids) == list(esperado)
 
 
 def _vigente(conn: psycopg.Connection, *ids: uuid.UUID) -> list[tuple[object, ...]]:
@@ -118,7 +141,8 @@ def esperando(db_url: str) -> Esperando:
 def test_correcao_em_andamento_e_a_rodada(abrir: Abrir, esperando: Esperando) -> None:
     """A rodada espera a correção e aplica a escolha confirmada em todas as parcelas."""
     with abrir() as c:
-        ps = [_parcela(c, _conta(c), f"p{n}", "k", n) for n in (1, 2, 3)]
+        conta = _conta(c)
+        ps = [_parcela(c, conta, f"p{n}", "k", n) for n in (1, 2, 3)]
         mercado, saude = (categories.create_category(c, n).id for n in ("Mercado", "Saúde"))
         purchases.correct_category(c, ps[0], mercado)
     with abrir() as usuario, abrir() as rodada:
@@ -128,18 +152,22 @@ def test_correcao_em_andamento_e_a_rodada(abrir: Abrir, esperando: Esperando) ->
     esperado = [(saude, "user"), (saude, "installment"), (saude, "installment")]
     with abrir() as c:
         assert _vigente(c, *ps) == esperado  # logo depois dos dois commits
-        assert purchases.reconcile_purchase(c, "k").category_id == saude  # reimportação
-        assert _vigente(c, *ps) == esperado
+        _reimporta(
+            c, conta, esperado, *((t, f"p{n}", n) for t, n in zip(ps, (1, 2, 3), strict=True))
+        )
 
 
 def test_rodada_vincula_antes_da_correcao(abrir: Abrir, esperando: Esperando) -> None:
-    """A rodada (com a trava) vincula fevereiro a janeiro; a correção espera e lê a chave."""
+    """A rodada (com a trava) efetiva fevereiro e o vincula a janeiro; a correção espera e lê
+    a chave já vinculada."""
     with abrir() as c:
         conta = _conta(c)
-        jan, fev = _parcela(c, conta, "jan", "k", 1), _parcela(c, conta, "fev", None)
+        jan = _parcela(c, conta, "jan", "k", 1)
+        fev = _parcela(c, conta, "fev", None, status="pending")  # ainda sem dados de parcela
         saude = categories.create_category(c, "Saúde").id
     with abrir() as rodada, abrir() as usuario:
         categories.lock_categorization(rodada)
+        assert txs.upsert_transaction(rodada, conta, _tx("fev", 2)).id == fev  # efetivada
         txs.set_derived(rodada, fev, "loja", None, "k")
         purchases.reconcile_purchase(rodada, "k")
         fim = esperando(rodada, usuario, lambda x: purchases.correct_category(x, fev, saude))
@@ -147,5 +175,4 @@ def test_rodada_vincula_antes_da_correcao(abrir: Abrir, esperando: Esperando) ->
     esperado = [(saude, "installment"), (saude, "user")]
     with abrir() as c:
         assert _vigente(c, jan, fev) == esperado  # antes de reconciliar de novo
-        purchases.reconcile_purchase(c, "k")  # reimportação
-        assert _vigente(c, jan, fev) == esperado
+        _reimporta(c, conta, esperado, (jan, "jan", 1), (fev, "fev", 2))
