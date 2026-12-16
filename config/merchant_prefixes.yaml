@@ -1,0 +1,10 @@
+# Prefixos de adquirente/carteira removidos do início da descrição (design.md, merchant_norm).
+# Aspas obrigatórias: preservam o "*" e o espaço final.
+- "PAG*"
+- "MP*"
+- "PG *"
+- "IFD*"
+- "PIX "
+- "EC *"
+- "PAYPAL *"
+- "DL*"
