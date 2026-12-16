@@ -74,15 +74,29 @@ def _rls_bloqueia(conn: psycopg.Connection, comando: sql.Composable, params: obj
     return False
 
 
-def _linhas_afetadas(conn: psycopg.Connection, comando: sql.Composable, params: object) -> int:
-    """Roda `comando` num savepoint desfeito e devolve o `rowcount` (-1 se der erro)."""
+def _efeito_sem_filtro(
+    conn: psycopg.Connection,
+    comando: sql.Composable,
+    params: object,
+    tabela: str,
+    dono: tuple[uuid.UUID, uuid.UUID],
+) -> tuple[int, int, int]:
+    """Roda `comando` como `finapp_app` num savepoint e conta como superusuário antes de desfazer.
+
+    Devolve `(rowcount, linhas de A, linhas de B)`; `rowcount` é -1 se o comando der erro. O
+    `reset role` fica dentro do savepoint e é desfeito com ele, assim como os dados.
+    """
+    a, b = dono
+    resultado = (-1, -1, -1)
     try:
         with conn.transaction():
             n = conn.execute(comando, params).rowcount
+            conn.execute("reset role")
+            resultado = (n, _conta(conn, tabela, a), _conta(conn, tabela, b))
             raise psycopg.Rollback()
     except psycopg.Error:
-        return -1
-    return n
+        return (-1, -1, -1)
+    return resultado
 
 
 def test_toda_tabela_com_user_id_tem_fixture(
@@ -134,10 +148,12 @@ def test_nao_escreve_linhas_de_outro_usuario(
         assert _rls_bloqueia(conn, mover, [b, a]), f"{t}: A passou a própria linha para B"
         # Sem WHERE nem leitura de coluna, só valem as políticas de UPDATE/DELETE (não a de SELECT).
         tudo = sql.SQL("update {} set user_id = %s").format(tab)
-        assert _linhas_afetadas(conn, tudo, [a]) == 1, f"{t}: UPDATE sem filtro alcança B"
+        efeito = _efeito_sem_filtro(conn, tudo, [a], t, (a, b))
+        assert efeito == (1, 1, 1), f"{t}: UPDATE sem filtro alcança B {efeito}"
         assert _rls_bloqueia(conn, tudo, [b]), f"{t}: UPDATE sem filtro passou linha de A para B"
         apaga = sql.SQL("delete from {}").format(tab)
-        assert _linhas_afetadas(conn, apaga, None) == 1, f"{t}: DELETE sem filtro alcança B"
+        efeito = _efeito_sem_filtro(conn, apaga, None, t, (a, b))
+        assert efeito == (1, 0, 1), f"{t}: DELETE sem filtro alcança B {efeito}"
     conn.execute("reset role")
     for t in nomes:
         assert _conta(conn, t, b) == 1, f"{t}: linha de B mudou"
