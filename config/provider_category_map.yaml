@@ -1,0 +1,164 @@
+# Categoria da Pluggy (texto de `transaction.category`) → chave em default_categories.yaml.
+# Fonte: árvore de categorias do guia público "Transaction Categorization" (docs.pluggy.ai).
+# Sem equivalente → outros.
+
+# Renda
+Income: outras_receitas
+Retirement: outras_receitas
+Entrepreneurial activities: outras_receitas
+Government aid: outras_receitas
+Non-recurring income: outras_receitas
+Salary: salario
+
+# Empréstimos e financiamentos
+Loans and Financing: outros
+Loans: outros
+Financing: outros
+Late payment and overdraft costs: impostos_taxas
+Interests charged: impostos_taxas
+Real estate financing: moradia
+Vehicle Financing: transporte
+Student loan: educacao
+
+# Investimentos
+Investments: investimento
+Automatic investment: investimento
+Fixed income: investimento
+Mutual funds: investimento
+Variable income: investimento
+Margin: investimento
+Pension: investimento
+Proceeds interests and dividends: outras_receitas
+
+# Transferências (as internas são marcadas à parte, R8)
+Same person transfer: outros
+Same person transfer - Cash: outros
+Same person transfer - PIX: outros
+Same person transfer - TED: outros
+Transfers: outros
+Transfer - Bank slip (Boleto): outros
+Transfer - Cash: outros
+Transfer - Check: outros
+Transfer - DOC: outros
+Transfer - Foreign exchange: outros
+Transfer - Internal: outros
+Transfer - PIX: outros
+Transfer - TED: outros
+Credit card payment: outros
+Third-party transfers: outros
+Bank slip: outros
+Debt card: outros
+DOC: outros
+PIX: outros
+TED: outros
+
+# Obrigações legais
+Legal obligations: outros
+Blocked balances: outros
+Alimony: outros
+
+# Serviços
+Services: outros
+Telecommunications: contas
+Internet: contas
+Mobile: contas
+TV: contas
+Education: educacao
+Online Courses: educacao
+University: educacao
+School: educacao
+Kindergarten: educacao
+Wellness and fitness: saude
+Gyms and fitness centers: saude
+Sports practice: saude
+Wellness: saude
+Tickets: lazer
+Stadiums and arenas: lazer
+Landmarks and museums: lazer
+Cinema, theater and concerts: lazer
+
+# Compras
+Shopping: compras
+Online shopping: compras
+Electronics: compras
+Clothing: compras
+Kids and toys: compras
+Bookstore: compras
+Sports goods: compras
+Office Supplies: compras
+Pet supplies and vet: pets
+Cashback: outras_receitas
+
+# Serviços digitais
+Digital services: assinaturas
+Video streaming: assinaturas
+Music streaming: assinaturas
+Gaming: lazer
+
+# Alimentação
+Groceries: mercado
+Food and drinks: restaurante
+Eating out: restaurante
+Food delivery: delivery
+
+# Viagem
+Travel: viagem
+Airport and airlines: viagem
+Accommodation: viagem
+Mileage programs: viagem
+Bus tickets: viagem
+
+# Doações e apostas
+Donations: outros
+Gambling: lazer
+Lottery: lazer
+Online bet: lazer
+
+# Impostos e tarifas
+Taxes: impostos_taxas
+Income taxes: impostos_taxas
+Taxes on investments: impostos_taxas
+Tax on financial operations: impostos_taxas
+Bank fees: impostos_taxas
+Account fees: impostos_taxas
+Wire transfer fees and ATM fees: impostos_taxas
+Credit card fees: impostos_taxas
+
+# Moradia
+Housing: moradia
+Rent: moradia
+Houseware: moradia
+Urban land and building tax: impostos_taxas
+Utilities: contas
+Water: contas
+Electricity: contas
+Gas: contas
+
+# Saúde
+Healthcare: saude
+Dentist: saude
+Pharmacy: saude
+Optometry: saude
+Hospital clinics and labs: saude
+
+# Transporte
+Transportation: transporte
+Taxi and ride-hailing: transporte
+Public transportation: transporte
+Car rental: transporte
+Bicycle: transporte
+Automotive: transporte
+Parking: transporte
+Tolls and in-vehicle payment: transporte
+Vehicle maintenance: transporte
+Gas stations: combustivel
+Vehicle ownership taxes and fees: impostos_taxas
+Traffic tickets: impostos_taxas
+
+# Seguros e lazer
+Insurance: outros
+Life insurance: outros
+Home Insurance: moradia
+Health insurance: saude
+Vehicle insurance: transporte
+Leisure: lazer
