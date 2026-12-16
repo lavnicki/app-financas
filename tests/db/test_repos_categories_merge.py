@@ -123,7 +123,7 @@ def esperando(db_url: str) -> Esperando:
         alvo: Callable[[psycopg.Connection], object],
     ) -> Fim:
         erros: list[BaseException] = []
-        c.execute("set lock_timeout = '15s'")
+        c.execute("set local lock_timeout = '15s'")
 
         def rodar() -> None:
             try:
@@ -136,17 +136,18 @@ def esperando(db_url: str) -> Esperando:
         try:
             with psycopg.connect(db_url, autocommit=True) as monitor:
                 prazo = time.monotonic() + 10
-                consulta = "select cardinality(pg_blocking_pids(%s)) > 0"
-                while (
-                    not (r := monitor.execute(consulta, (c.info.backend_pid,)).fetchone())
-                    or not r[0]
-                ):
+                # Bloqueada pela `primeira`, não por uma sessão qualquer.
+                consulta = "select %s = any(pg_blocking_pids(%s))"
+                pids = (primeira.info.backend_pid, c.info.backend_pid)
+                while not (r := monitor.execute(consulta, pids).fetchone()) or not r[0]:
                     assert t.is_alive(), "terminou sem ficar bloqueada"
                     assert time.monotonic() < prazo, "não ficou bloqueada no prazo"
                     time.sleep(0.02)
-        except BaseException:
+        except BaseException as falha:
             primeira.rollback()
             t.join(20)
+            if erros:  # a causa real é a da thread
+                raise erros[0] from falha
             raise
 
         def fim() -> None:
@@ -203,7 +204,7 @@ def test_trava_de_categorizacao(abrir: Abrir, esperando: Esperando) -> None:
     """A 2ª conexão do mesmo usuário espera o commit da 1ª; a trava de C não bloqueia D."""
     with abrir(C) as primeira, abrir(C) as segunda, abrir(D) as outro:
         categories.lock_categorization(primeira)
-        outro.execute("set lock_timeout = '2s'")
+        outro.execute("set local lock_timeout = '2s'")
         categories.lock_categorization(outro)  # bloqueada, daria LockNotAvailable
         fim = esperando(primeira, segunda, categories.lock_categorization)
         fim()
@@ -238,3 +239,13 @@ def test_adocao_e_arquivamento_concorrentes(abrir: Abrir, esperando: Esperando) 
     with abrir(C) as c:
         assert categories.default_ids(c) == {"outros": destino}
         assert [x.id for x in categories.list_categories(c)] == [destino]
+
+
+def test_esperando_repassa_a_excecao_da_thread(abrir: Abrir, esperando: Esperando) -> None:
+    """Se `alvo` falha antes de bloquear, a causa da thread chega ao teste."""
+
+    def falha(_: psycopg.Connection) -> None:
+        raise RuntimeError("causa da thread")
+
+    with abrir(C) as primeira, abrir(C) as segunda, pytest.raises(RuntimeError, match="causa"):
+        esperando(primeira, segunda, falha)
