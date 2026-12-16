@@ -9,10 +9,13 @@ from datetime import UTC, datetime, timedelta
 import psycopg
 import pytest
 
+from finapp.db import close_pool, init_pool, system_session
 from finapp.db.repos import connections, raw, users
 
 A = uuid.UUID("00000000-0000-4000-8000-0000000000a1")
 B = uuid.UUID("00000000-0000-4000-8000-0000000000b1")
+C = uuid.UUID("00000000-0000-4000-8000-0000000000c1")
+D = uuid.UUID("00000000-0000-4000-8000-0000000000d1")
 T0 = datetime(2026, 12, 1, 23, 50, tzinfo=UTC)
 
 AsApp = Callable[[uuid.UUID | None], None]
@@ -35,14 +38,25 @@ def test_login_por_email_e_usuario_da_sessao(conn: psycopg.Connection, as_app: A
     assert (atual.id, atual.email) == (B, "b@example.com")  # type: ignore[union-attr]
 
 
-def test_lista_do_sync_so_para_o_finapp_sync(conn: psycopg.Connection) -> None:
-    conn.execute("savepoint s")
-    conn.execute("set local role finapp_sync")
-    assert set(users.sync_user_ids(conn)) >= {A, B}
-    conn.execute("rollback to savepoint s")
-    conn.execute("set local role finapp_app")
-    with pytest.raises(psycopg.errors.InsufficientPrivilege):
-        users.sync_user_ids(conn)
+def test_lista_do_sync_em_system_session(db_url: str) -> None:
+    """Pool como o do modo local (URL administrativa + `SET LOCAL ROLE`): só o sync lista, e
+    exatamente os usuários gravados no banco."""
+    with psycopg.connect(db_url, autocommit=True) as su:
+        su.execute(
+            "insert into users (id, email) values (%s, 'c@example.com'), (%s, 'd@example.com')",
+            (C, D),
+        )
+    try:
+        init_pool(db_url, local_role="finapp_sync", min_size=1, max_size=1)
+        with system_session() as s:
+            assert users.sync_user_ids(s) == [C, D]
+        init_pool(db_url, local_role="finapp_app", min_size=1, max_size=1)
+        with pytest.raises(psycopg.errors.InsufficientPrivilege), system_session() as s:
+            users.sync_user_ids(s)
+    finally:
+        close_pool()
+        with psycopg.connect(db_url, autocommit=True) as su:
+            su.execute("delete from users where id in (%s, %s)", (C, D))
 
 
 def test_upsert_da_conexao_nao_duplica(conn: psycopg.Connection, as_app: AsApp) -> None:
@@ -73,7 +87,9 @@ def test_conexao_de_outro_usuario_fica_invisivel(conn: psycopg.Connection, as_ap
     as_app(A)
     intacta = connections.get_connection(conn, da_a.id)
     assert intacta is not None
-    assert intacta.last_success_at is intacta.last_error is intacta.error_notified_at is None
+    assert intacta.last_success_at is None
+    assert intacta.last_error is None
+    assert intacta.error_notified_at is None
 
 
 def _estado(conn: psycopg.Connection, id: uuid.UUID) -> tuple[object, ...]:

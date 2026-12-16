@@ -6,12 +6,12 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from psycopg import Connection
+from psycopg import Connection as PgConnection
 from psycopg.rows import class_row
 from pydantic import BaseModel
 
 
-class ProviderConnection(BaseModel):
+class Connection(BaseModel):
     id: UUID
     user_id: UUID
     provider: str
@@ -26,14 +26,14 @@ class ProviderConnection(BaseModel):
 
 
 def upsert_connection(
-    conn: Connection[Any],
+    conn: PgConnection[Any],
     provider_item_id: str,
     institution: str | None,
     status: str,
-) -> ProviderConnection:
+) -> Connection:
     """Cria ou atualiza pela chave `(usuário, provider_item_id)`. Não mexe em
     `provider_updated_at` (só `mark_success`): recadastrar não faz a rodada pular o item."""
-    with conn.cursor(row_factory=class_row(ProviderConnection)) as cur:
+    with conn.cursor(row_factory=class_row(Connection)) as cur:
         row = cur.execute(
             "insert into connections"
             " (user_id, provider_item_id, institution, status)"
@@ -47,18 +47,18 @@ def upsert_connection(
     return row
 
 
-def list_connections(conn: Connection[Any]) -> list[ProviderConnection]:
-    with conn.cursor(row_factory=class_row(ProviderConnection)) as cur:
+def list_connections(conn: PgConnection[Any]) -> list[Connection]:
+    with conn.cursor(row_factory=class_row(Connection)) as cur:
         return cur.execute("select * from connections order by institution, id").fetchall()
 
 
-def get_connection(conn: Connection[Any], id: UUID) -> ProviderConnection | None:
-    with conn.cursor(row_factory=class_row(ProviderConnection)) as cur:
+def get_connection(conn: PgConnection[Any], id: UUID) -> Connection | None:
+    with conn.cursor(row_factory=class_row(Connection)) as cur:
         return cur.execute("select * from connections where id = %s", (id,)).fetchone()
 
 
 def mark_success(
-    conn: Connection[Any], id: UUID, at: datetime, provider_updated_at: datetime | None
+    conn: PgConnection[Any], id: UUID, at: datetime, provider_updated_at: datetime | None
 ) -> bool:
     """Grava o sucesso e a data do item importada nessa rodada; fim do episódio de erro."""
     cur = conn.execute(
@@ -69,7 +69,7 @@ def mark_success(
     return cur.rowcount == 1
 
 
-def mark_error(conn: Connection[Any], id: UUID, message: str, at: datetime) -> bool:
+def mark_error(conn: PgConnection[Any], id: UUID, message: str, at: datetime) -> bool:
     """`error_since` só é preenchido na primeira falha do episódio (dedupe da A-T14)."""
     cur = conn.execute(
         "update connections set last_error = %s, error_since = coalesce(error_since, %s)"
@@ -79,6 +79,6 @@ def mark_error(conn: Connection[Any], id: UUID, message: str, at: datetime) -> b
     return cur.rowcount == 1
 
 
-def set_error_notified(conn: Connection[Any], id: UUID, at: datetime) -> bool:
+def set_error_notified(conn: PgConnection[Any], id: UUID, at: datetime) -> bool:
     cur = conn.execute("update connections set error_notified_at = %s where id = %s", (at, id))
     return cur.rowcount == 1
