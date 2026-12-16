@@ -22,6 +22,14 @@ class Category(BaseModel):
     archived_at: datetime | None
 
 
+def lock_categorization(conn: Connection[Any]) -> None:
+    """Trava do usuário até o commit ou rollback, reentrante. Toda função que muda o grafo de
+    categorias a toma antes de qualquer leitura e de qualquer trava de linha (deadlock)."""
+    conn.execute(
+        "select pg_advisory_xact_lock(hashtextextended(current_setting('app.user_id'), 0))"
+    )
+
+
 def ensure_defaults(conn: Connection[Any], defaults: Mapping[str, str]) -> bool:
     """Cria as padrão (chave → nome) só se o usuário não tiver nenhuma; não recria (A-T13).
 
@@ -29,10 +37,7 @@ def ensure_defaults(conn: Connection[Any], defaults: Mapping[str, str]) -> bool:
     daquela chave e, se foi arquivada sem junção, volta a ficar ativa. Num savepoint: ou todas
     as chaves resolvem para uma categoria ativa, ou nada muda (`ValueError`)."""
     with conn.transaction():
-        # Mesma trava da `lock_categorization` (A-T3e2): outra sessão do usuário espera e relê.
-        conn.execute(
-            "select pg_advisory_xact_lock(hashtextextended(current_setting('app.user_id'), 0))"
-        )
+        lock_categorization(conn)  # outra sessão do usuário espera e relê
         ja_tem = conn.execute("select exists (select from categories where is_default)")
         if (row := ja_tem.fetchone()) is None or row[0]:
             return False
@@ -102,6 +107,7 @@ def rename_category(conn: Connection[Any], id: UUID, name: str) -> bool:
 
 def archive_category(conn: Connection[Any], id: UUID) -> bool:
     """A categoria do fallback não pode ser arquivada: o usuário a junta em outra ativa."""
+    lock_categorization(conn)
     conn.execute("select 1 from categories where id = %s for update", (id,))
     if default_ids(conn).get(FALLBACK_KEY) == id:
         raise ValueError("a categoria do fallback não pode ser arquivada; junte-a em outra")

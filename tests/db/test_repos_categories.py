@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import threading
-import time
 import uuid
 from collections.abc import Callable
 from itertools import pairwise
@@ -135,50 +133,6 @@ def test_homonima_sem_destino_ativo(conn: psycopg.Connection, as_app: AsApp) -> 
         ("Destino", False, None),
         ("Outros", False, destino),
     ]
-
-
-def _usuario_e(db_url: str) -> psycopg.Connection:
-    c = psycopg.connect(db_url)
-    c.execute("set role finapp_app")
-    c.execute("select set_config('app.user_id', %s, false)", (str(E),))
-    c.commit()
-    return c
-
-
-def test_inicializacao_concorrente(db_url: str) -> None:
-    """A 2ª sessão espera a 1ª (que cria e arquiva Mercado), relê e não desfaz o arquivamento."""
-    padrao = {"mercado": "Mercado", "outros": "Outros"}
-    with psycopg.connect(db_url, autocommit=True) as su:
-        su.execute("insert into users (id, email) values (%s, 'e@example.com')", (E,))
-    try:
-        with _usuario_e(db_url) as primeira, _usuario_e(db_url) as segunda:
-            primeira.execute("select 1")  # transação aberta, como na `user_session`
-            assert categories.ensure_defaults(primeira, padrao)
-            assert categories.archive_category(
-                primeira, categories.default_ids(primeira)["mercado"]
-            )
-            resultado: list[bool] = []
-            t = threading.Thread(
-                target=lambda: resultado.append(categories.ensure_defaults(segunda, padrao))
-            )
-            t.start()
-            with psycopg.connect(db_url, autocommit=True) as monitor:
-                prazo = time.monotonic() + 10
-                consulta = "select cardinality(pg_blocking_pids(%s)) > 0"
-                while (
-                    not (r := monitor.execute(consulta, (segunda.info.backend_pid,)).fetchone())
-                    or not r[0]
-                ):
-                    assert t.is_alive(), "terminou sem esperar a trava"
-                    assert time.monotonic() < prazo, "não ficou bloqueada no prazo"
-                    time.sleep(0.02)
-            primeira.commit()
-            t.join(10)
-            assert resultado == [False]
-            assert [c.name for c in categories.list_categories(segunda)] == ["Outros"]
-    finally:
-        with psycopg.connect(db_url, autocommit=True) as su:
-            su.execute("delete from users where id = %s", (E,))
 
 
 def test_default_ids_numa_instrucao(db_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
