@@ -135,6 +135,7 @@ def test_nao_escreve_linhas_de_outro_usuario(
         # Sem WHERE nem leitura de coluna, só valem as políticas de UPDATE/DELETE (não a de SELECT).
         tudo = sql.SQL("update {} set user_id = %s").format(tab)
         assert _linhas_afetadas(conn, tudo, [a]) == 1, f"{t}: UPDATE sem filtro alcança B"
+        assert _rls_bloqueia(conn, tudo, [b]), f"{t}: UPDATE sem filtro passou linha de A para B"
         apaga = sql.SQL("delete from {}").format(tab)
         assert _linhas_afetadas(conn, apaga, None) == 1, f"{t}: DELETE sem filtro alcança B"
     conn.execute("reset role")
@@ -151,8 +152,12 @@ def test_sem_user_id_nao_ve_nada(
         assert _conta(conn, t) == 0, f"{t}: sem app.user_id vê linhas"
 
 
-def test_rls_forcada_em_toda_tabela(conn: psycopg.Connection, dois_usuarios: DoisUsuarios) -> None:
-    for t in _tabelas(conn, dois_usuarios):
+def test_rls_forcada_em_toda_tabela(
+    conn: psycopg.Connection, dois_usuarios: DoisUsuarios, as_app: AsApp
+) -> None:
+    nomes = _tabelas(conn, dois_usuarios)
+    as_app(None)
+    for t in nomes:
         row = conn.execute(
             "select relrowsecurity, relforcerowsecurity from pg_class where oid = %s::regclass",
             [f"public.{t}"],
