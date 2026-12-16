@@ -66,15 +66,19 @@ $$;
 revoke all on function finapp_sync_user_ids() from public;
 grant execute on function finapp_sync_user_ids() to finapp_sync;
 
--- Supabase: privilégios padrão podem dar EXECUTE a `anon`/`authenticated`; tira.
+-- Privilégios padrão podem dar EXECUTE a outros papéis (no Supabase, `anon` e `authenticated`):
+-- tira de todos os da ACL, menos da dona e do sync.
 do $$
 declare
   papel text;
 begin
-  foreach papel in array array['anon', 'authenticated', 'finapp_app'] loop
-    if exists (select from pg_roles where rolname = papel) then
-      execute format('revoke all on function finapp_sync_user_ids() from %I', papel);
-    end if;
+  for papel in
+    select distinct pg_get_userbyid(a.grantee)
+    from pg_proc p, aclexplode(p.proacl) a
+    where p.oid = 'public.finapp_sync_user_ids()'::regprocedure
+      and a.grantee not in (0, p.proowner, 'finapp_sync'::regrole)
+  loop
+    execute format('revoke all on function public.finapp_sync_user_ids() from %I', papel);
   end loop;
 end
 $$;

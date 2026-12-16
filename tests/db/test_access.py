@@ -83,16 +83,21 @@ def test_so_o_sync_executa_a_funcao(conn: psycopg.Connection) -> None:
     assert not _executa(conn, "finapp_app")
 
 
-def test_revoga_de_anon_e_authenticated(conn: psycopg.Connection) -> None:
-    """Supabase: os dois papéis existem e o privilégio padrão do migrator lhes dá EXECUTE."""
+def test_revoga_execute_de_qualquer_outro_papel(conn: psycopg.Connection) -> None:
+    """Privilégio padrão do migrator dá EXECUTE a outros papéis (no Supabase, `anon` e
+    `authenticated`): depois da 0003, só a dona e o sync executam."""
+    papeis = ["anon", "authenticated", "finapp_t_extra"]
+    for papel in papeis:
+        if not _sim(conn, "select exists (select from pg_roles where rolname = %s)", papel):
+            conn.execute(sql.SQL("create role {}").format(sql.Identifier(papel)))
     conn.execute(
-        "create role anon; create role authenticated; alter default privileges for role"
-        " finapp_migrator grant execute on functions to anon, authenticated;"
-        " drop function finapp_sync_user_ids(); set local role finapp_migrator"
+        sql.SQL(
+            "alter default privileges for role finapp_migrator grant execute on functions to {}"
+        ).format(sql.SQL(", ").join(map(sql.Identifier, papeis)))
     )
+    conn.execute("drop function finapp_sync_user_ids(); set local role finapp_migrator")
     conn.execute(_trecho("create function finapp_sync_user_ids"))
-    assert not _executa(conn, "anon")
-    assert not _executa(conn, "authenticated")
+    assert [p for p in papeis if _executa(conn, p)] == []
     assert _executa(conn, "finapp_sync")
 
 
