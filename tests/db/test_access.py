@@ -107,6 +107,21 @@ def test_chaves_novas(conn: psycopg.Connection) -> None:
     assert conn.execute(sql_, (chaves,)).fetchone() == (2,)
     colunas = "select count(*) from information_schema.columns where column_name = 'missing_since'"
     assert conn.execute(colunas + " and table_name in ('accounts', 'loans')").fetchone() == (2,)
+    tipo = "select data_type from information_schema.columns where column_name = 'error_since'"
+    assert conn.execute(tipo + " and table_name = 'connections'").fetchone() == (
+        "timestamp with time zone",
+    )
+    # `category_source` aceita `installment` e recusa origem desconhecida (só o CHECK: as FKs
+    # ficam desligadas pelo `session_replication_role`, na transação desfeita do teste).
+    conn.execute("set local session_replication_role = replica")
+    tx = (
+        "insert into transactions (user_id, account_id, provider_tx_id, date, amount, status,"
+        " category_source) values (gen_random_uuid(), gen_random_uuid(), %s, '2026-12-01', 1,"
+        " 'posted', %s)"
+    )
+    conn.execute(tx, ("t1", "installment"))
+    with pytest.raises(psycopg.errors.CheckViolation), conn.transaction():
+        conn.execute(tx, ("t2", "outra"))
     # `nulls not distinct`: nem as linhas globais (user_id nulo) duplicam.
     conn.execute("insert into provider_category_map values ('x', 'X', null)")
     with pytest.raises(psycopg.errors.UniqueViolation):
