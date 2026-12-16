@@ -48,6 +48,16 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: python -m pytest tests/db -q
 
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t finapp:ci .
+      - name: A imagem não contém .env nem dump-shape
+        run: docker run --rm --entrypoint sh finapp:ci -c 'test ! -e /app/.env && test ! -e /app/dump-shape'
+      - name: O CLI responde dentro do contêiner
+        run: docker run --rm finapp:ci --help
+
   sensitive:
     runs-on: ubuntu-latest
     steps:

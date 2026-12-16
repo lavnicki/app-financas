@@ -1,0 +1,13 @@
+{
+  "id": "item-exemplo-1",
+  "connector": {
+    "id": 200,
+    "name": "Banco Exemplo"
+  },
+  "status": "UPDATED",
+  "executionStatus": "SUCCESS",
+  "createdAt": "2026-09-01T12:00:00.000Z",
+  "lastUpdatedAt": "2026-10-31T09:00:00.000Z",
+  "clientUserId": "pessoa@example.com",
+  "error": null
+}

@@ -1,0 +1,22 @@
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+WORKDIR /app
+
+# Usuário sem privilégios com uid fixo (10001): o Cloud Run roda o contêiner com ele.
+RUN groupadd --system --gid 10001 finapp \
+    && useradd --system --uid 10001 --gid finapp --no-create-home finapp
+
+# Só o pacote, sem o extra `dev`: testes, configs locais e dados não entram na imagem.
+COPY pyproject.toml ./
+COPY src ./src
+RUN pip install .
+
+USER 10001:10001
+
+ENTRYPOINT ["finapp"]
+CMD ["serve"]
