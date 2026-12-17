@@ -1,0 +1,133 @@
+"""A-T30: `finapp user invite/list` pelo CLI (sem banco: `finapp.db.admin` substituído)."""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
+
+import pytest
+
+from finapp import users
+from finapp.cli import main
+from finapp.db import DatabaseError
+from finapp.db.repos.users import User
+
+URL = "postgresql://ficticio:ficticio@localhost:5433/finapp"
+
+
+class FakeAdmin:
+    """Guarda os usuários em memória, com o `on conflict` por e-mail sem caixa."""
+
+    def __init__(self) -> None:
+        self.users: list[User] = []
+        self.urls: list[str] = []
+
+    @contextmanager
+    def admin_session(self, db_url: str) -> Iterator[object]:
+        self.urls.append(db_url)
+        yield object()
+
+    def invite_user(self, conn: object, email: str, display_name: str | None, role: str) -> User:
+        if achado := [u for u in self.users if u.email.lower() == email.lower()]:
+            return achado[0]
+        dia = datetime(2026, 12, 1, tzinfo=UTC)
+        self.users.append(
+            User(
+                id=uuid.uuid4(),
+                email=email,
+                display_name=display_name,
+                role=role,
+                consent_at=None,
+                created_at=dia,
+            )
+        )
+        return self.users[-1]
+
+    def list_users(self, conn: object) -> list[User]:
+        return list(self.users)
+
+
+@pytest.fixture
+def fake(monkeypatch: pytest.MonkeyPatch) -> FakeAdmin:
+    admin = FakeAdmin()
+    for nome in ("admin_session", "invite_user", "list_users"):
+        monkeypatch.setattr(users.admin, nome, getattr(admin, nome))
+    monkeypatch.setenv("FINAPP_DB_URL", URL)
+    return admin
+
+
+@pytest.mark.parametrize(
+    ("bruto", "esperado"),
+    [("Dono@Example.COM", "dono@example.com"), ("  a.b@x.test \n", "a.b@x.test")],
+)
+def test_normaliza_email(bruto: str, esperado: str) -> None:
+    assert users.normalize_email(bruto) == esperado
+
+
+@pytest.mark.parametrize(
+    "bruto", ["", "sem-arroba", "@x.test", "a@", "a@b", "a@@x.test", "a b@x.test"]
+)
+def test_recusa_email_invalido(bruto: str) -> None:
+    with pytest.raises(users.InvalidEmailError):
+        users.normalize_email(bruto)
+
+
+def test_invite_cria_dono_e_imprime_lembrete(
+    fake: FakeAdmin, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["user", "invite", "Dono@Example.com", "--name", "Dono", "--owner"]) == 0
+    [u] = fake.users
+    assert (u.email, u.display_name, u.role) == ("dono@example.com", "Dono", "owner")
+    assert fake.urls == [URL]
+    saida = capsys.readouterr()
+    assert str(u.id) in saida.out
+    assert "`iap_members` (Terraform)" in saida.out
+    assert "test user do OAuth" in saida.out
+    # A saída vai para o log do job: sem e-mail, nome nem URL.
+    for valor in ("example.com", "Dono", URL):
+        assert valor not in saida.out + saida.err
+
+
+def test_invite_idempotente_sem_duplicar_por_caixa(fake: FakeAdmin) -> None:
+    assert main(["user", "invite", "pessoa@example.com"]) == 0
+    assert main(["user", "invite", "PESSOA@Example.com", "--owner"]) == 0
+    [u] = fake.users
+    assert (u.email, u.role, u.display_name) == ("pessoa@example.com", "member", None)
+
+
+def test_invite_recusa_email_invalido_sem_ecoar(
+    fake: FakeAdmin, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["user", "invite", "nao-e-email"]) == 1
+    assert fake.users == []
+    assert fake.urls == []
+    assert "nao-e-email" not in capsys.readouterr().err
+
+
+def test_list_mostra_id_e_papel_sem_email(
+    fake: FakeAdmin, capsys: pytest.CaptureFixture[str]
+) -> None:
+    main(["user", "invite", "a@example.com", "--owner"])
+    main(["user", "invite", "b@example.com"])
+    capsys.readouterr()
+    assert main(["user", "list"]) == 0
+    saida = capsys.readouterr().out
+    for u in fake.users:
+        assert f"{u.id}  {u.role:<6}  2026-12-01" in saida
+    assert "2 usuário(s)" in saida
+    assert "example.com" not in saida
+
+
+def test_erro_do_banco_so_mostra_tipo_e_sqlstate(
+    fake: FakeAdmin, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def falha(db_url: str) -> list[User]:
+        raise DatabaseError("detalhe com a@example.com")
+
+    monkeypatch.setattr(users, "list_all", falha)
+    assert main(["user", "list"]) == 1
+    err = capsys.readouterr().err
+    assert "falhou (Error, sem SQLSTATE)" in err
+    assert "example.com" not in err
