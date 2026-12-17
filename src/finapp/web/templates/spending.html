@@ -6,9 +6,11 @@
 <h1>Gastos de {{ "%02d/%d"|format(mes.month, mes.year) }}</h1>
 <form method="get" action="/gastos" class="grid">
   <input type="month" name="mes" value="{{ mes.strftime('%Y-%m') }}" aria-label="Mês">
+  <input type="month" name="comparar" value="{{ comparar.strftime('%Y-%m') if comparar else '' }}" aria-label="Comparar com">
   <button type="submit">Ver</button>
 </form>
-<p><a href="/gastos?mes={{ mes.strftime('%Y-%m') }}">Por categoria</a> · <a href="/gastos?revisar=internas&amp;mes={{ mes.strftime('%Y-%m') }}">Revisar internas</a></p>
+<p><a href="/gastos?mes={{ mes.strftime('%Y-%m') }}">Por categoria</a> ·
+   <a href="/gastos?revisar=internas&amp;mes={{ mes.strftime('%Y-%m') }}">Revisar internas</a></p>
 {% if revisar == "internas" %}
 <h2>Candidatas a movimentação interna</h2>
 <div id="candidatos">{% with txs = candidatos %}{% include "_tx_list.html" %}{% endwith %}</div>
@@ -31,5 +33,17 @@
   {% endfor %}
   </tbody>
 </table>
+{% if comparar %}
+<h2>{{ "%02d/%d"|format(comparar.month, comparar.year) }} → {{ "%02d/%d"|format(mes.month, mes.year) }}</h2>
+<table id="comparacao">
+  <thead><tr><th>Categoria</th><th>{{ "%02d/%d"|format(comparar.month, comparar.year) }}</th><th>{{ "%02d/%d"|format(mes.month, mes.year) }}</th><th>Variação</th></tr></thead>
+  <tbody>
+  {% for d in deltas %}
+    <tr><td>{{ nome(d.category_id) }}</td><td>{{ d.a | brl }}</td><td>{{ d.b | brl }}</td>
+      <td>{{ d.change | brl }}{% if d.pct is not none %} ({{ "%.0f"|format(d.pct) }}%){% endif %}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
 {% endif %}
 {% endblock %}

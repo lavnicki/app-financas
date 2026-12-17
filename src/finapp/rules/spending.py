@@ -1,4 +1,8 @@
-"""Gastos por categoria (R13). Puro. Só conta saída, sem interna nem removida (estorno fora)."""
+"""Gastos por categoria (R13). Puro: sem I/O nem relógio; o mês entra como parâmetro.
+
+Só conta saída (`amount < 0`), sem movimentação interna e sem transação removida: pagamento de
+fatura, transferência própria e estorno (valor positivo) ficam fora do total.
+"""
 
 from __future__ import annotations
 
@@ -76,7 +80,9 @@ def compare(a: Iterable[CategoryTotal], b: Iterable[CategoryTotal]) -> list[Delt
 
 def is_internal_candidate(provider_category: str | None) -> bool:
     """Categoria do provedor de pagamento de fatura ou de transferência própria (R8)."""
-    nome = (provider_category or "").casefold()
-    return provider_category in BILL_PAYMENT_CATEGORIES or (
-        "transfer" in nome and not nome.startswith("third-party")
-    )
+    if not provider_category:
+        return False
+    nome = provider_category.casefold()
+    if provider_category in BILL_PAYMENT_CATEGORIES:
+        return True
+    return "transfer" in nome and not nome.startswith("third-party")

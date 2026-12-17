@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from datetime import date
 from decimal import Decimal
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -25,8 +25,8 @@ USER, MERCADO, LAZER = uuid4(), uuid4(), uuid4()
 def _tx(valor: str, dia: date, **kw: Any) -> Transaction:
     base: dict[str, Any] = {
         "provider_tx_id": str(uuid4()), "date": dia, "amount": Decimal(valor),
-        "description": None, "provider_category": None, "status": "posted",
-        "id": uuid4(), "user_id": USER, "account_id": uuid4(), "merchant_norm": "COMPRA",
+        "description": "COMPRA", "provider_category": None, "status": "posted",
+        "id": uuid4(), "user_id": USER, "account_id": uuid4(), "merchant_norm": None,
         "competence_month": None, "purchase_key": None, "category_id": MERCADO,
         "category_source": "map", "internal_kind": None, "internal_source": None,
         "internal_pair_id": None, "removed_at": None,
@@ -34,21 +34,31 @@ def _tx(valor: str, dia: date, **kw: Any) -> Transaction:
     return Transaction(**(base | kw))
 
 
-NOV = date(2026, 11, 1)
+def _cat(id: UUID, nome: str) -> Category:
+    return Category(
+        id=id, user_id=USER, name=nome, is_default=False, default_key=None, merged_into=None,
+        archived_at=None,
+    )  # fmt: skip
+
+
+NOV, DEZ = date(2026, 11, 1), date(2026, 12, 1)
 A, B = uuid4(), uuid4()  # as duas pontas da transferência já pareada
 DADOS = [
     _tx("-100", date(2026, 11, 3)),
-    _tx("-50", date(2026, 11, 4), competence_month=NOV, category_id=LAZER, merchant_norm="tv"),
+    _tx("-50", date(2026, 11, 4), description="TV 3/12", installment_no=3, installment_total=12,
+        competence_month=NOV, category_id=LAZER, merchant_norm="tv"),
     _tx("20", date(2026, 11, 5)),  # estorno
     _tx("-900", date(2026, 11, 6), internal_kind="bill_payment", internal_source="auto"),
-    _tx("-10", date(2026, 11, 7), merchant_norm="PIX CAND NOV", provider_category="Transfer - PIX"),
-    _tx("-11", date(2026, 12, 7), merchant_norm="PIX CAND DEZ", provider_category="Transfer - PIX"),
+    _tx("-200", date(2026, 12, 2), category_id=LAZER),
+    _tx("-30", date(2026, 12, 3)),
+    _tx("-10", date(2026, 11, 7), description="PIX CAND NOV", provider_category="Transfer - PIX"),
+    _tx("-11", date(2026, 12, 7), description="PIX CAND DEZ", provider_category="Transfer - PIX"),
     _tx("-300", date(2026, 11, 8), id=A, internal_kind="transfer", internal_source="auto",
-        internal_pair_id=B, provider_category="Transfer - PIX", merchant_norm="PAR SAIDA"),
+        internal_pair_id=B, provider_category="Transfer - PIX", description="PAR SAIDA"),
     _tx("300", date(2026, 11, 8), id=B, internal_kind="transfer", internal_source="auto",
-        internal_pair_id=A, provider_category="Transfer - PIX", merchant_norm="PAR ENTRADA"),
-    _tx("-12", date(2026, 11, 9), merchant_norm="PIX JA PAREADO", internal_pair_id=uuid4(),
-        provider_category="Transfer - PIX"),
+        internal_pair_id=A, provider_category="Transfer - PIX", description="PAR ENTRADA"),
+    _tx("-12", date(2026, 11, 9), description="PIX JA PAREADO", provider_category="Transfer - PIX",
+        internal_pair_id=uuid4()),
 ]  # fmt: skip
 
 
@@ -62,10 +72,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     monkeypatch.setattr(
         spending.categories,
         "list_categories",
-        lambda conn, include_archived=False: [
-            Category.model_construct(id=MERCADO, name="Mercado"),
-            Category.model_construct(id=LAZER, name="Lazer"),
-        ],
+        lambda conn, include_archived=False: [_cat(MERCADO, "Mercado"), _cat(LAZER, "Lazer")],
     )
     main.app.dependency_overrides[app_settings] = lambda: Settings(env="prod", db_url="x")
     main.app.dependency_overrides[current_user] = lambda: CurrentUser(id=USER)
@@ -77,25 +84,42 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
 def test_total_exclui_internas_e_estornos(client: TestClient) -> None:
     r = client.get("/gastos?mes=2026-11")
     assert r.status_code == 200
-    assert 'id="total">R$ 172,00<' in r.text  # 100+50+10+12, sem a fatura, o par e o estorno
+    assert (
+        'id="total">R$ 172,00<' in r.text
+    )  # 100+50+10+12; sem a fatura (900), o par (300) e o estorno
     assert "R$ 900,00" not in r.text
-    for trecho in ("Mercado", "Lazer", "chart-4.6.3.umd.min.js", "hx-get="):
-        assert trecho in r.text
+    assert "Mercado" in r.text
+    assert "Lazer" in r.text
+    assert 'src="/static/chart-4.6.3.umd.min.js"' in r.text
+    assert "hx-get=" in r.text
 
 
-def test_lista_expansivel_da_categoria(client: TestClient) -> None:
+def test_lista_expansivel_da_categoria_com_parcela_e_descricao(client: TestClient) -> None:
     r = client.get(f"/gastos/transacoes?mes=2026-11&categoria={LAZER}")
     assert r.status_code == 200
-    assert "tv" in r.text
-    assert "COMPRA" not in r.text
+    assert "TV 3/12" in r.text
+    assert "parcela 3 de 12" in r.text
+    assert "COMPRA" not in r.text  # outra categoria
+
+
+def test_comparar_mostra_variacao_da_categoria(client: TestClient) -> None:
+    sem = client.get("/gastos?mes=2026-12")
+    assert 'id="comparacao"' not in sem.text
+    r = client.get("/gastos?mes=2026-12&comparar=2026-11")
+    assert 'id="comparacao"' in r.text
+    linha = next(x for x in r.text.split("<tr>") if "Lazer" in x and "R$ 150,00" in x)
+    # Lazer: 50 em novembro, 200 em dezembro → +150 (300%)
+    assert "R$ 50,00" in linha
+    assert "R$ 200,00" in linha
+    assert "(300%)" in linha
 
 
 def test_revisar_internas_lista_so_o_mes(client: TestClient) -> None:
     r = client.get("/gastos?revisar=internas&mes=2026-11")
     cand, auto = r.text.split('id="automaticas"')
     assert "PIX CAND NOV" in cand
-    for ausente in ("PIX CAND DEZ", "PIX JA PAREADO"):
-        assert ausente not in r.text
+    assert "PIX CAND DEZ" not in r.text
+    assert "PIX JA PAREADO" not in r.text
     assert "PAR SAIDA" not in cand
     assert "PAR SAIDA" in auto
     assert "PAR ENTRADA" in auto
@@ -105,4 +129,5 @@ def test_parametro_invalido_422_e_grafico_js(client: TestClient) -> None:
     assert client.get("/gastos?mes=2026-13").status_code == 422
     assert client.get("/gastos?revisar=outra").status_code == 422
     r = client.get("/gastos/grafico.js")
-    assert (r.status_code, "new Chart" in r.text) == (200, True)
+    assert r.status_code == 200
+    assert "new Chart" in r.text

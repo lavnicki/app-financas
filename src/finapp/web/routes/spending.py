@@ -21,18 +21,23 @@ MES = Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
 # O CSP bloqueia script inline: o gráfico lê os dados dos atributos `data-*` do canvas.
 GRAFICO_JS = """\
 const el = document.getElementById("grafico-gastos");
-if (el && window.Chart) new Chart(el, {type: "bar", data: {
-  labels: JSON.parse(el.dataset.rotulos), datasets: JSON.parse(el.dataset.series)}});
+if (el && window.Chart) {
+  const rotulos = JSON.parse(el.dataset.rotulos), series = JSON.parse(el.dataset.series);
+  new Chart(el, {type: "bar", data: {labels: rotulos, datasets: series}});
+}
 """
 
 
 def _mes(valor: str | None) -> date:
-    return date(int(valor[:4]), int(valor[5:7]), 1) if valor else date.today().replace(day=1)
+    if valor:
+        return date(int(valor[:4]), int(valor[5:7]), 1)
+    return date.today().replace(day=1)
 
 
 def _spend(tx: Transaction) -> SpendTx:
-    return SpendTx(tx.category_id, tx.amount, tx.date, tx.competence_month, tx.internal_kind,
-                   tx.removed_at)  # fmt: skip
+    return SpendTx(
+        tx.category_id, tx.amount, tx.date, tx.competence_month, tx.internal_kind, tx.removed_at
+    )
 
 
 def _brl(valor: Decimal) -> str:
@@ -69,6 +74,7 @@ def gastos(
     request: Request,
     conn: Annotated[Any, Depends(db_session)],
     mes: Annotated[str | None, MES] = None,
+    comparar: Annotated[str | None, MES] = None,
     revisar: Annotated[str | None, Query(pattern="^internas$")] = None,
 ) -> Response:
     month = _mes(mes)
@@ -92,7 +98,16 @@ def gastos(
         ]
         return templates.TemplateResponse(request, "spending.html", ctx)
     totais = spending.by_category([_spend(t) for t in txs], month)
-    ctx["totais"], ctx["total"] = totais, sum((r.total for r in totais), Decimal(0))
-    ctx["series"] = [{"label": str(month)[:7], "data": [float(r.total) for r in totais]}]
-    ctx["rotulos"] = [nomes.get(r.category_id, "Sem categoria") for r in totais]
+    ctx["totais"] = totais
+    ctx["total"] = sum((r.total for r in totais), Decimal(0))
+    if comparar:
+        outro = _mes(comparar)
+        outros = spending.by_category(
+            [_spend(t) for t in transactions.list_month(conn, outro)], outro
+        )
+        ctx["comparar"] = outro
+        ctx["deltas"] = spending.compare(outros, totais)  # variação do `comparar` para `mes`
+    series = [{"label": str(month)[:7], "data": [float(r.total) for r in totais]}]
+    rotulos = [nomes.get(r.category_id, "Sem categoria") for r in totais]
+    ctx["rotulos"], ctx["series"] = rotulos, series
     return templates.TemplateResponse(request, "spending.html", ctx)
