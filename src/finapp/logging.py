@@ -1,8 +1,10 @@
 """Logs estruturados sem dados sensíveis (NF15; design, "Observabilidade").
 
-Como usar: a mensagem é um texto fixo e o contexto vai em `extra`, com as chaves da allowlist.
-O filtro reconhece dinheiro, e-mail e UUID em qualquer texto, mas não tem como reconhecer uma
-descrição de transação interpolada na própria mensagem (f-string): não faça isso.
+Chamadores: mensagem em texto fixo (sem f-string, `format` ou concatenação), logger estático
+(`finapp.<módulo>`), número e contexto só em `extra` (chaves de `_EXTRAS`). Nenhum argumento
+é interpolado: cada marcador `%...` vira `[redacted]`. Limite do filtro: no texto fixo ele só
+reconhece UUID, e-mail, valor com `R$` e número com 2 casas; uma descrição embutida no texto
+não é reconhecida, por isso é proibida aos chamadores.
 """
 
 from __future__ import annotations
@@ -20,18 +22,25 @@ from uuid import UUID
 
 REDACTED = "[redacted]"
 
+_SIGN = r"(?:[-+]\s*)?"
 _SENSITIVE = tuple(
     re.compile(p)
     for p in (
-        r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}",  # UUID
-        r"[\w.+-]+(?:@|%40)[\w-]+(?:\.[\w-]+)+",  # e-mail
-        r"R\$\s*-?\d(?:[\d.,]*\d)?",  # valor com R$
-        r"-?\d+(?:[.,]\d{3})*[.,]\d{2}(?!\d)",  # decimal com 2 casas
+        r"[\w.+-]+(?:@|%40)[\w-]+(?:\.[\w-]+)+",  # (b) e-mail
+        r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|[0-9a-fA-F]{32,}",  # (a) UUID
+        _SIGN + r"R\$\s*" + _SIGN + r"\d(?:[\d.,]*\d)?",  # (c) valor com R$
+        _SIGN + r"\d+(?:[.,]\d{3})*[.,]\d{2}(?!\d)",  # (d) número com 2 casas
     )
 )
-_TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,63}")
+# Marcador completo: %[(nome)][flags][largura][.precisão][hlL]tipo
+_MARKER = re.compile(
+    r"%(?:\((?P<key>[^)]*)\))?[#0 +-]*(?P<w>\*|\d+)?(?:\.(?P<p>\*|\d*))?[hlL]?"
+    r"(?P<t>[diouxXeEfFgGcrsa%])"
+)
+_EVENT = re.compile(r"[a-z][a-z0-9_.]{0,63}")
+_STATUS = frozenset({"ok", "error", "partial", "running", "skipped"})
+_EXTRAS = frozenset({"event", "status", "count", "duration_ms", "run_id", "connection_ref"})
 _DONE = object()  # marca de registro já tratado, comparada por identidade
-_EXTRAS = ("event", "run_id", "count", "duration_ms", "status", "connection_ref")
 # Atributos que todo LogRecord tem; o que sobrar no registro veio de `extra`.
 _STANDARD = frozenset(vars(logging.makeLogRecord({}))) | {"message", "asctime", "taskName"}
 
@@ -42,44 +51,49 @@ def _redact(text: str) -> str:
     return text
 
 
-def _safe_arg(value: object) -> object:
-    """Só `int`/`bool` exatos: texto, float e subclasses (com `__str__` próprio) podem vazar."""
-    return value if value is None or type(value) in (int, bool) else REDACTED
-
-
-def _message(record: logging.LogRecord) -> str:
-    if type(record.msg) is not str:  # subclasse de str pode redefinir `%` e `__str__`
+def _message(msg: object, args: object) -> str:
+    """Troca cada marcador por `[redacted]`, sem nunca interpolar nem consultar os argumentos."""
+    if type(msg) is not str:  # subclasse de str pode redefinir `%` e `__str__`
         return REDACTED
-    args: object = record.args
-    if not args:
-        return _redact(record.msg)
-    safe: object
-    if isinstance(args, Mapping):
-        safe = {key: _safe_arg(value) for key, value in args.items()}
+    if not args:  # sem argumentos o logging não interpola: o texto sai como está
+        return _redact(msg)
+    parts, start, used, named = [], 0, 0, False
+    while (i := msg.find("%", start)) >= 0:
+        m = _MARKER.match(msg, i)
+        stars = 0 if m is None else (m["w"] == "*") + (m["p"] == "*")  # `*` consome +1 argumento
+        if m is None or (m["t"] == "%" and m.end() - i != 2) or (m["key"] is not None and stars):
+            return REDACTED  # marcador inválido (`*` só existe no modo posicional)
+        parts += [msg[start:i], "%" if m["t"] == "%" else REDACTED]
+        if m["t"] != "%":
+            named, used = (True, used) if m["key"] is not None else (named, used + 1 + stars)
+        start = m.end()
+    if isinstance(args, Mapping):  # o logging desembrulha um único Mapping
+        fits = (named and not used) or (not named and used == 1)
     else:
-        safe = tuple(_safe_arg(value) for value in record.args or ())
-    try:
-        return _redact(record.msg % safe)
-    except Exception:  # TypeError, KeyError, OverflowError (%c), MemoryError...
-        return f"{_redact(record.msg)} {REDACTED}"
+        fits = type(args) is tuple and not named and used == len(args)
+    return _redact("".join([*parts, msg[start:]])) if fits else REDACTED
 
 
 def _extra_value(key: str, value: object) -> object:
-    if value is None:
-        return None
-    try:  # `str()` chama o `__str__` do objeto, que pode lançar
-        if key == "connection_ref":  # sempre o hash, mesmo que passem o id do provedor
-            return hashlib.sha256(str(value).encode()).hexdigest()[:8]
-        if key == "run_id":  # o nosso `sync_runs.id`: é UUID, mas não é do provedor
-            return value if type(value) is int else str(UUID(str(value)))
-    except Exception:
-        return REDACTED
-    if type(value) is int and key in ("count", "duration_ms", "status"):
-        return value
-    if key == "duration_ms" and type(value) is float and math.isfinite(value):
+    if key == "connection_ref":  # sempre o hash, mesmo que passem o id do provedor
+        try:  # `str()` chama o `__str__` do objeto, que pode lançar
+            return hashlib.sha256(str(value).encode("utf-8")).hexdigest()[:8]
+        except Exception:
+            return REDACTED
+    if type(value) is int:  # tipo exato: nem `bool` nem subclasse (com `__str__` próprio)
+        ok = 100 <= value < 600 if key == "status" else key != "event" and value >= 0
+        return value if ok else REDACTED
+    if type(value) is float and key == "duration_ms" and math.isfinite(value) and value >= 0:
         return round(value)
-    if key in ("event", "status") and type(value) is str and _TOKEN.fullmatch(value):
-        return value if _redact(value) == value else REDACTED
+    if type(value) is str and key == "event" and _EVENT.fullmatch(value):
+        return value if _redact(value) == value else REDACTED  # formatos sensíveis vencem
+    if type(value) is str and key == "status":
+        return value if value in _STATUS else REDACTED
+    if (type(value) is str or type(value) is UUID) and key == "run_id":
+        try:
+            return str(UUID(str(value)))
+        except ValueError:
+            return REDACTED
     return REDACTED
 
 
@@ -92,7 +106,7 @@ def _frames(tb: TracebackType | None) -> str:
 
 
 def _scrub(record: logging.LogRecord) -> None:
-    message = _message(record)
+    message = _message(record.msg, record.args)
     exc = record.exc_info
     if isinstance(exc, tuple) and exc and isinstance(exc[0], type):
         message = f"{message}\n{_frames(exc[2])}{exc[0].__name__}: {REDACTED}"
@@ -103,7 +117,7 @@ def _scrub(record: logging.LogRecord) -> None:
         lines = str(record.stack_info).splitlines()
         record.stack_info = "\n".join(_redact(x) for x in lines if not x.startswith("    "))
     record.name = _redact(str(record.name))  # o modo texto imprime o nome do logger
-    # A chave também é impressa: fora da allowlist (ou se não for texto), vira `[redacted]`.
+    # A chave também é impressa: fora da lista (ou se não for texto), vira `[redacted]`.
     fields = record.__dict__
     extras = {k: v for k, v in fields.items() if k not in _STANDARD}
     for key in extras:
@@ -115,15 +129,6 @@ def _scrub(record: logging.LogRecord) -> None:
             fields[REDACTED] = REDACTED
 
 
-def _scrub_all(record: logging.LogRecord) -> None:
-    """Último recurso, se algo escapou de `_scrub`: nada do registro original sobra."""
-    record.msg, record.args = REDACTED, None
-    record.exc_info = record.exc_text = record.stack_info = None
-    record.name = REDACTED
-    for key in [k for k in record.__dict__ if k not in _STANDARD]:
-        del record.__dict__[key]
-
-
 class RedactingFilter(logging.Filter):
     """Reescreve o registro antes da formatação. Nunca descarta registros nem lança."""
 
@@ -132,8 +137,11 @@ class RedactingFilter(logging.Filter):
             return True
         try:
             _scrub(record)
-        except Exception:
-            _scrub_all(record)
+        except Exception:  # último recurso: nada do registro original sobra
+            for key in [k for k in vars(record) if k not in _STANDARD]:
+                del record.__dict__[key]
+            record.msg, record.args, record.name = REDACTED, None, REDACTED
+            record.exc_info = record.exc_text = record.stack_info = None
         record._redacted = _DONE
         return True
 
@@ -159,11 +167,8 @@ class _TextFormatter(logging.Formatter):
 
 
 def configure(env: str) -> None:
-    """Envia todos os logs para stdout, filtrados: texto em `dev`/`test`, JSON no resto.
-
-    Chame uma vez, no início de cada processo (web, sync e jobs). No web, rode o uvicorn com
-    `log_config=None`, senão ele volta a instalar os próprios handlers, sem o filtro.
-    """
+    """Logs filtrados no stdout: texto em `dev`/`test`, JSON no resto. Uma vez por processo;
+    no web, rode o uvicorn com `log_config=None` (senão ele reinstala handlers sem o filtro)."""
     handler = logging.StreamHandler(sys.stdout)
     handler.addFilter(RedactingFilter())
     handler.setFormatter(

@@ -1,11 +1,12 @@
-"""A-T28: logs estruturados sem dados sensíveis (NF15). Todos os dados aqui são fictícios."""
+"""A-T28b: logs estruturados sem dados sensíveis (NF15). Todos os dados aqui são fictícios."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import logging
-from collections.abc import Callable, Iterator, Mapping
+import re
+from collections.abc import Callable, Iterator
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -16,11 +17,11 @@ from finapp.logging import REDACTED, RedactingFilter, configure
 
 PROVIDER_ID = "3f2b8c1e-9a47-4d2b-8e11-5c7a0d9f1234"
 RUN_ID = UUID("11111111-2222-4333-8444-555555555555")
-EMAIL = "fulana@example.com"
-DESC = "PADARIA FICTICIA LTDA"
-CHAVE = "teste@example.invalid"
-SEGREDOS = ("fulana", "teste@", "example.", "PADARIA", PROVIDER_ID, "literal")
+EMAIL = "fulana@exemplo.test"
+DESC = "PADARIA FICTICIA"
+SEGREDOS = ("fulana", "PADARIA", PROVIDER_ID, RUN_ID.hex, "1200", "120000", "1.234")
 R = REDACTED
+ENVS = ["prod", "dev"]
 log = logging.getLogger("finapp.teste")
 
 
@@ -35,24 +36,28 @@ def _restaura_logging() -> Iterator[None]:
         lg.setLevel(level)
 
 
-def _linha(capsys: pytest.CaptureFixture[str], env: str, emitir: Callable[[], None]) -> str:
-    """Configura dentro do teste (numa fixture, o handler pegaria o stdout do setup)."""
-    configure(env)
+def _saida(capsys: pytest.CaptureFixture[str], env: str, emitir: Callable[[], None]) -> str:
+    configure(env)  # dentro do teste: numa fixture, o handler pegaria o stdout do setup
     emitir()
     saida = capsys.readouterr()
     assert saida.err == ""  # erro dentro do logging vai para o stderr ("--- Logging error ---")
-    (linha,) = saida.out.splitlines()
     for segredo in SEGREDOS:
-        assert segredo not in linha
-    return linha
+        assert segredo not in saida.out
+    return saida.out.rstrip("\n")
 
 
-def _json(capsys: pytest.CaptureFixture[str], emitir: Callable[[], None]) -> dict[str, Any]:
-    saida: dict[str, Any] = json.loads(_linha(capsys, "prod", emitir))
-    return saida
+def _confere(capsys: Any, env: str, emitir: Callable[[], None], mensagem: str, campos: Any) -> None:
+    """Compara a linha inteira: mensagem e campos de `extra`, em JSON (`prod`) ou texto (`dev`)."""
+    linha = _saida(capsys, env, emitir)
+    if env == "prod":
+        base = {"severity": "INFO", "message": mensagem, "event": None, "run_id": None}
+        assert json.loads(linha) == base | campos
+    else:  # "<data> <hora> INFO finapp.teste <mensagem> k=v ..."
+        texto = "".join(f" {k}={v}" for k, v in campos.items())
+        assert linha.split(" ", 2)[2] == f"INFO finapp.teste {mensagem}{texto}"
 
 
-class _IntComTexto(int):
+class _Int(int):
     def __str__(self) -> str:
         return DESC
 
@@ -71,140 +76,124 @@ class _Explode:
     __repr__ = __str__
 
 
-class _MapaQueLanca(Mapping[str, object]):
-    def __getitem__(self, key: str) -> object:
-        raise RuntimeError(DESC)
+MENSAGENS: list[tuple[object, tuple[object, ...], str]] = [
+    ("saldo %d", (120000,), f"saldo {R}"),
+    ("saldo %d reais", ("x",), f"saldo {R} reais"),
+    ("dados %s", ({DESC: 1},), f"dados {R}"),
+    ("dados %r", ({DESC: 1},), f"dados {R}"),
+    ("antes %(ausente)s depois", ({"outro": 1},), f"antes {R} depois"),
+    ("antes %(loja)s depois", ({"loja": DESC},), f"antes {R} depois"),
+    ("%(PADARIA FICTICIA)d", ({DESC: "x"},), R),
+    ("a %s b %s", (1,), R),
+    ("c %*d", (4, 7), f"c {R}"),
+    ("c %*d", (7,), R),
+    ("c %-*.*f fim", (9, 2, 1200), f"c {R} fim"),
+    ("100%% de %s", (EMAIL,), f"100% de {R}"),
+    ("t %s, %s, %s, %d", (EMAIL, DESC, Decimal("12.34"), _Int(5)), f"t {R}, {R}, {R}, {R}"),
+    ("x %(a)s %s", ({"a": 1},), R),  # nomeado misturado com posicional
+    ("x %(a)s", (1, 2), R),  # nomeado sem um único Mapping
+    ("x %(a)*d", ({"a": 1},), R),
+    ("x %y %s", (1,), R),  # marcador inválido
+    ("x %s %", (1,), R),
+    ("x %5% %s", (1,), R),
+    ("sem marcador", (EMAIL,), R),
+    (ValueError(DESC), (), R),  # mensagem que não é `str`
+    (_TextoMalicioso("ok %s"), (1,), R),
+    ("fixo %s %d", (), "fixo %s %d"),  # sem argumentos o logging não interpola
+]
+SENSIVEIS = [
+    "R$ - 1200", "R$ 1.234,56", "R$50", "-R$ 5", "- R$5", "R$-5", "+ R$ 5", "R$+5",
+    "-89,90", "- 89,90", "+1234.56", "1,234.56", "1.234,56", "1234,56",
+    EMAIL, "fulana%40exemplo.test", PROVIDER_ID, PROVIDER_ID.upper(), RUN_ID.hex,
+    RUN_ID.hex.upper(),
+]  # fmt: skip
+MENSAGENS += [(f"pagou {s} na loja", (), f"pagou {R} na loja") for s in SENSIVEIS]
 
-    def __len__(self) -> int:
-        return 1
 
-    def __iter__(self) -> Iterator[str]:
-        raise RuntimeError(DESC)
-
-
-def test_campos_do_json(capsys: pytest.CaptureFixture[str]) -> None:
-    extra = {"event": "sync.end", "run_id": RUN_ID, "count": 3}
-    assert _json(capsys, lambda: log.warning("sync terminou", extra=extra)) == {
-        "severity": "WARNING",
-        "message": "sync terminou",
-        **extra,
-        "run_id": str(RUN_ID),
-    }
+@pytest.mark.parametrize("env", ENVS)
+@pytest.mark.parametrize(("msg", "args", "esperado"), MENSAGENS)
+def test_mensagem_completa(capsys: Any, env: str, msg: Any, args: Any, esperado: str) -> None:
+    emitir = lambda: log.info(msg, *args, extra={"count": 3})  # noqa: E731
+    _confere(capsys, env, emitir, esperado, {"count": 3})
 
 
-SENSIVEIS = ["R$ 1.234,56", "R$50", "-89,90", "1234.56", "1,234.56", EMAIL, "fulana%40example.com"]
+def _hash(valor: str) -> str:
+    return hashlib.sha256(valor.encode("utf-8")).hexdigest()[:8]
 
 
-@pytest.mark.parametrize("sensivel", [*SENSIVEIS, PROVIDER_ID])
-def test_texto_sensivel_na_mensagem(capsys: pytest.CaptureFixture[str], sensivel: str) -> None:
-    saida = _json(capsys, lambda: log.info(f"falhou em {sensivel} agora"))
-    assert saida["message"] == f"falhou em {R} agora"
+EXTRAS: list[tuple[str, object, object]] = [
+    ("event", "sync.run.done", "sync.run.done"),
+    *[("event", v, R) for v in ("total12.34", DESC, "Sync.x", "a" * 65, "x-y", None, 1)],
+    *[("status", v, v) for v in (100, 200, 599, "ok", "error", "partial", "running", "skipped")],
+    *[("status", v, R) for v in (DESC, "OK", 99, 600, True, _Int(200), 200.0)],
+    *[("count", v, v) for v in (0, 3)],
+    *[("count", v, R) for v in (-1, True, _Int(5), 1.5, "3", None)],
+    *[("duration_ms", v, e) for v, e in ((7, 7), (2.5, 2), (12.6, 13), (0.0, 0))],
+    *[("duration_ms", v, R) for v in (-1, -0.5, True, _Int(5), float("nan"), Decimal("1.5"))],
+    ("run_id", 5, 5),
+    *[("run_id", v, str(RUN_ID)) for v in (RUN_ID, str(RUN_ID).upper(), RUN_ID.hex)],
+    *[("run_id", v, R) for v in (True, _Int(5), -1, 1.5, DESC, EMAIL, None)],
+    *[("connection_ref", v, _hash(str(v))) for v in (PROVIDER_ID, 42, None)],
+    ("connection_ref", _Explode(), R),
+]
 
 
-@pytest.mark.parametrize(
-    ("msg", "args", "esperado"),
-    [
-        *[("t %s de %d", (v, 7), f"t {R} de 7") for v in (DESC, EMAIL, 12.5, Decimal("10"))],
-        *[("t %s de %d", (v, 7), f"t {R} de 7") for v in (ValueError(DESC), [DESC])],
-        ("v %s %r %s %s", (_IntComTexto(5), _IntComTexto(6), True, None), f"v {R} '{R}' True None"),
-        ("%(a)s %(b)d", ({"a": {"x": EMAIL}, "b": 3},), f"{R} 3"),
-        ("x %s", (_Explode(),), f"x {R}"),
-        *[(f, (10**30, 1), f"{f} {R}") for f in ("total %.2f", "c %c", "c %*d", "c %(k)s")],
-        (ValueError(DESC), (), R),
-        (_TextoMalicioso("ok %s"), (1,), R),
-        ("%(a)s", (_MapaQueLanca(),), R),  # falha inesperada: o registro inteiro sai redigido
-    ],
-)
-def test_mensagem_e_argumentos(
-    capsys: pytest.CaptureFixture[str], msg: object, args: tuple[object, ...], esperado: str
+@pytest.mark.parametrize("env", ENVS)
+@pytest.mark.parametrize(("campo", "valor", "esperado"), EXTRAS)
+def test_extra_valida_tipo_e_valor(
+    capsys: Any, env: str, campo: str, valor: Any, esperado: Any
 ) -> None:
-    extra = {"description": DESC}
-    assert _json(capsys, lambda: log.info(msg, *args, extra=extra))["message"] == esperado
+    emitir = lambda: log.info("x", extra={campo: valor})  # noqa: E731
+    _confere(capsys, env, emitir, "x", {campo: esperado})
 
 
+@pytest.mark.parametrize("env", ENVS)
 @pytest.mark.parametrize(
     "extra",
-    [
-        {"description": DESC, "amount": 1234, "severity": "segredo", "_redacted": True},
-        {CHAVE: 1, DESC: 2, PROVIDER_ID: 3},
-        {1: DESC},
-        {("tupla", EMAIL): DESC, None: DESC},
-    ],
+    [{"description": DESC}, {"amount": 120000}, {EMAIL: 1}, {"severity": "x", "_redacted": 1}],
 )
-def test_chave_fora_da_allowlist_some_com_o_valor(
-    capsys: pytest.CaptureFixture[str], extra: dict[Any, object]
-) -> None:
-    saida = _json(capsys, lambda: log.info("x", extra=extra))
-    assert saida == {"severity": "INFO", "message": "x", "event": None, "run_id": None, R: R}
-    linha = _linha(capsys, "dev", lambda: log.info("x", extra={"event": "e", **extra}))
-    assert linha.endswith(f" INFO finapp.teste x event=e {R}={R}")
+def test_chave_fora_da_lista_some_com_o_valor(capsys: Any, env: str, extra: Any) -> None:
+    emitir = lambda: log.info("x", extra={"event": "e", **extra})  # noqa: E731
+    _confere(capsys, env, emitir, "x", {"event": "e", R: R})
 
 
-UUID_LETRA = "abcdef12-9a47-4d2b-8e11-5c7a0d9f1234"  # `run_id` aceita UUID: é o nosso
-RUINS = [DESC, "total12.34", UUID_LETRA, {"x": EMAIL}, [EMAIL], _IntComTexto(5), _Explode()]
-RUINS += [_TextoMalicioso("ok"), float("nan"), float("inf"), True, "12", Decimal("1.5")]
-CAMPOS = ["event", "run_id", "count", "duration_ms", "status"]
+@pytest.mark.parametrize("env", ENVS)
+def test_campos_juntos(capsys: pytest.CaptureFixture[str], env: str) -> None:
+    extra = {"event": "sync.run.done", "run_id": RUN_ID, "count": 3, "status": "ok"}
+    emitir = lambda: log.info("sync terminou", extra=extra)  # noqa: E731
+    _confere(capsys, env, emitir, "sync terminou", extra | {"run_id": str(RUN_ID)})
 
 
-@pytest.mark.parametrize(
-    ("campo", "valor"),
-    [(c, v) for c in CAMPOS for v in RUINS if (c, v) != ("run_id", UUID_LETRA)],
-)
-def test_allowlist_tambem_valida_os_valores(
-    capsys: pytest.CaptureFixture[str], campo: str, valor: object
-) -> None:
-    assert _json(capsys, lambda: log.info("x", extra={campo: valor}))[campo] == R
-    assert _linha(capsys, "dev", lambda: log.info("x", extra={campo: valor})).endswith(f"={R}")
-
-
-def test_valores_validos_da_allowlist_passam(capsys: pytest.CaptureFixture[str]) -> None:
-    extra = {"duration_ms": 12.34, "status": "ok", "run_id": str(RUN_ID), "event": None}
-    saida = _json(capsys, lambda: log.info("x", extra=extra))
-    assert (saida["duration_ms"], saida["status"], saida["run_id"]) == (12, "ok", str(RUN_ID))
-    extra = {"duration_ms": 7, "status": 200, "count": 0, "run_id": 5}
-    saida = _json(capsys, lambda: log.info("x", extra=extra))
-    assert {k: saida[k] for k in extra} == extra
-    assert saida["event"] is None
-
-
-@pytest.mark.parametrize("valor", [PROVIDER_ID, _Explode()])
-def test_connection_ref_vira_hash_curto(capsys: pytest.CaptureFixture[str], valor: object) -> None:
-    esperado = hashlib.sha256(PROVIDER_ID.encode()).hexdigest()[:8] if valor == PROVIDER_ID else R
-    saida = _json(capsys, lambda: log.info("x", extra={"connection_ref": valor}))
-    assert saida["connection_ref"] == esperado
-
-
-def test_traceback_e_stack_sem_texto_causa_nem_codigo(capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("env", ENVS)
+def test_excecao_e_stack_so_com_tipo_arquivo_linha_e_funcao(capsys: Any, env: str) -> None:
     def emitir() -> None:
         try:
             try:
                 raise ValueError(EMAIL)
             except ValueError as causa:
-                raise KeyError(f"{DESC} {EMAIL}") from causa  # literal@example.com
+                raise KeyError(f"{DESC} {EMAIL}") from causa  # fulana PADARIA
         except KeyError:
-            log.exception("sync falhou", stack_info=True)  # literal@example.com PADARIA
+            log.exception("sync falhou", stack_info=True)  # fulana PADARIA
 
-    mensagem = str(_json(capsys, emitir)["message"])
-    assert mensagem.startswith("sync falhou\n")
-    assert mensagem.count("emitir") == 2
-    assert f"KeyError: {R}\nStack (most recent call last):" in mensagem
-    assert not any(t in mensagem for t in ("ValueError", "raise ", "log.exception"))
+    saida = _saida(capsys, env, emitir)
+    mensagem = json.loads(saida)["message"] if env == "prod" else saida.split(" ", 4)[4]
+    frame = r'\n  File "[^"\n]+", line \d+, in [^\n]+'
+    esperado = rf"sync falhou{frame}\nKeyError: {re.escape(R)}\nStack \(most recent call last\):"
+    assert re.fullmatch(f"{esperado}({frame})+", mensagem)
+    assert mensagem.count("in emitir") == 2
+
+
+def test_nome_do_logger_e_redigido(capsys: pytest.CaptureFixture[str]) -> None:
+    linha = _saida(capsys, "dev", lambda: logging.getLogger(f"finapp.{EMAIL}").info("x"))
+    assert linha.split(" ", 2)[2] == f"INFO {R} x"
 
 
 def test_uvicorn_passa_pelo_filtro(capsys: pytest.CaptureFixture[str]) -> None:
     uvicorn = logging.getLogger("uvicorn.access")
     uvicorn.addHandler(logging.StreamHandler())
     uvicorn.propagate = False
-    saida = _json(capsys, lambda: uvicorn.warning("GET %s %d", f"/x?email={EMAIL}", 200))
-    assert saida["message"] == f"GET {R} 200"
-
-
-def test_dev_e_texto_redigido_e_configure_nao_duplica(capsys: pytest.CaptureFixture[str]) -> None:
-    configure("dev")
-    linha = _linha(capsys, "dev", lambda: log.info("oi %s", EMAIL, extra={"event": "teste"}))
-    assert linha.endswith(f" INFO finapp.teste oi {R} event=teste")
-    linha = _linha(capsys, "dev", lambda: logging.getLogger(f"finapp.{EMAIL}").info("x"))
-    assert linha.endswith(f" INFO {R} x")  # o nome do logger também é impresso
+    saida = _saida(capsys, "prod", lambda: uvicorn.warning("GET %s %d", f"/x?e={EMAIL}", 200))
+    assert json.loads(saida)["message"] == f"GET {R} {R}"
 
 
 def test_registro_ja_filtrado_nao_e_reprocessado() -> None:
