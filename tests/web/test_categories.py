@@ -1,0 +1,158 @@
+"""Tela Categorias (A-T19; R6): criar, renomear, arquivar e juntar, com repositório simulado."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import datetime
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from psycopg.errors import UniqueViolation
+
+from finapp.db.repos import categories as repo
+from finapp.web import deps
+from finapp.web.routes import categories as rota
+
+FALLBACK = uuid4()
+
+
+class Conn:
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        yield
+
+
+class Banco:
+    """Categorias em memória, com as regras do repositório real (nome único sem caixa)."""
+
+    def __init__(self) -> None:
+        self.cats: dict[UUID, repo.Category] = {}
+        self.chamadas: list[tuple[str, tuple[Any, ...]]] = []
+        self.add("Outros", FALLBACK)
+        self.mercado, self.comida = self.add("Mercado").id, self.add("Comida").id
+
+    def add(self, nome: str, id: UUID | None = None) -> repo.Category:
+        if any(c.name.lower() == nome.lower() for c in self.cats.values()):
+            raise UniqueViolation()
+        c = repo.Category(
+            id=id or uuid4(), user_id=uuid4(), name=nome, is_default=False,
+            default_key=None, merged_into=None, archived_at=None,
+        )  # fmt: skip
+        self.cats[c.id] = c
+        return c
+
+    def ativas(self, *ids: UUID) -> bool:
+        return all(i in self.cats and self.cats[i].archived_at is None for i in ids)
+
+    def list_categories(self, conn: Any, include_archived: bool = False) -> list[repo.Category]:
+        return sorted(self.cats.values(), key=lambda c: c.name.lower())
+
+    def create_category(self, conn: Any, name: str) -> repo.Category:
+        self.chamadas.append(("criar", (name,)))
+        return self.add(name)
+
+    def rename_category(self, conn: Any, id: UUID, name: str) -> bool:
+        if id not in self.cats:
+            return False
+        if any(c.name.lower() == name.lower() and c.id != id for c in self.cats.values()):
+            raise UniqueViolation()
+        self.cats[id] = self.cats[id].model_copy(update={"name": name})
+        return True
+
+    def archive_category(self, conn: Any, id: UUID) -> bool:
+        if id == FALLBACK:
+            raise ValueError("fallback")
+        self.cats[id] = self.cats[id].model_copy(update={"archived_at": datetime.now()})
+        return True
+
+    def merge_categories(self, conn: Any, origem: UUID, destino: UUID) -> None:
+        self.chamadas.append(("juntar", (origem, destino)))
+        if origem == destino or not self.ativas(origem, destino):
+            raise LookupError("inválida")
+        self.cats[origem] = self.cats[origem].model_copy(
+            update={"archived_at": datetime.now(), "merged_into": destino}
+        )
+
+
+@pytest.fixture
+def banco(monkeypatch: pytest.MonkeyPatch) -> Banco:
+    b = Banco()
+    for nome in ("list_categories", "create_category", "rename_category"):
+        monkeypatch.setattr(repo, nome, getattr(b, nome))
+    monkeypatch.setattr(repo, "archive_category", b.archive_category)
+    monkeypatch.setattr(repo, "merge_categories", b.merge_categories)
+    return b
+
+
+@pytest.fixture
+def client(banco: Banco) -> TestClient:
+    app = FastAPI()
+    app.include_router(rota.router)
+    app.dependency_overrides[deps.db_session] = lambda: Conn()
+    return TestClient(app, follow_redirects=False)
+
+
+def _post(client: TestClient, url: str, **form: str) -> Any:
+    return client.post(url, data=form)
+
+
+def test_listar_mostra_ativas_e_arquivadas(client: TestClient, banco: Banco) -> None:
+    banco.archive_category(None, banco.comida)
+    r = client.get("/categorias")
+    assert r.status_code == 200
+    assert "Mercado" in r.text
+    assert "<h2>Arquivadas</h2>" in r.text
+
+
+def test_criar_e_nome_unico_sem_caixa(client: TestClient, banco: Banco) -> None:
+    assert _post(client, "/categorias", name="  Lazer  ").status_code == 303
+    assert "Lazer" in [c.name for c in banco.cats.values()]
+    r = _post(client, "/categorias", name="LAZER")
+    assert r.status_code == 409
+    assert "Já existe" in r.text
+    assert _post(client, "/categorias", name="   ").status_code == 422
+    assert _post(client, "/categorias", name="x" * 81).status_code == 422
+
+
+def test_nome_e_escapado(client: TestClient, banco: Banco) -> None:
+    _post(client, "/categorias", name="<b>x</b>")
+    assert "<b>x</b>" not in client.get("/categorias").text
+
+
+def test_renomear(client: TestClient, banco: Banco) -> None:
+    assert (
+        _post(client, f"/categorias/{banco.mercado}/renomear", name="Supermercado").status_code
+        == 303
+    )
+    assert banco.cats[banco.mercado].name == "Supermercado"
+    assert _post(client, f"/categorias/{banco.mercado}/renomear", name="comida").status_code == 409
+    assert _post(client, f"/categorias/{uuid4()}/renomear", name="Novo").status_code == 404
+
+
+def test_arquivar_e_fallback(client: TestClient, banco: Banco) -> None:
+    assert _post(client, f"/categorias/{banco.comida}/arquivar").status_code == 303
+    assert banco.cats[banco.comida].archived_at is not None
+    assert _post(client, f"/categorias/{FALLBACK}/arquivar").status_code == 409
+
+
+def test_juntar_move_e_arquiva_a_origem(client: TestClient, banco: Banco) -> None:
+    r = _post(client, f"/categorias/{banco.mercado}/juntar", destino=str(banco.comida))
+    assert r.status_code == 303
+    assert banco.chamadas[-1] == ("juntar", (banco.mercado, banco.comida))
+    assert banco.cats[banco.mercado].archived_at is not None
+    assert banco.cats[banco.mercado].merged_into == banco.comida
+
+
+@pytest.mark.parametrize("destino", ["", "lixo", "self", "arquivada", "outro-usuario"])
+def test_juntar_invalido(client: TestClient, banco: Banco, destino: str) -> None:
+    banco.archive_category(None, banco.comida)
+    valor = {"self": str(banco.mercado), "arquivada": str(banco.comida)}.get(
+        destino, str(uuid4()) if destino == "outro-usuario" else destino
+    )
+    r = _post(client, f"/categorias/{banco.mercado}/juntar", destino=valor)
+    assert r.status_code == 422
+    assert banco.cats[banco.mercado].archived_at is None
