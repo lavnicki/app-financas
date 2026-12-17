@@ -10,13 +10,13 @@
 ```
 A-T0 (antes do próximo merge: CI dos gates e dono delegado)
 A-T1 → A-T2a → A-T2b → A-T2c → A-T2d → A-T3a → A-T3b → A-T3b2 → A-T3c → A-T3d → A-T3e → A-T3e2 → A-T3f → A-T3g → A-T3g2 → A-T4
-A-T1 → A-T5 → A-T6 → A-T7
+A-T1 → A-T5 → A-T6 → A-T7b → A-T7c
 A-T5 → (A-T9 ∥ A-T10 ∥ A-T11 ∥ A-T12)      # regras puras, todas em paralelo
-A-T3g, A-T6, A-T7, A-T9..A-T12 → A-T13 → A-T14
+A-T3g, A-T6, A-T7c, A-T9..A-T12 → A-T13 → A-T14
 A-T3g + A-T12 → A-T15 → (A-T16 ∥ A-T17 ∥ A-T19 ∥ A-T20);  A-T17 → A-T18 → A-T21
-A-T12 → A-T18;  A-T6 + A-T7 → A-T20
+A-T12 → A-T18;  A-T6 + A-T7c → A-T20
 A-T1 → A-T22 → A-T23 → A-T24
-A-T23 + A-T24 + A-T16 + A-T13 + A-T30 → A-T25 (human) → A-T8 (human, + A-T7) → A-T26 (human, + A-T13, A-T14, A-T20, A-T21)
+A-T23 + A-T24 + A-T16 + A-T13 + A-T30 → A-T25 (human) → A-T8 (human, + A-T7c) → A-T26 (human, + A-T13, A-T14, A-T20, A-T21)
 A-T13 + A-T23 → A-T27
 A-T1 → A-T28b (cedo: as tarefas seguintes usam o logger)
 A-T4 → A-T30;  A-T13 + A-T15 + A-T16 + A-T30 → A-T29
@@ -190,7 +190,7 @@ A-T4 → A-T30;  A-T13 + A-T15 + A-T16 + A-T30 → A-T29
   - files: criar `src/finapp/providers/__init__.py`, `src/finapp/providers/base.py`, `tests/providers/test_base.py`
   - inputs/outputs (Pydantic, `frozen=True`):
     - `ProviderItem(id: str, institution: str, status: Literal["ok","login_error","outdated","error"], updated_at: datetime | None)`
-    - `ProviderAccount(id: str, item_id: str, kind: Literal["checking","credit_card","loan","investment","other"], name: str, balance: Decimal | None, credit_limit: Decimal | None)` (`balance` nulo: o provedor não informou o saldo; a conversão da A-T7 e o `upsert_account` preservam `None`, e a A-T16 marca o total como parcial)
+    - `ProviderAccount(id: str, item_id: str, kind: Literal["checking","credit_card","loan","investment","other"], name: str, balance: Decimal | None, credit_limit: Decimal | None)` (`balance` nulo: o provedor não informou o saldo; a conversão da A-T7c e o `upsert_account` preservam `None`, e a A-T16 marca o total como parcial)
     - `ProviderTransaction(id: str, account_id: str, date: date, amount: Decimal, description: str, category: str | None, status: Literal["pending","posted"], installment_no: int | None, installment_total: int | None, bill_id: str | None)`, em que `amount < 0` é saída **para todos os tipos de conta** (o adapter normaliza o sinal).
     - `ProviderBill(id: str, account_id: str, close_date: date | None, due_date: date, total: Decimal)`
     - `ProviderLoan(id: str, account_id: str | None, outstanding: Decimal | None, installment_amount: Decimal | None, installments_paid: int | None, installments_total: int | None, end_date: date | None)`
@@ -209,17 +209,27 @@ A-T4 → A-T30;  A-T13 + A-T15 + A-T16 + A-T30 → A-T29
   - do not touch: `base.py`
   - done when: `FakeProvider` devolve os modelos neutros com sinais corretos (saída negativa no cartão) — test: `pytest tests/providers/test_fake.py -q`
 
-- [ ] **A-T7 `PluggyProvider` (HTTP) + testes de contrato** — covers [R1, R2, R4, NF1, NF3, ADR-03] — tier: standard — (depends on A-T6: usa `pluggy_mapping` e as fixtures)
-  - files: criar `src/finapp/providers/pluggy.py`, `tests/providers/test_pluggy_contract.py`
+- [x] **A-T7 `PluggyProvider` (HTTP) + testes de contrato** — substituída pela A-T7b e pela A-T7c (2026-12-17, decisão delegada: três `CHANGES_REQUESTED` no #107, que chegou a 400 linhas, e os ciclos 2 e 3 divergiram sobre esperas longas do `Retry-After`).
+
+- [ ] **A-T7b `PluggyProvider`: cliente HTTP e transações** — covers [R2, NF1, NF3, ADR-03] — tier: standard — (depends on A-T6: usa `pluggy_mapping` e as fixtures)
+  - files: criar `src/finapp/providers/pluggy.py`, `tests/providers/test_pluggy_contract.py` (o PR parte do branch da A-T7, `lavnicki/t-07`, e deixa as outras rotas para a A-T7c)
   - inputs/outputs:
-    - `PluggyProvider(client_id: str, client_secret: str, base_url: str = "https://api.pluggy.ai")`: `POST /auth` → `apiKey`, reutilizado até expirar (não autenticar por chamada; limite do `/auth`); transações por `GET /v2/transactions?accountId&dateFrom` com cursor: cada resposta traz `results` e `next` (a query pronta da página seguinte, com `after`), e o laço segue o `next` até `null` (páginas fixas de 500, sem `page`/`pageSize`). A rota antiga paginada por número, `GET /transactions`, foi descontinuada pela Pluggy e sai do ar em 2026-12-31: não usar; `GET /items/{id}`, `GET /accounts?itemId`, `GET /bills?accountId`, `GET /loans?itemId`, `POST /connect_token` com `clientUserId`, `DELETE /items/{id}`. Conversão via `pluggy_mapping`.
-    - HTTP 429: respeitar `Retry-After` com até 3 tentativas. Timeout de 30 s. Mensagens de erro **sem** ids, valores ou descrições.
-    - Contrato: `respx` simula a Pluggy devolvendo as fixtures de A-T6 e verifica rotas, a paginação por cursor (o teste divide os `results` da fixture em duas páginas: a 1ª com `next` apontando para a 2ª, a 2ª com `next: null`; a URL da 2ª requisição leva o `after`), reuso da `apiKey` e tratamento do 429.
+    - `PluggyProvider(client_id: str, client_secret: str, base_url: str = "https://api.pluggy.ai", *, sleep=time.sleep, now=<relógio UTC>)` (`sleep` e `now` injetáveis para os testes): `POST /auth` → `apiKey`, reutilizado até expirar (não autenticar por chamada). Timeout de 30 s.
+    - `list_transactions(account_id, since)`: `GET /v2/transactions?accountId&dateFrom` com cursor. Cada resposta tem de trazer o campo `next`: o valor JSON `null` encerra a busca; um texto não vazio que começa com `?` e cuja query tem `after` não vazio e o mesmo `accountId` é a próxima página (o laço segue o `next` como veio). Qualquer outra coisa (campo ausente, `""`, outro tipo, outro `accountId`, ou um cursor já visitado nesta busca) é `PluggyError`: nunca devolve resultado parcial.
+    - **HTTP 429:** no máximo 3 tentativas por requisição. A espera é o `Retry-After` (segundos inteiros ≥ 0 ou data HTTP; data no passado = 0); ausente ou inválido = 1 s. Se a espera for até 300 s, chama `sleep(espera)` e tenta de novo; acima de 300 s, `PluggyError` sem esperar. O 3º 429 seguido é `PluggyError`.
+    - **Erros:** toda falha (HTTP, timeout, JSON, conversão de modelo, `next` inválido) vira `PluggyError` com mensagem fixa, sem ids, valores, URLs ou descrições, e sem encadeamento visível (`raise ... from None`). Os registros dos loggers `httpx` e `httpcore` não saem com URL, id ou cursor (filtro no módulo; teste com `caplog` em `INFO`).
   - follow: ADR-03; NF3
   - do not touch: `base.py`, `fake.py`
-  - done when: os testes de contrato passam sem rede; uma conta com `balance` nulo no JSON vira `ProviderAccount(balance=None)` sem erro — test: `pytest tests/providers/test_pluggy_contract.py -q`
+  - done when: os testes de contrato (`respx`, sem rede) cobrem: reuso da `apiKey`; duas páginas de transações a partir da fixture (respostas finitas; confere os parâmetros completos das duas requisições, a 2ª com `after`; a lista retornada tem os ids das duas páginas, na ordem e sem duplicação, follow-up #102); `next` ausente, `""` e cursor repetido → `PluggyError`; 429 → 200 com `Retry-After: 120` (espera simulada de 120 s), com data HTTP, com `Retry-After: 301` (erro sem esperar) e três 429 seguidos; resposta 200 com campo inválido → `PluggyError` sem o valor na mensagem nem na cadeia; `caplog` sem o id fictício — test: `pytest tests/providers/test_pluggy_contract.py -q`
 
-- [ ] **A-T8 Dump de estrutura com a conta real (RK2)** — covers [RK2, Q2] — tier: human — (depends on A-T25, A-T7)
+- [ ] **A-T7c `PluggyProvider`: itens, contas, faturas, empréstimos e Connect** — covers [R1, R4, NF1, NF3, ADR-03] — tier: standard — (depends on A-T7b)
+  - files: editar `src/finapp/providers/pluggy.py`; criar `tests/providers/test_pluggy_routes.py`
+  - inputs/outputs: sobre o cliente da A-T7b (mesma autenticação, 429 e erros): `get_item` (`GET /items/{id}`), `list_accounts` (`GET /accounts?itemId`), `list_bills` (`GET /bills?accountId`), `list_loans` (`GET /loans?itemId`), `create_connect_token(client_user_id)` (`POST /connect_token` com `clientUserId`), `delete_item` (`DELETE /items/{id}`). Conversão via `pluggy_mapping`. Uma lista que venha paginada (`totalPages` > 1) é `PluggyError` em vez de resultado parcial.
+  - follow: ADR-03; NF3
+  - do not touch: `base.py`, `fake.py`
+  - done when: cada rota contra as fixtures da A-T6 com `respx`, sem rede; uma conta com `balance` nulo no JSON vira `ProviderAccount(balance=None)` sem erro; uma lista com `totalPages: 2` dá `PluggyError` — test: `pytest tests/providers/test_pluggy_routes.py -q`
+
+- [ ] **A-T8 Dump de estrutura com a conta real (RK2)** — covers [RK2, Q2] — tier: human — (depends on A-T25, A-T7c)
   - files: criar `src/finapp/providers/shape.py`, `tests/providers/test_shape.py`; editar `src/finapp/cli.py` (`dump-shape`) e `tests/test_smoke.py` (só a expectativa deste comando: sai da lista de "não implementado" e ganha um teste do comportamento; os outros comandos continuam cobertos) (**a parte de código é `standard`, feita antes por um agente**); a execução com dados reais é do dono
   - inputs/outputs:
     - Função pura `shape(obj) -> obj`, que troca todo valor folha pelo nome do tipo (`"str"`, `"int"`, `"float"`, `"bool"`, `"null"`) mantendo chaves e listas (lista → um elemento de exemplo). CLI `finapp dump-shape --out dump-shape/`, que usa o `PluggyProvider` com as credenciais do dono e grava só a forma de cada endpoint (`dump-shape/` está no `.gitignore`).
@@ -264,7 +274,7 @@ A-T4 → A-T30;  A-T13 + A-T15 + A-T16 + A-T30 → A-T29
 
 ## Sincronização e alertas
 
-- [ ] **A-T13 Rodada de sincronização** — covers [R2, R3, R4, R5, R7, R8, R9, NF6, NF8, NF12, ADR-04] — tier: strong — (depends on A-T3g, A-T6, A-T7, A-T9, A-T10, A-T11, A-T12)
+- [ ] **A-T13 Rodada de sincronização** — covers [R2, R3, R4, R5, R7, R8, R9, NF6, NF8, NF12, ADR-04] — tier: strong — (depends on A-T3g, A-T6, A-T7c, A-T9, A-T10, A-T11, A-T12)
   - files: criar `src/finapp/sync/__init__.py`, `src/finapp/sync/runner.py`, `src/finapp/sync/seed.py`, `tests/sync/test_runner.py` (unitários), `tests/db/test_sync_runner.py` (os cenários com Postgres); editar `src/finapp/cli.py` (`sync [--connection ID] [--provider fake|pluggy]`) e `tests/test_smoke.py` (só a expectativa deste comando: sai da lista de "não implementado" e ganha um teste do comportamento; os outros comandos continuam cobertos)
   - inputs/outputs:
     - `run(provider: DataProvider, today: date) -> RunStats`, seguindo os passos 1–6 de `design.md` → "Rodada de sincronização". O job conecta como `finapp_sync` (`FINAPP_DB_URL` = secret `db-url-sync`): lista os usuários com `users.sync_user_ids` em `system_session` e processa cada um em `user_session`, chamando `categories.lock_categorization(conn)` (A-T3e) no início da transação do usuário, antes de ler regras, mapas e transações. Só pula a importação de um item (passo 1) se a conexão já tiver `last_success_at`, **não** tiver episódio de erro aberto (`error_since` nulo) **e** o `updated_at` do provedor for conhecido e igual ao `provider_updated_at` gravado por `mark_success` na última importação bem-sucedida; na dúvida, importa. Janela: 1ª vez = `today − 365 dias`; depois, `last_success_at − 10 dias`. Transação ausente no provedor dentro da janela → `removed_at`. Ignorar contas `investment`/`other`. Uma transação que traz o identificador da fatura antes de a fatura aparecer recebe em `bill_id` o UUID de `accounts.ensure_bill` (nunca o id externo, que a FK da 0002 recusa). Ao gravar cada fatura, lê antes a versão local (`list_bills`); se `close_date` ou `due_date` mudou, inclusive de nulo para preenchido (a 1ª chegada da fatura reservada), busca as transações vinculadas com `transactions.list_by_bill` (mesmo as fora da janela, que o provedor não devolveu de novo), recalcula a competência com `set_derived` e aplica a elas a mesma redecisão automática e a mesma reconciliação de compras das transações do lote. Depois de listar as contas e os empréstimos da conexão com sucesso, chama `accounts.mark_missing_accounts` com os ids de conta recebidos (inclusive as sintéticas `loan:<id>` dos empréstimos sem conta) e `accounts.mark_missing_loans` com os ids de empréstimo recebidos. Empréstimo sem `account_id` no provedor: cria (`upsert_account`) uma conta local `kind='loan'` com `provider_account_id = 'loan:<id do empréstimo>'`, estável entre rodadas, e grava o empréstimo nela. O `upsert_loan` acha o empréstimo pela conexão e pelo id do provedor, então mudar de conta real para a sintética (ou o inverso) move a mesma linha, sem duplicar a dívida (R14). Cada conexão num **savepoint próprio** (`conn.transaction()` aninhado) dentro de `try/except`: num erro (inclusive de SQL), o savepoint é desfeito, `mark_error` grava a mensagem genérica e as outras conexões do usuário seguem.
@@ -315,7 +325,7 @@ A-T4 → A-T30;  A-T13 + A-T15 + A-T16 + A-T30 → A-T29
   - inputs/outputs: CRUD; `POST /categorias/{a}/juntar` (form `destino=b`) move, numa transação, as transações, as regras e o mapa do usuário de A para B e arquiva A. Nomes únicos por usuário, sem diferenciar maiúsculas.
   - done when: juntar move tudo e A fica arquivada — test: `pytest tests/web/test_categories.py -q`
 
-- [ ] **A-T20 Tela Conexões + fluxo do Pluggy Connect** — covers [R1, R3, R5] — tier: standard — (depends on A-T15, A-T6, A-T7) — [parallel with A-T16…A-T19]
+- [ ] **A-T20 Tela Conexões + fluxo do Pluggy Connect** — covers [R1, R3, R5] — tier: standard — (depends on A-T15, A-T6, A-T7c) — [parallel with A-T16…A-T19]
   - files: criar `src/finapp/web/routes/connections.py`, `src/finapp/web/templates/connections.html`, `src/finapp/web/static/connect.js`, `tests/web/test_connections.py`
   - inputs/outputs: `GET /conexoes` lista as conexões (instituição, status, `last_success_at`, erro genérico). `POST /conexoes/token` → `create_connect_token(client_user_id=str(user.id))` → JSON com o token. `connect.js` abre o widget oficial `pluggy-connect` (script versionado em `static/`; conferir o nome do pacote/arquivo na doc da Pluggy) e, no `onSuccess`, faz `POST /conexoes` com o `itemId`, que grava `connections` para o usuário atual. A tela mostra "Dados atualizados 1x por dia pelo provedor" (R3).
   - done when: com o provider fake, o POST do itemId cria a conexão do usuário certo; o token não aparece em logs — test: `pytest tests/web/test_connections.py -q`
@@ -412,7 +422,7 @@ A-T4 → A-T30;  A-T13 + A-T15 + A-T16 + A-T30 → A-T29
 
 ## Contagem por tier (E1)
 - light: 2 (A-T1, A-T22)
-- standard: 15 (A-T5, A-T6, A-T7, A-T9, A-T12, A-T14, A-T16, A-T17, A-T18, A-T19, A-T20, A-T21, A-T24, A-T27, A-T29)
+- standard: 16 (A-T5, A-T6, A-T7b, A-T7c, A-T9, A-T12, A-T14, A-T16, A-T17, A-T18, A-T19, A-T20, A-T21, A-T24, A-T27, A-T29)
 - strong: 23 (A-T0, A-T2a, A-T2b, A-T2c, A-T2d, A-T3a, A-T3b, A-T3b2, A-T3c, A-T3d, A-T3e, A-T3e2, A-T3f, A-T3g, A-T3g2, A-T4, A-T10, A-T11, A-T13, A-T15, A-T23, A-T28b, A-T30)
 - human: 3 (A-T8 execução, A-T25, A-T26)
 
