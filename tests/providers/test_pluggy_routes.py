@@ -53,6 +53,28 @@ def test_id_com_barra_nao_muda_o_caminho(
     assert rota.calls.last.request.url.raw_path == b"/items/a%2F..%2Fb"
 
 
+@pytest.mark.parametrize("item_id", ["", ".", ".."])
+def test_get_item_recusa_id_que_o_httpx_normaliza(
+    pluggy: respx.MockRouter, provider: PluggyProvider, item_id: str
+) -> None:
+    rota = pluggy.route().respond(json=_json("item.json"))
+    with pytest.raises(PluggyError, match="id de item inválido"):
+        provider.get_item(item_id)
+    assert rota.call_count == 0
+    assert pluggy.calls.call_count == 0
+
+
+@pytest.mark.parametrize("item_id", ["", ".", ".."])
+def test_delete_item_recusa_id_que_o_httpx_normaliza(
+    pluggy: respx.MockRouter, provider: PluggyProvider, item_id: str
+) -> None:
+    rota = pluggy.route().respond(204)
+    with pytest.raises(PluggyError, match="id de item inválido"):
+        provider.delete_item(item_id)
+    assert rota.call_count == 0
+    assert pluggy.calls.call_count == 0
+
+
 def test_list_accounts(pluggy: respx.MockRouter, provider: PluggyProvider) -> None:
     rota = pluggy.get("/accounts").respond(json=_json("accounts.json"))
     contas = provider.list_accounts(ITEM)

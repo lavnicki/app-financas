@@ -131,7 +131,7 @@ class PluggyProvider:
         raise AssertionError  # pragma: no cover
 
     def get_item(self, item_id: str) -> ProviderItem:
-        corpo = self._enviar("GET", f"/items/{quote(item_id, safe='')}")
+        corpo = self._enviar("GET", _caminho_item(item_id))
         return _converter(partial(to_item, corpo))
 
     def list_accounts(self, item_id: str) -> list[ProviderAccount]:
@@ -154,17 +154,18 @@ class PluggyProvider:
         return token
 
     def delete_item(self, item_id: str) -> None:
-        self._enviar("DELETE", f"/items/{quote(item_id, safe='')}", vazio_ok=True)
+        self._enviar("DELETE", _caminho_item(item_id), vazio_ok=True)
 
     def list_transactions(self, account_id: str, since: dt.date) -> list[ProviderTransaction]:
         """`GET /v2/transactions` com cursor: segue o `next` até `null` (ADR-03)."""
         url = "/v2/transactions"
+        destino = f"{str(self._http.base_url).rstrip('/')}{url}"
         params: dict[str, str] | None = {"accountId": account_id, "dateFrom": since.isoformat()}
         saida: list[ProviderTransaction] = []
         visitados: set[str] = set()
         while True:
             corpo = self._enviar("GET", url, params=params)
-            txs, proxima, after = _converter(partial(_pagina, corpo, account_id))
+            txs, proxima, after = _converter(partial(_pagina, corpo, account_id, destino))
             saida.extend(txs)
             if proxima is None or after is None:
                 return saida
@@ -172,6 +173,13 @@ class PluggyProvider:
                 raise PluggyError("Pluggy: cursor de paginação repetido")
             visitados.add(after)
             url, params = f"/v2/transactions{proxima}", None
+
+
+def _caminho_item(item_id: str) -> str:
+    """`/items/<id>`; id vazio, `.` ou `..` seriam normalizados pelo httpx para outra rota."""
+    if item_id in ("", ".", ".."):
+        raise PluggyError("Pluggy: id de item inválido")
+    return f"/items/{quote(item_id, safe='')}"
 
 
 def _espera(retry_after: str | None, agora: dt.datetime) -> float:
@@ -207,7 +215,7 @@ def _lista[T](corpo: Json, converter: Callable[[Json], T]) -> list[T]:
 
 
 def _pagina(
-    corpo: Json, account_id: str
+    corpo: Json, account_id: str, destino: str
 ) -> tuple[list[ProviderTransaction], str | None, str | None]:
     """Converte uma página; valida o `next` antes de qualquer nova chamada."""
     brutos = corpo["results"]
@@ -219,7 +227,7 @@ def _pagina(
         return txs, None, None
     if not isinstance(proxima, str) or not proxima.startswith("?"):
         raise TypeError
-    httpx.URL(proxima)  # o httpx recusa cursor grande demais: formato, não rede
+    httpx.URL(f"{destino}{proxima}")  # a URL do próximo pedido, não só a query: formato, não rede
     partes = urlsplit(proxima)
     if partes.scheme or partes.netloc or partes.path or partes.fragment:
         raise ValueError

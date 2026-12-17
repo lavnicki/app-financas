@@ -248,3 +248,14 @@ def test_excecao_ao_enviar_vira_erro_de_rede_sem_o_id(
     pluggy.get(TX).mock(side_effect=httpx.ConnectTimeout("acc-fictica-7"))
     erro = _falha(provider, REDE)
     assert "acc-fictica-7" not in "".join(traceback.format_exception(erro))
+
+
+def test_cursor_valido_so_o_prefixo_estoura_o_limite_da_url(
+    pluggy: respx.MockRouter, provider: PluggyProvider
+) -> None:
+    proximo = CONTA + "&after="
+    proximo += "a" * (65530 - len(proximo))
+    httpx.URL(proximo)  # sozinho cabe no limite do httpx
+    rota = pluggy.get(TX).mock(side_effect=[_pag(proximo)])
+    _falha(provider, FORMATO)
+    assert rota.call_count == 1
