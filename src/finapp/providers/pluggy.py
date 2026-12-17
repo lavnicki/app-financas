@@ -96,10 +96,7 @@ class PluggyProvider:
                 json={"clientId": self._client_id, "clientSecret": self._client_secret},
                 auth=False,
             )
-            chave = corpo.get("apiKey") if isinstance(corpo, dict) else None
-            if not isinstance(chave, str):
-                raise PluggyError("Pluggy: resposta de autenticação sem apiKey")
-            self._api_key = chave
+            self._api_key = _texto(corpo, "apiKey")
             self._expira_em = agora + VALIDADE_API_KEY_S
         return self._api_key
 
@@ -135,13 +132,17 @@ class PluggyProvider:
         url = "/v2/transactions"
         params: dict[str, str] | None = {"accountId": account_id, "dateFrom": since.isoformat()}
         saida: list[ProviderTransaction] = []
+        visitados: set[str] = set()
         while True:
             corpo = self._enviar("GET", url, params=params)
             txs, proxima = _converter(partial(_pagina, corpo))
             saida.extend(txs)
-            if not proxima:
+            if proxima is None:
                 return saida
-            url = f"/v2/transactions?{_query(proxima)}"
+            if proxima in visitados:
+                raise PluggyError("Pluggy: cursor de paginação repetido")
+            visitados.add(proxima)
+            url = f"/v2/transactions?{proxima}"
             params = None
 
     def list_bills(self, account_id: str) -> list[ProviderBill]:
@@ -154,13 +155,17 @@ class PluggyProvider:
 
     def create_connect_token(self, client_user_id: str) -> str:
         corpo = self._enviar("POST", "/connect_token", json={"clientUserId": client_user_id})
-        token = corpo.get("accessToken") if isinstance(corpo, dict) else None
-        if not isinstance(token, str):
-            raise PluggyError("Pluggy: resposta sem accessToken")
-        return token
+        return _texto(corpo, "accessToken")
 
     def delete_item(self, item_id: str) -> None:
         self._enviar("DELETE", f"/items/{item_id}")
+
+
+def _texto(corpo: Any, campo: str) -> str:
+    valor = corpo.get(campo) if isinstance(corpo, dict) else None
+    if not isinstance(valor, str):
+        raise PluggyError("Pluggy: resposta sem o campo esperado")
+    return valor
 
 
 def _espera(retry_after: str | None, agora: dt.datetime) -> float:
@@ -178,10 +183,12 @@ def _espera(retry_after: str | None, agora: dt.datetime) -> float:
 
 
 def _pagina(corpo: Json) -> tuple[list[ProviderTransaction], str | None]:
-    return [to_transaction(r) for r in corpo["results"]], corpo.get("next")
+    proxima = corpo.get("next")
+    if proxima is not None and not isinstance(proxima, str):
+        raise TypeError
+    return [to_transaction(r) for r in corpo["results"]], _query(proxima) if proxima else None
 
 
 def _query(proxima: str) -> str:
-    """Extrai a query do `next`, que pode vir como URL, `?query` ou só a query."""
     partes = urlsplit(proxima)
     return partes.query or partes.path
