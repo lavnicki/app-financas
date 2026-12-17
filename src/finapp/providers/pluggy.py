@@ -100,8 +100,8 @@ class PluggyProvider:
                     raise PluggyError("Pluggy: limite de requisições, tentativas esgotadas")
                 self._sleep(_espera(resp.headers.get("Retry-After"), self._now()))
                 continue
-            if resp.status_code >= 400:
-                raise PluggyError(f"Pluggy: {metodo} respondeu HTTP {resp.status_code}")
+            if not 200 <= resp.status_code < 300:
+                raise PluggyError("Pluggy: resposta HTTP sem sucesso")
             corpo = _converter(resp.json)
             if not isinstance(corpo, dict):
                 raise PluggyError(_FORMATO)
@@ -144,14 +144,19 @@ def _pagina(
     corpo: Json, account_id: str
 ) -> tuple[list[ProviderTransaction], str | None, str | None]:
     """Converte uma página; valida o `next` antes de qualquer nova chamada."""
-    txs = [to_transaction(r) for r in corpo["results"]]
+    brutos = corpo["results"]
+    if not isinstance(brutos, list):
+        raise TypeError
+    txs = [to_transaction(r) for r in brutos]
     proxima = corpo["next"]
     if proxima is None:
         return txs, None, None
     if not isinstance(proxima, str) or not proxima.startswith("?"):
         raise TypeError
-    urlsplit(proxima)
-    pares = parse_qsl(proxima[1:], keep_blank_values=True, strict_parsing=True)
+    partes = urlsplit(proxima)
+    if partes.scheme or partes.netloc or partes.path or partes.fragment:
+        raise ValueError
+    pares = parse_qsl(partes.query, keep_blank_values=True, strict_parsing=True)
     chaves = [k for k, _ in pares]
     if len(set(chaves)) != len(chaves):
         raise ValueError

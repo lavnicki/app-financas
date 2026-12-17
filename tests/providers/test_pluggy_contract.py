@@ -84,10 +84,10 @@ def test_paginacao_por_cursor_junta_as_duas_paginas(
 
     assert [t.id for t in txs] == ids
     assert len(set(ids)) == len(ids) > meio > 0
-    base = {"accountId": CORRENTE, "dateFrom": "2026-09-01"}
-    primeira, segunda = (dict(c.request.url.params) for c in rota.calls)
+    base = [("accountId", CORRENTE), ("dateFrom", "2026-09-01")]
+    primeira, segunda = (list(c.request.url.params.multi_items()) for c in rota.calls)
     assert primeira == base
-    assert segunda == {**base, "after": "CURSOR2"}
+    assert segunda == [*base, ("after", "CURSOR2")]
 
 
 @pytest.mark.parametrize(
@@ -104,6 +104,10 @@ def test_paginacao_por_cursor_junta_as_duas_paginas(
         _cursor("A") + "&accountId=" + CORRENTE,
         _cursor("A") + "&dateFrom=2026-09-02",
         "?accountId=" + CORRENTE + "&after",
+        "?accountId=" + CORRENTE + "#x&after=A",
+        "?accountId=" + CORRENTE + "&after=A#x",
+        "//host.test?accountId=" + CORRENTE + "&after=A",
+        "/outro" + _cursor("A"),
     ],
 )
 def test_next_invalido_encerra_sem_nova_chamada(
@@ -116,6 +120,31 @@ def test_next_invalido_encerra_sem_nova_chamada(
     with pytest.raises(PluggyError):
         provider.list_transactions(CORRENTE, INICIO)
     assert rota.call_count == 1
+
+
+@pytest.mark.parametrize("results", [{}, "", None, 7])
+def test_segunda_pagina_com_results_invalido_nao_devolve_parcial(
+    pluggy: respx.MockRouter, provider: PluggyProvider, results: object
+) -> None:
+    rota = pluggy.get(TX).mock(
+        side_effect=[
+            _pag(_cursor("C2"), _resultados()[:1]),
+            httpx.Response(200, json={"results": results, "next": None}),
+        ]
+    )
+    with pytest.raises(PluggyError):
+        provider.list_transactions(CORRENTE, INICIO)
+    assert rota.call_count == 2
+
+
+@pytest.mark.parametrize("status", [302, 400, 404, 500])
+def test_status_fora_de_2xx_vira_erro_fixo(
+    pluggy: respx.MockRouter, provider: PluggyProvider, status: int
+) -> None:
+    pluggy.get(TX).respond(status, json={"results": [], "next": None})
+    with pytest.raises(PluggyError) as erro:
+        provider.list_transactions(CORRENTE, INICIO)
+    assert str(erro.value) == "Pluggy: resposta HTTP sem sucesso"
 
 
 def test_cursor_repetido_encerra_com_erro(
