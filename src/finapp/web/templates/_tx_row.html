@@ -1,0 +1,20 @@
+<li id="linha-{{ t.id }}">
+  <span>{{ t.date.strftime("%d/%m/%Y") }}</span>
+  <strong>{{ t.description or "(sem descrição)" }}</strong>
+  {% if t.installment_no and t.installment_total %}<small>parcela {{ t.installment_no }} de {{ t.installment_total }}</small>{% endif %}
+  {% if nomes and t.category_id %}<small>{{ nomes.get(t.category_id, "Sem categoria") }}</small>{% endif %}
+  <span>{{ t.amount | brl }}</span>
+  {% if editar %}
+  <form hx-post="/tx/{{ t.id }}/categoria" hx-target="#linha-{{ t.id }}" hx-swap="outerHTML">
+    <select name="category_id" aria-label="Categoria">
+      {% for c in cats %}<option value="{{ c.id }}"{% if c.id == t.category_id %} selected{% endif %}>{{ c.name }}</option>{% endfor %}
+    </select>
+    <button type="submit">Salvar</button>
+    <button type="button" hx-get="/tx/{{ t.id }}" hx-target="#linha-{{ t.id }}" hx-swap="outerHTML">Cancelar</button>
+  </form>
+  {% elif t.internal_kind and t.internal_source == "auto" %}
+  <button type="button" hx-post="/tx/{{ t.id }}/interna/desfazer" hx-target="#linha-{{ t.id }}" hx-swap="outerHTML">Desfazer interna</button>
+  {% else %}
+  <button type="button" hx-get="/tx/{{ t.id }}/categoria" hx-target="#linha-{{ t.id }}" hx-swap="outerHTML">Corrigir categoria</button>
+  {% endif %}
+</li>
