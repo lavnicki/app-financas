@@ -1,0 +1,16 @@
+/* Ajustes do app sobre o Pico.css (sem estilo inline: a CSP é `default-src 'self'`). */
+.htmx-indicator { opacity: 0; }
+.htmx-request .htmx-indicator, .htmx-request.htmx-indicator { opacity: 1; transition: opacity 200ms ease-in; }
+nav.menu a[aria-current="page"] { font-weight: bold; }
+
+/* Celular: o menu das telas vira uma barra fixa no rodapé. */
+@media (max-width: 576px) {
+  body { padding-bottom: 4.5rem; }
+  nav.menu > ul:first-child { display: none; }
+  nav.menu > ul:last-child {
+    position: fixed; inset: auto 0 0 0; z-index: 10; margin: 0; padding: 0.25rem;
+    display: flex; justify-content: space-around;
+    background: var(--pico-background-color); border-top: 1px solid var(--pico-muted-border-color);
+  }
+  nav.menu > ul:last-child li { padding: 0.25rem; }
+}
