@@ -33,15 +33,9 @@ class PluggyError(Exception):
     """Falha ao falar com a Pluggy. A mensagem não contém dados do usuário."""
 
 
-class _SemLogDeRequisicao(logging.Filter):
-    """httpx/httpcore logam URL (conta, cursor) em INFO/DEBUG: só passam avisos (NF3)."""
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        return record.levelno >= logging.WARNING
-
-
+# httpx/httpcore logam URL (conta, cursor) em INFO/DEBUG: só passam avisos (NF3).
 for _nome in ("httpx", "httpcore"):
-    logging.getLogger(_nome).addFilter(_SemLogDeRequisicao())
+    logging.getLogger(_nome).addFilter(lambda r: r.levelno >= logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 
@@ -91,10 +85,11 @@ class PluggyProvider:
     def _enviar(self, metodo: str, url: str, *, auth: bool = True, **kwargs: Any) -> Json:
         headers = {"X-API-KEY": self._autenticar()} if auth else {}
         for tentativa in range(1, MAX_TENTATIVAS + 1):
-            try:
+            resp = None
+            with contextlib.suppress(Exception):
                 resp = self._http.request(metodo, url, headers=headers, **kwargs)
-            except httpx.HTTPError:
-                raise PluggyError("Pluggy: falha de rede") from None
+            if resp is None:
+                raise PluggyError("Pluggy: falha de rede")
             if resp.status_code == 429:
                 if tentativa == MAX_TENTATIVAS:
                     raise PluggyError("Pluggy: limite de requisições, tentativas esgotadas")
@@ -134,7 +129,10 @@ def _espera(retry_after: str | None, agora: dt.datetime) -> float:
         segundos = float(valor)
     elif valor:
         with contextlib.suppress(TypeError, ValueError):
-            segundos = max((parsedate_to_datetime(valor) - agora).total_seconds(), 0.0)
+            data = parsedate_to_datetime(valor)
+            if data.tzinfo is None:  # asctime não traz fuso: a RFC 9110 manda UTC
+                data = data.replace(tzinfo=dt.UTC)
+            segundos = max((data - agora).total_seconds(), 0.0)
     if segundos > ESPERA_MAX_S:
         raise PluggyError("Pluggy: limite de requisições, espera longa demais")
     return segundos

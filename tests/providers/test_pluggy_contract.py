@@ -21,6 +21,12 @@ CORRENTE = "acc-exemplo-corrente"
 INICIO = dt.date(2026, 9, 1)
 AGORA = dt.datetime(2026, 11, 1, 12, 0, 0, tzinfo=dt.UTC)
 TX = "/v2/transactions"
+CONTA = "?accountId=" + CORRENTE
+FORMATO = "Pluggy: resposta fora do formato esperado"
+REDE = "Pluggy: falha de rede"
+ESPERA_LONGA = "Pluggy: limite de requisições, espera longa demais"
+ESGOTADO = "Pluggy: limite de requisições, tentativas esgotadas"
+REPETIDO = "Pluggy: cursor de paginação repetido"
 
 
 def _resultados() -> list[dict[str, Any]]:
@@ -30,6 +36,16 @@ def _resultados() -> list[dict[str, Any]]:
 
 def _pag(next_: object, resultados: list[dict[str, Any]] | None = None) -> httpx.Response:
     return httpx.Response(200, json={"results": resultados or [], "next": next_})
+
+
+def _falha(provider: PluggyProvider, mensagem: str) -> PluggyError:
+    """Roda a busca esperando `PluggyError` com a mensagem fixa e sem encadeamento."""
+    with pytest.raises(PluggyError) as info:
+        provider.list_transactions(CORRENTE, INICIO)
+    assert str(info.value) == mensagem
+    assert info.value.__cause__ is None
+    assert info.value.__context__ is None
+    return info.value
 
 
 def _cursor(after: str, conta: str = CORRENTE) -> str:
@@ -97,16 +113,16 @@ def test_paginacao_por_cursor_junta_as_duas_paginas(
         "",
         12,
         "https://x.test/?after=1",
-        "?accountId=" + CORRENTE,
-        "?accountId=" + CORRENTE + "&after=",
+        CONTA,
+        CONTA + "&after=",
         _cursor("A", "outra-conta"),
         _cursor("A") + "&after=B",
         _cursor("A") + "&accountId=" + CORRENTE,
         _cursor("A") + "&dateFrom=2026-09-02",
-        "?accountId=" + CORRENTE + "&after",
-        "?accountId=" + CORRENTE + "#x&after=A",
-        "?accountId=" + CORRENTE + "&after=A#x",
-        "//host.test?accountId=" + CORRENTE + "&after=A",
+        CONTA + "&after",
+        CONTA + "#x&after=A",
+        CONTA + "&after=A#x",
+        "//host.test" + CONTA + "&after=A",
         "/outro" + _cursor("A"),
     ],
 )
@@ -117,8 +133,7 @@ def test_next_invalido_encerra_sem_nova_chamada(
     if proximo is not None:
         corpo["next"] = proximo
     rota = pluggy.get(TX).respond(json=corpo)
-    with pytest.raises(PluggyError):
-        provider.list_transactions(CORRENTE, INICIO)
+    _falha(provider, FORMATO)
     assert rota.call_count == 1
 
 
@@ -132,8 +147,7 @@ def test_segunda_pagina_com_results_invalido_nao_devolve_parcial(
             httpx.Response(200, json={"results": results, "next": None}),
         ]
     )
-    with pytest.raises(PluggyError):
-        provider.list_transactions(CORRENTE, INICIO)
+    _falha(provider, FORMATO)
     assert rota.call_count == 2
 
 
@@ -142,27 +156,21 @@ def test_status_fora_de_2xx_vira_erro_fixo(
     pluggy: respx.MockRouter, provider: PluggyProvider, status: int
 ) -> None:
     pluggy.get(TX).respond(status, json={"results": [], "next": None})
-    with pytest.raises(PluggyError) as erro:
-        provider.list_transactions(CORRENTE, INICIO)
-    assert str(erro.value) == "Pluggy: resposta HTTP sem sucesso"
+    _falha(provider, "Pluggy: resposta HTTP sem sucesso")
 
 
 def test_cursor_repetido_encerra_com_erro(
     pluggy: respx.MockRouter, provider: PluggyProvider
 ) -> None:
     rota = pluggy.get(TX).mock(side_effect=[_pag(_cursor("X"))] * 3)
-    with pytest.raises(PluggyError):
-        provider.list_transactions(CORRENTE, INICIO)
+    _falha(provider, REPETIDO)
     assert rota.call_count == 2
 
 
 def test_next_malformado_nao_vaza_o_id(pluggy: respx.MockRouter, provider: PluggyProvider) -> None:
     pluggy.get(TX).mock(side_effect=[_pag("http://acc-fictica-9\uff0f.x/?after=1")])
-    with pytest.raises(PluggyError) as erro:
-        provider.list_transactions(CORRENTE, INICIO)
-    formatado = "".join(traceback.format_exception(erro.value))
-    assert "acc-fictica-9" not in str(erro.value)
-    assert "acc-fictica-9" not in formatado
+    erro = _falha(provider, FORMATO)
+    assert "acc-fictica-9" not in "".join(traceback.format_exception(erro))
 
 
 def test_resposta_com_campo_invalido_nao_vaza_o_valor(
@@ -170,33 +178,31 @@ def test_resposta_com_campo_invalido_nao_vaza_o_valor(
 ) -> None:
     registro = {**_resultados()[0], "date": "VALOR-SECRETO-9"}
     pluggy.get(TX).respond(json={"results": [registro], "next": None})
-    with pytest.raises(PluggyError) as erro:
-        provider.list_transactions(CORRENTE, INICIO)
-    assert "SECRETO" not in "".join(traceback.format_exception(erro.value))
-    assert erro.value.__cause__ is None
-    assert erro.value.__context__ is None
+    erro = _falha(provider, FORMATO)
+    assert "SECRETO" not in "".join(traceback.format_exception(erro))
 
 
-def test_429_respeita_retry_after_de_120s(
-    pluggy: respx.MockRouter, provider: PluggyProvider, esperas: list[float]
+@pytest.mark.parametrize(
+    ("valor", "espera"),
+    [
+        ("120", 120.0),
+        ("Sun, 01 Nov 2026 12:00:07 GMT", 7.0),  # IMF-fixdate
+        ("Sunday, 01-Nov-26 12:00:07 GMT", 7.0),  # RFC 850
+        ("Sun Nov  1 12:00:07 2026", 7.0),  # asctime
+    ],
+)
+def test_429_retry_after_em_segundos_ou_data_http(
+    pluggy: respx.MockRouter,
+    provider: PluggyProvider,
+    esperas: list[float],
+    valor: str,
+    espera: float,
 ) -> None:
     rota = pluggy.get(TX).mock(
-        side_effect=[httpx.Response(429, headers={"Retry-After": "120"}), _pag(None)]
+        side_effect=[httpx.Response(429, headers={"Retry-After": valor}), _pag(None)]
     )
     assert provider.list_transactions(CORRENTE, INICIO) == []
-    assert esperas == [120.0]
-    assert rota.call_count == 2
-
-
-def test_retry_after_em_data_http_espera_7s(
-    pluggy: respx.MockRouter, provider: PluggyProvider, esperas: list[float]
-) -> None:
-    data = "Sun, 01 Nov 2026 12:00:07 GMT"
-    rota = pluggy.get(TX).mock(
-        side_effect=[httpx.Response(429, headers={"Retry-After": data}), _pag(None)]
-    )
-    assert provider.list_transactions(CORRENTE, INICIO) == []
-    assert esperas == [7.0]
+    assert esperas == [espera]
     assert rota.call_count == 2
 
 
@@ -204,8 +210,7 @@ def test_retry_after_acima_de_300s_encerra_sem_esperar(
     pluggy: respx.MockRouter, provider: PluggyProvider, esperas: list[float]
 ) -> None:
     rota = pluggy.get(TX).respond(429, headers={"Retry-After": "301"})
-    with pytest.raises(PluggyError):
-        provider.list_transactions(CORRENTE, INICIO)
+    _falha(provider, ESPERA_LONGA)
     assert rota.call_count == 1
     assert esperas == []
 
@@ -214,8 +219,7 @@ def test_tres_429_seguidos_esgotam_sem_dormir_apos_o_ultimo(
     pluggy: respx.MockRouter, provider: PluggyProvider, esperas: list[float]
 ) -> None:
     rota = pluggy.get(TX).respond(429, headers={"Retry-After": "2"})
-    with pytest.raises(PluggyError):
-        provider.list_transactions(CORRENTE, INICIO)
+    _falha(provider, ESGOTADO)
     assert rota.call_count == 3
     assert esperas == [2.0, 2.0]
 
