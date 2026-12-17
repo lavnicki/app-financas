@@ -22,52 +22,38 @@ def _now() -> datetime:
 
 
 def brl(valor: Decimal | None) -> str:
-    if valor is None:
-        return "não informado"
-    texto = f"{abs(valor):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-    return f"{'-' if valor < 0 else ''}R$ {texto}"
+    texto = f"{valor:,.2f}".translate(str.maketrans(",.", ".,")) if valor is not None else None
+    return f"R$ {texto}" if texto else "não informado"
 
 
 def build_items(
     contas: list[accounts.AccountView], emprestimos: list[accounts.Loan]
 ) -> tuple[list[NetWorthItem], list[dict[str, Any]]]:
-    """Itens da soma e linhas da tela. O `balance` de conta `loan` nunca entra: a dívida vem
-    de `list_loans`, uma vez só."""
+    """Itens da soma e linhas da tela; o `balance` de conta `loan` nunca entra (dívida uma vez)."""
     por_id = {c.id: c for c in contas}
     atuais = [e for e in emprestimos if e.missing_since is None]
     com_emprestimo = {e.account_id for e in atuais}
     itens: list[NetWorthItem] = []
     linhas: list[dict[str, Any]] = []
 
-    def item(c: accounts.AccountView, kind: Any, valor: Decimal | None, nome: str) -> None:
+    def add(c: accounts.AccountView, kind: Any, valor: Decimal | None, nome: str) -> None:
+        ausente = c.missing_since if kind != "loan" else None
+        dados = c.model_dump(include={"last_success_at", "error_since"})
         itens.append(
-            NetWorthItem(
-                kind=kind,
-                amount=valor,
-                last_success_at=c.last_success_at,
-                error_since=c.error_since,
-                name=nome,
-                missing_since=c.missing_since if kind != "loan" else None,
-            )
+            NetWorthItem(kind=kind, amount=valor, name=nome, missing_since=ausente, **dados)
         )
+        linhas.append({"c": c, "nome": nome, "tipo": kind, "valor": valor})
 
     for c in contas:
         nome = c.name or c.provider_account_id
-        if c.kind == "loan":
-            real = not c.provider_account_id.startswith(LOAN_PREFIX)
-            if real and c.missing_since is None and c.id not in com_emprestimo:
-                item(c, "loan", None, nome)  # financiamento sem empréstimo: dívida desconhecida
-                linhas.append({"c": c, "nome": nome, "tipo": "Financiamento", "valor": None})
-            continue
-        item(c, c.kind, c.balance, nome)
-        linhas.append({"c": c, "nome": nome, "tipo": c.kind, "valor": c.balance})
+        real = not c.provider_account_id.startswith(LOAN_PREFIX)
+        if c.kind != "loan":
+            add(c, c.kind, c.balance, nome)
+        elif real and c.missing_since is None and c.id not in com_emprestimo:
+            add(c, "loan", None, nome)  # financiamento sem empréstimo: dívida desconhecida
     for e in atuais:
-        dona = por_id.get(e.account_id)
-        if dona is None:
-            continue
-        nome = dona.name or "Financiamento"
-        item(dona, "loan", e.outstanding, nome)
-        linhas.append({"c": dona, "nome": nome, "tipo": "Financiamento", "valor": e.outstanding})
+        if (dona := por_id.get(e.account_id)) is not None:
+            add(dona, "loan", e.outstanding, dona.name or "Financiamento")
     return itens, linhas
 
 
@@ -82,10 +68,7 @@ def inicio(request: Request, conn: Annotated[Any, Depends(db_session)]) -> HTMLR
     stale = nw.stale or any(is_stale(c.last_success_at, c.error_since, now) for c in conexoes)
     for linha in linhas:
         c = linha["c"]
-        linha["proxima"] = (
-            accounts.next_bill(conn, c.id, now.date())
-            if c.kind == "credit_card" and c.missing_since is None
-            else None
-        )
+        cartao = c.kind == "credit_card" and c.missing_since is None
+        linha["proxima"] = accounts.next_bill(conn, c.id, now.date()) if cartao else None
     ctx = {"nw": nw, "stale": stale, "linhas": linhas, "com_erro": com_erro, "brl": brl}
     return templates.TemplateResponse(request, "home.html", ctx)
