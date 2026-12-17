@@ -52,14 +52,14 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeAdmin:
 
 @pytest.mark.parametrize(
     ("bruto", "esperado"),
-    [("Dono@Example.COM", "dono@example.com"), ("  a.b@x.test \n", "a.b@x.test")],
+    [("Dono@Example.COM", "dono@example.com"), ("  a.b@sub.example.com \n", "a.b@sub.example.com")],
 )
 def test_normaliza_email(bruto: str, esperado: str) -> None:
     assert users.normalize_email(bruto) == esperado
 
 
 @pytest.mark.parametrize(
-    "bruto", ["", "sem-arroba", "@x.test", "a@", "a@b", "a@@x.test", "a b@x.test"]
+    "bruto", ["", "sem-arroba", "@example.com", "a@", "a@b", "a@@example.com", "a b@example.com"]
 )
 def test_recusa_email_invalido(bruto: str) -> None:
     with pytest.raises(users.InvalidEmailError):
