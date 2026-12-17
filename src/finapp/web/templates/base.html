@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {# A CSP bloqueia o <style> que o HTMX injetaria: o indicador vem do app.css. #}
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false}'>
+  <title>{% block title %}finapp{% endblock %}</title>
+  <link rel="stylesheet" href="/static/pico-2.1.1.min.css">
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/htmx-2.0.11.min.js" defer></script>
+  {% block head %}{% endblock %}
+</head>
+<body>
+  {% set telas = [("/inicio", "Início"), ("/gastos", "Gastos"), ("/conexoes", "Conexões"), ("/categorias", "Categorias")] %}
+  <header class="container">
+    <nav class="menu" aria-label="Telas">
+      <ul><li><strong>finapp</strong></li></ul>
+      <ul>
+        {% for href, nome in telas %}
+        <li><a href="{{ href }}"{% if request and request.url.path.startswith(href) %} aria-current="page"{% endif %}>{{ nome }}</a></li>
+        {% endfor %}
+      </ul>
+    </nav>
+  </header>
+  <main class="container">{% block content %}{% endblock %}</main>
+</body>
+</html>

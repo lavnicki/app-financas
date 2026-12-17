@@ -1,0 +1,69 @@
+"""App FastAPI (ADR-01, ADR-08). Rotas de tela ficam em `finapp.web.routes`, uma por módulo."""
+
+from __future__ import annotations
+
+import importlib
+import pkgutil
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+
+from fastapi import APIRouter, Depends, FastAPI, Request, Response
+from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+
+from finapp.db import DatabaseError, close_pool, init_pool, system_session
+from finapp.web import routes
+from finapp.web.deps import WEB_DIR, app_settings, current_user
+
+SECURITY_HEADERS = {
+    "Content-Security-Policy": "default-src 'self'; base-uri 'self'; frame-ancestors 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin",
+}
+
+
+@asynccontextmanager
+async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
+    init_pool(app_settings().db_url)
+    yield
+    close_pool()
+
+
+async def _security_headers(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    response = await call_next(request)
+    response.headers.update(SECURITY_HEADERS)
+    return response
+
+
+def healthz() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+def readyz() -> JSONResponse:
+    try:
+        with system_session() as conn:
+            conn.execute("select 1")
+    except (DatabaseError, RuntimeError):  # RuntimeError: pool não iniciado
+        return JSONResponse({"status": "unavailable"}, status_code=503)
+    return JSONResponse({"status": "ok"})
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(lifespan=_lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.middleware("http")(_security_headers)
+    app.get("/healthz")(healthz)  # health fora da autenticação
+    app.get("/readyz")(readyz)
+    app.get("/")(lambda: RedirectResponse("/inicio", status_code=303))
+    app.mount("/static", StaticFiles(directory=WEB_DIR / "static"), name="static")
+    # Todo módulo de `finapp.web.routes` com `router` (A-T16…A-T21) entra sozinho, e sempre
+    # atrás de `current_user`, mesmo que a rota esqueça.
+    for info in sorted(pkgutil.iter_modules(routes.__path__), key=lambda i: i.name):
+        module = importlib.import_module(f"{routes.__name__}.{info.name}")
+        if isinstance(router := getattr(module, "router", None), APIRouter):
+            app.include_router(router, dependencies=[Depends(current_user)])
+    return app
+
+
+app = create_app()
