@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import logging
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -182,3 +183,71 @@ def test_saldo_nulo_vira_none(pluggy: respx.MockRouter, provider: PluggyProvider
     contas = provider.list_accounts(ITEM)
     assert contas[0].balance is None
     assert contas[1].balance == Decimal("300.0")
+
+
+def test_retry_after_longo_encerra_sem_repetir(
+    pluggy: respx.MockRouter, provider: PluggyProvider, esperas: list[float]
+) -> None:
+    rota = pluggy.get(f"/items/{ITEM}").respond(429, headers={"Retry-After": "120"})
+    with pytest.raises(PluggyError):
+        provider.get_item(ITEM)
+    assert rota.call_count == 1
+    assert esperas == []
+
+
+def test_retry_after_em_data_http(pluggy: respx.MockRouter, esperas: list[float]) -> None:
+    agora = dt.datetime(2026, 11, 1, 12, 0, 0, tzinfo=dt.UTC)
+    provider = PluggyProvider("cid", "csecret", sleep=esperas.append, agora=lambda: agora)
+    pluggy.get(f"/items/{ITEM}").mock(
+        side_effect=[
+            httpx.Response(429, headers={"Retry-After": "Sun, 01 Nov 2026 12:00:07 GMT"}),
+            httpx.Response(200, json=_json("item.json")),
+        ]
+    )
+    assert provider.get_item(ITEM).id == ITEM
+    assert esperas == [7.0]
+
+
+def test_retry_after_em_data_distante_encerra(
+    pluggy: respx.MockRouter, esperas: list[float]
+) -> None:
+    agora = dt.datetime(2026, 11, 1, 12, 0, 0, tzinfo=dt.UTC)
+    provider = PluggyProvider("cid", "csecret", sleep=esperas.append, agora=lambda: agora)
+    pluggy.get(f"/items/{ITEM}").respond(
+        429, headers={"Retry-After": "Sun, 01 Nov 2026 13:00:00 GMT"}
+    )
+    with pytest.raises(PluggyError):
+        provider.get_item(ITEM)
+    assert esperas == []
+
+
+def test_campo_invalido_em_200_vira_erro_fixo(
+    pluggy: respx.MockRouter, provider: PluggyProvider
+) -> None:
+    dados = _json("transactions_checking.json")
+    dados["results"][0]["date"] = "VALOR-SECRETO-123"
+    dados["next"] = None
+    pluggy.get("/v2/transactions").respond(json=dados)
+    with pytest.raises(PluggyError) as erro:
+        provider.list_transactions(CORRENTE, INICIO)
+    assert "VALOR-SECRETO-123" not in str(erro.value)
+    assert erro.value.__cause__ is None
+    assert erro.value.__context__ is None
+    assert erro.value.__suppress_context__ is False
+
+
+def test_corpo_sem_results_vira_erro_fixo(
+    pluggy: respx.MockRouter, provider: PluggyProvider
+) -> None:
+    pluggy.get("/accounts").respond(json={"outro": 1})
+    with pytest.raises(PluggyError):
+        provider.list_accounts(ITEM)
+
+
+def test_url_nao_aparece_nos_logs_info(
+    pluggy: respx.MockRouter, provider: PluggyProvider, caplog: pytest.LogCaptureFixture
+) -> None:
+    pluggy.get("/v2/transactions").respond(json={"results": [], "next": None})
+    with caplog.at_level(logging.INFO):
+        provider.list_transactions("acc-fictica-999", INICIO)
+    assert "acc-fictica-999" not in caplog.text
