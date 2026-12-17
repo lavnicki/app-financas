@@ -1,15 +1,14 @@
-"""A-T28b: logs estruturados sem dados sensíveis (NF15). Todos os dados aqui são fictícios."""
+"""A-T28c: logs estruturados sem dados sensíveis (NF15). Todos os dados aqui são fictícios."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import logging
-import re
 from collections.abc import Callable, Iterator
-from decimal import Decimal
+from types import TracebackType
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -19,7 +18,7 @@ PROVIDER_ID = "3f2b8c1e-9a47-4d2b-8e11-5c7a0d9f1234"
 RUN_ID = UUID("11111111-2222-4333-8444-555555555555")
 EMAIL = "fulana@exemplo.test"
 DESC = "PADARIA FICTICIA"
-SEGREDOS = ("fulana", "compras", "ficticia", "PADARIA", PROVIDER_ID, RUN_ID.hex, "1200", "1.234")
+SEGREDOS = ("fulana", "FICTICIA", PROVIDER_ID, RUN_ID.hex, "1200", "12,34")
 R = REDACTED
 ENVS = ["prod", "dev"]
 log = logging.getLogger("finapp.teste")
@@ -43,86 +42,66 @@ def _saida(capsys: pytest.CaptureFixture[str], env: str, emitir: Callable[[], No
     assert saida.err == ""  # erro dentro do logging vai para o stderr ("--- Logging error ---")
     for segredo in SEGREDOS:
         assert segredo not in saida.out
-    return saida.out.rstrip("\n")
+    return saida.out.removesuffix("\n")
 
 
-def _confere(capsys: Any, env: str, emitir: Callable[[], None], mensagem: str, campos: Any) -> None:
-    """Compara a linha inteira: mensagem e campos de `extra`, em JSON (`prod`) ou texto (`dev`)."""
-    linha = _saida(capsys, env, emitir)
+def _confere(
+    capsys: Any, env: str, emitir: Callable[[], None], mensagem: str, campos: Any = None,
+    nome: str = "finapp.teste", nivel: str = "INFO",
+) -> None:  # fmt: skip
+    """Compara a saída inteira: em `prod`, o JSON; em `dev`, a linha sem o `asctime`."""
+    campos = campos or {}
+    saida = _saida(capsys, env, emitir)
     if env == "prod":
-        base = {"severity": "INFO", "message": mensagem, "event": None, "run_id": None}
-        assert json.loads(linha) == base | campos
+        base = {"severity": nivel, "message": mensagem, "event": None, "run_id": None}
+        assert json.loads(saida) == base | campos
     else:  # "<data> <hora> INFO finapp.teste <mensagem> k=v ..."
         texto = "".join(f" {k}={v}" for k, v in campos.items())
-        assert linha.split(" ", 2)[2] == f"INFO finapp.teste {mensagem}{texto}"
+        assert saida.split(" ", 2)[2] == f"{nivel} {nome} {mensagem}{texto}"
 
 
-class _Int(int):
-    def __str__(self) -> str:
-        return DESC
-
-    __repr__ = __str__
-
-
-class _TextoMalicioso(str):
-    def __mod__(self, _: object) -> str:
-        return DESC
+# Subclasses com conteúdo válido: o tipo exato é exigido, então todas são redigidas.
+_Int, _Float = type("_Int", (int,), {}), type("_Float", (float,), {})
+_Str, _UUID = type("_Str", (str,), {}), type("_UUID", (UUID,), {})
 
 
 class _Explode:
     def __str__(self) -> str:
         raise RuntimeError(DESC)
 
-    __repr__ = __str__
+    __bool__ = __len__ = __str__
 
 
+SINAIS = "Ok. a, b: c; d! e? (f) g'h - i/j É"
+FORA = ["7", "٣", "@", "%", "$", "#", "_", "=", "+", "*", '"', "`", "\\", "{", "}", "[", "]"]
+FORA += ["\t", "\xa0", "\n"]
+U = uuid4().hex
 MENSAGENS: list[tuple[object, tuple[object, ...], str]] = [
-    ("saldo %d", (120000,), f"saldo {R}"),
-    ("saldo %d reais", ("x",), f"saldo {R} reais"),
-    ("dados %s", ({DESC: 1},), f"dados {R}"),
-    ("dados %r", ({DESC: 1},), f"dados {R}"),
-    ("antes %(ausente)s depois", ({"outro": 1},), f"antes {R} depois"),
-    ("antes %(loja)s depois", ({"loja": DESC},), f"antes {R} depois"),
-    ("antes %(ausente)s depois", ({},), f"antes {R} depois"),  # mapa vazio fica numa tupla
-    ("%(PADARIA FICTICIA)d", ({DESC: "x"},), R),
-    ("a %s b %s", (1,), R), ("c %*d", (4, 7), f"c {R}"), ("c %*d", (7,), R),
-    ("c %-*.*f fim", (9, 2, 1200), f"c {R} fim"),
-    ("100%% de %s", (EMAIL,), f"100% de {R}"),
-    ("t %s, %s, %s, %d", (EMAIL, DESC, Decimal("12.34"), _Int(5)), f"t {R}, {R}, {R}, {R}"),
-    ("x %(a)s %s", ({"a": 1},), R),  # nomeado misturado com posicional
-    ("x %(a)s", (1, 2), R),  # nomeado sem um único Mapping
-    ("x %(a)*d", ({"a": 1},), R),
-    ("x %y %s", (1,), R), ("x %s %", (1,), R), ("x %5% %s", (1,), R),  # marcador inválido
-    ("antes %(a(b))s depois", ({"a(b)": 1},), f"antes {R} depois"),  # parênteses balanceados
-    *[(f, ({"a": 1},), R) for f in ("antes %(a(b)s depois", "x %(a)", "x %(")],
-    ("a %-08.3f %#x % d %+d %ld %.*f %%", (1, 2, 3, 4, 5, 6, 7), f"a {' '.join([R] * 6)} %"),
-    ("%(a)s %% %(b)r", ({},), f"{R} % {R}"),
-    ("sem marcador", (EMAIL,), R), (ValueError(DESC), (), R), (_TextoMalicioso("ok %s"), (1,), R),
-    ("fixo %s %d", (), "fixo %s %d"),  # sem argumentos o logging não interpola
+    ("sincronização concluída", (), "sincronização concluída"), (SINAIS, (), SINAIS),
+    *[(m, (), R) for m in ("antes R$ - 1200 depois", "pagou 12,34", f"contato {EMAIL}")],
+    *[(m, (), R) for m in ("x [redacted] y", "a %s b", "quantia 一二三", "antes " + U + U + "fim")],
+    ("saldo %d reais", (120000,), R), ("texto", ({"a": 1},), R), ("texto", ({},), R),
+    (42, (), R), (_Str("texto"), (), R), (ValueError(DESC), (), R),
+    *[(f"a{c}b", (), R) for c in FORA],
 ]  # fmt: skip
-LOCAIS = ['"loja ficticia"', '"a\\"b c"', "compras%loja", "fulana.da.silva", "a!#$&'*+/=?^`{|}~-"]
-DOMINIOS = [f"{s}{d}" for s in ("@", "%40") for d in ("sub-x.exemplo.test", "[192.0.2.1]")]
-SENSIVEIS = [
-    "R$ - 1200", "R$ 1.234,56", "R$50", "-R$ 5", "- R$5", "R$-5", "+ R$ 5", "R$+5",
-    "-89,90", "- 89,90", "+1234.56", "1,234.56", "1.234,56", "1234,56",
-    *[local + dominio for local in LOCAIS for dominio in DOMINIOS],
-    PROVIDER_ID, PROVIDER_ID.upper(), RUN_ID.hex, RUN_ID.hex.upper(),
-]  # fmt: skip
-MENSAGENS += [(f"pagou {s} na loja", (), f"pagou {R} na loja") for s in SENSIVEIS]
-COLADOS = [  # o texto colado antes e depois fica intacto
-    *[(f"x{v}fim", f"x{R}fim") for v in ("R$-5", "12.34", PROVIDER_ID, RUN_ID.hex)],
-    (f"id {RUN_ID.hex.upper()}fim", f"id {R}fim"), (f"fatura{RUN_ID.hex} fim", f"fatura{R} fim"),
-    (f"a({EMAIL})b", f"a({R})b"), ('antes"loja"%40exemplo.test.', f"antes{R}."),
-    (f"x 0{RUN_ID.hex} y", f"x {R} y"),  # solto dos dois lados, sem saber qual dígito sobra
-]  # fmt: skip
-MENSAGENS += [(t, (), e) for t, e in COLADOS]
 
 
 @pytest.mark.parametrize("env", ENVS)
 @pytest.mark.parametrize(("msg", "args", "esperado"), MENSAGENS)
-def test_mensagem_completa(capsys: Any, env: str, msg: Any, args: Any, esperado: str) -> None:
+def test_mensagem(capsys: Any, env: str, msg: Any, args: Any, esperado: str) -> None:
     emitir = lambda: log.info(msg, *args, extra={"count": 3})  # noqa: E731
     _confere(capsys, env, emitir, esperado, {"count": 3})
+
+
+NOMES = [(n, n) for n in ("finapp", "finapp.sync", "finapp.sync_runner.x2")]
+NOMES += [(n, R) for n in ("finapp.sync\n", "uvicorn", "finapp.Sync", "finapp.2x", "finappx")]
+NOMES += [(f"finapp.{EMAIL}", R), ("finapp.padaria ficticia", R)]
+
+
+@pytest.mark.parametrize("env", ENVS)
+@pytest.mark.parametrize(("nome", "esperado"), NOMES)
+def test_nome_do_logger(capsys: Any, env: str, nome: str, esperado: str) -> None:
+    _confere(capsys, env, lambda: logging.getLogger(nome).info("x"), "x", nome=esperado)
 
 
 def _hash(valor: str) -> str:
@@ -131,19 +110,23 @@ def _hash(valor: str) -> str:
 
 EXTRAS: list[tuple[str, object, object]] = [
     ("event", "sync.run.done", "sync.run.done"),
-    *[("event", v, R) for v in ("total12.34", DESC, "Sync.x", "a" * 65, "x-y", None, 1)],
+    *[("event", v, R) for v in ("total12.34", "sync.done\n", DESC, "a" * 65, "x-y", None, 1)],
     *[("status", v, v) for v in (100, 200, 599, "ok", "error", "partial", "running", "skipped")],
-    *[("status", v, R) for v in (DESC, "OK", 99, 600, True, _Int(200), 200.0)],
+    *[("status", v, R) for v in (DESC, "OK", 99, 600, True, 200.0)],
     *[("count", v, v) for v in (0, 3)],
-    *[("count", v, R) for v in (-1, True, _Int(5), 1.5, "3", None)],
-    *[("duration_ms", v, e) for v, e in ((7, 7), (2.5, 2), (12.6, 13), (0.0, 0))],
-    *[("duration_ms", v, R) for v in (-1, -0.5, True, _Int(5), float("nan"), Decimal("1.5"))],
+    *[("count", v, R) for v in (-1, True, 1.5, "3", None)],
+    *[("duration_ms", v, e) for v, e in ((7, 7), (2.5, 2), (2.6, 3), (0.0, 0))],
+    *[("duration_ms", v, R) for v in (-1, -0.5, True, float("nan"), float("inf"), "7")],
     ("run_id", 5, 5),
     *[("run_id", v, str(RUN_ID)) for v in (RUN_ID, str(RUN_ID).upper(), RUN_ID.hex)],
-    *[("run_id", v, R) for v in (True, _Int(5), -1, 1.5, DESC, EMAIL, None)],
+    *[("run_id", v, R) for v in (True, -1, 1.5, "5", DESC, EMAIL, None)],
     *[("connection_ref", v, _hash(str(v))) for v in (PROVIDER_ID, 42, None)],
     ("connection_ref", _Explode(), R),
-]
+    # subclasses com conteúdo válido, em cada chave em que o tipo exato seria aceito
+    *[(k, _Int(200), R) for k in ("status", "count", "duration_ms", "run_id")],
+    *[(k, _Str(v), R) for k, v in (("event", "e"), ("status", "ok"), ("run_id", str(RUN_ID)))],
+    ("duration_ms", _Float(2.0), R), ("run_id", _UUID(str(RUN_ID)), R),
+]  # fmt: skip
 
 
 @pytest.mark.parametrize("env", ENVS)
@@ -153,51 +136,102 @@ def test_extra(capsys: Any, env: str, campo: str, valor: Any, esperado: Any) -> 
     _confere(capsys, env, emitir, "x", {campo: esperado})
 
 
+FORA_DA_LISTA = [{"description": DESC}, {"amount": 1200}, {EMAIL: 1}, {7: DESC}]
+FORA_DA_LISTA += [{"description": DESC, "amount": 1200, EMAIL: 1}]
+
+
 @pytest.mark.parametrize("env", ENVS)
-@pytest.mark.parametrize("extra", [{"description": DESC}, {"amount": 1200}, {EMAIL: 1}, {"x": 1}])
+@pytest.mark.parametrize("extra", FORA_DA_LISTA)
 def test_chave_fora_da_lista_some_com_o_valor(capsys: Any, env: str, extra: Any) -> None:
-    emitir = lambda: log.info("x", extra={"event": "e", **extra})  # noqa: E731
-    _confere(capsys, env, emitir, "x", {"event": "e", R: R})
+    emitir = lambda: log.info("x", extra={"event": "e", **extra, "count": 3})  # noqa: E731
+    _confere(capsys, env, emitir, "x", {"event": "e", R: R, "count": 3})  # ordem de inserção
+
+
+class PluggyError(Exception):
+    pass
+
+
+def _exc_info(
+    erro: BaseException, causa: Any = None, arquivo: str = "C:\\app\\runner.py", funcao: str = "run"
+) -> tuple[type[BaseException], BaseException, TracebackType | None]:
+    """Dois frames fictícios: `<arquivo>:10 em <funcao>` chama `pluggy.py:20 em _enviar`."""
+    ns: dict[str, Any] = {}
+    exec(compile("\n" * 19 + "def _enviar(e, c): raise e from c", "/srv/pluggy.py", "exec"), ns)
+    exec(compile("\n" * 9 + "def run(e, c): _enviar(e, c)", arquivo, "exec"), ns)
+    ns["run"].__code__ = ns["run"].__code__.replace(co_name=funcao)
+    try:
+        ns["run"](erro, causa)
+    except BaseException as e:
+        tb = e.__traceback__
+        return type(e), e, tb.tb_next if tb else None  # sem o frame deste helper
+    raise AssertionError
+
+
+FRAMES = "\n  em runner.py:10 em run\n  em pluggy.py:20 em _enviar\n"  # o exemplo literal
+ERRO_EXOTICO = type("ErroÇ", (Exception,), {})
+EXCECOES: list[tuple[Callable[[], Any], str]] = [
+    (lambda: _exc_info(PluggyError(f"{DESC} {EMAIL}")), f"{FRAMES}PluggyError: {R}"),
+    (lambda: _exc_info(PluggyError(DESC), KeyError(EMAIL)), f"{FRAMES}PluggyError: {R}"),
+    (lambda: _exc_info(ExceptionGroup(EMAIL, [ValueError(DESC)])), f"{FRAMES}ExceptionGroup: {R}"),
+    (
+        lambda: _exc_info(ERRO_EXOTICO(DESC), None, "/srv/fulana@x.py", "fulana silva"),
+        f"\n  em {R}:10 em {R}\n  em pluggy.py:20 em _enviar\n{R}: {R}",
+    ),
+]  # fmt: skip
 
 
 @pytest.mark.parametrize("env", ENVS)
-def test_excecao_e_stack_so_com_tipo_arquivo_linha_e_funcao(capsys: Any, env: str) -> None:
+@pytest.mark.parametrize(("exc_info", "esperado"), EXCECOES)
+def test_excecao_so_com_tipo_arquivo_linha_e_funcao(
+    capsys: Any, env: str, exc_info: Any, esperado: str
+) -> None:
+    emitir = lambda: log.error("falha na rodada", exc_info=exc_info())  # noqa: E731
+    _confere(capsys, env, emitir, "falha na rodada" + esperado.removesuffix("\n"), nivel="ERROR")
+
+
+@pytest.mark.parametrize("env", ENVS)
+def test_stack_info_e_descartado(capsys: Any, env: str) -> None:
+    _confere(capsys, env, lambda: log.info("x", stack_info=True, extra={"count": 1}), "x",
+             {"count": 1})  # fmt: skip
+
+
+@pytest.mark.parametrize("env", ENVS)
+def test_sem_excecao_a_mensagem_nao_muda(capsys: Any, env: str) -> None:
+    _confere(capsys, env, lambda: log.exception("x"), "x", nivel="ERROR")  # fora de um `except`
+
+
+@pytest.mark.parametrize("env", ENVS)
+def test_falha_do_filtro_cai_no_ultimo_recurso(capsys: Any, env: str) -> None:
     def emitir() -> None:
-        try:
-            try:
-                raise ValueError(EMAIL)
-            except ValueError as causa:
-                raise KeyError(f"{DESC} {EMAIL}") from causa  # fulana PADARIA
-        except KeyError:
-            log.exception("sync falhou", stack_info=True)  # fulana PADARIA
+        registro = log.makeRecord(log.name, logging.ERROR, "f", 1, "x", (),
+                                  _exc_info(PluggyError(EMAIL)), extra={"event": "e"})  # fmt: skip
+        registro.args = _Explode()  # type: ignore[assignment]  # avaliar os args lança
+        registro.stack_info = DESC
+        log.handle(registro)
 
-    saida = _saida(capsys, env, emitir)
-    mensagem = json.loads(saida)["message"] if env == "prod" else saida.split(" ", 4)[4]
-    frame = r'\n  File "[^"\n]+", line \d+, in [^\n]+'
-    esperado = rf"sync falhou{frame}\nKeyError: {re.escape(R)}\nStack \(most recent call last\):"
-    assert re.fullmatch(f"{esperado}({frame})+", mensagem)
-    assert mensagem.count("in emitir") == 2
+    _confere(capsys, env, emitir, R, nome=R, nivel="ERROR")
 
 
-@pytest.mark.parametrize("email", [EMAIL, "compras%loja@exemplo.test"])
-def test_nome_do_logger_e_redigido(capsys: pytest.CaptureFixture[str], email: str) -> None:
-    linha = _saida(capsys, "dev", lambda: logging.getLogger(f"finapp.{email}").info("x"))
-    assert linha.split(" ", 2)[2] == f"INFO {R} x"  # o ponto entra na parte local
+@pytest.mark.parametrize(("env", "texto"), [("dev", True), ("test", True), ("prod", False),
+                                            ("staging", False)])  # fmt: skip
+def test_formato_por_ambiente(capsys: Any, env: str, texto: bool) -> None:
+    saida = _saida(capsys, env, lambda: log.info("x"))
+    assert saida.startswith("{") is not texto
 
 
 def test_uvicorn_passa_pelo_filtro(capsys: pytest.CaptureFixture[str]) -> None:
     uvicorn = logging.getLogger("uvicorn.access")
     uvicorn.addHandler(logging.StreamHandler())
     uvicorn.propagate = False
-    saida = _saida(capsys, "prod", lambda: uvicorn.warning("GET %s %d", f"/x?e={EMAIL}", 200))
-    assert json.loads(saida)["message"] == f"GET {R} {R}"
+    saida = _saida(capsys, "dev", lambda: uvicorn.warning("GET %s %d", f"/x?e={EMAIL}", 200))
+    assert saida.split(" ", 2)[2] == f"WARNING {R} {R}"
 
 
 def test_registro_ja_filtrado_nao_e_reprocessado() -> None:
-    registro = log.makeRecord(log.name, logging.INFO, "f", 1, "oi %s", (EMAIL,), None)
+    registro = log.makeRecord(log.name, logging.INFO, "f", 1, "oi", (), None,
+                              extra={"connection_ref": PROVIDER_ID})  # fmt: skip
     filtro = RedactingFilter()
     assert filtro.filter(registro)
-    assert registro.getMessage() == f"oi {R}"
-    registro.msg = "mudou"
     assert filtro.filter(registro)
-    assert registro.getMessage() == "mudou"
+    assert registro.getMessage() == "oi"
+    assert registro.__dict__["connection_ref"] == _hash(PROVIDER_ID)
