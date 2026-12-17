@@ -1,0 +1,192 @@
+"""Tela Início em `finapp.web.main:app`, com Postgres e RLS (R14, A-T16)."""
+
+from __future__ import annotations
+
+import os
+import uuid
+from collections.abc import Callable, Iterator
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal as D
+from typing import Any
+
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+from psycopg import sql
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
+
+import finapp.web.main as main
+from finapp.config import Settings
+from finapp.db import close_pool, init_pool, user_session
+from finapp.db.migrate import MIGRATIONS_DIR, apply
+from finapp.db.repos import accounts, connections
+from finapp.web import deps
+from finapp.web.routes import home
+
+NOW = datetime(2026, 12, 17, 12, tzinfo=UTC)
+ADMIN = os.environ.get("FINAPP_DB_URL", "postgresql://finapp:finapp@localhost:5433/finapp")
+
+
+@pytest.fixture(scope="module")
+def db_url() -> Iterator[str]:
+    try:
+        admin = psycopg.connect(ADMIN, autocommit=True, connect_timeout=3)
+    except psycopg.OperationalError as exc:
+        if os.environ.get("FINAPP_REQUIRE_DB") == "1":
+            raise
+        pytest.skip(f"Postgres indisponível ({type(exc).__name__})")
+    banco = f"finapp_t_{uuid.uuid4().hex[:12]}"
+    nome = sql.Identifier(banco)
+    with admin:
+        admin.execute(sql.SQL("create database {}").format(nome))
+    url = make_conninfo(**{**conninfo_to_dict(ADMIN), "dbname": banco})
+    with psycopg.connect(url, autocommit=True) as c:
+        apply(c, MIGRATIONS_DIR, {"app_password": None})
+    init_pool(url, local_role="finapp_app")
+    try:
+        yield url
+    finally:
+        close_pool()
+        with psycopg.connect(ADMIN, autocommit=True) as c:
+            c.execute(sql.SQL("drop database if exists {} with (force)").format(nome))
+
+
+class Mundo:
+    """Um usuário novo por teste (com uma conexão saudável `self.c`); semeia pelos repositórios."""
+
+    def __init__(self, url: str, mp: pytest.MonkeyPatch) -> None:
+        self.user = uuid.uuid4()
+        with psycopg.connect(url, autocommit=True) as c:
+            c.execute(
+                "insert into users (id, email) values (%s, %s)", (self.user, f"{self.user}@x.org")
+            )
+        main.app.dependency_overrides[deps.app_settings] = lambda: Settings(env="test", db_url=url)  # type: ignore[arg-type]
+        main.app.dependency_overrides[deps.current_user] = lambda: deps.CurrentUser(id=self.user)
+        mp.setattr(home, "_now", lambda: NOW)
+        self.client = TestClient(main.app)
+        self.c = self.conexao()
+        self.conta("cc", "checking", "Corrente", "1000.00")  # padrão de todo teste
+
+    def db(self, fn: Callable[[Any], Any]) -> Any:
+        with user_session(self.user) as c:
+            return fn(c)
+
+    def conexao(self, nome: str = "Banco Exemplo", erro: bool = False) -> uuid.UUID:
+        def _f(conn: Any) -> uuid.UUID:
+            c = connections.upsert_connection(conn, f"item-{uuid.uuid4()}", nome, "UPDATED")
+            connections.mark_success(conn, c.id, NOW - timedelta(hours=1), None)
+            if erro:
+                connections.mark_error(conn, c.id, "falhou", NOW - timedelta(days=1))
+            return c.id
+
+        return self.db(_f)  # type: ignore[no-any-return]
+
+    def conta(self, pid: str, kind: Any, nome: str, saldo: str | None) -> uuid.UUID:
+        up = accounts.upsert_account
+        valor = D(saldo) if saldo else None
+        return self.db(lambda c: up(c, self.c, pid, kind, nome, valor, None, NOW).id)  # type: ignore[no-any-return]
+
+    def emprestimo(self, aid: uuid.UUID, pid: str, outstanding: str | None) -> None:
+        loan = (None,) * 4
+        self.db(
+            lambda c: accounts.upsert_loan(
+                c, self.c, aid, pid, (D(outstanding) if outstanding else None), *loan
+            )
+        )
+
+    def ver(self, *ha: str, nao: tuple[str, ...] = ()) -> str:
+        r = self.client.get("/inicio")
+        assert r.status_code == 200
+        assert all(t in r.text for t in ha)
+        assert not any(t in r.text for t in nao)
+        return r.text
+
+
+PARCIAL = "Total parcial"
+
+
+@pytest.fixture
+def mundo(db_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[Mundo]:
+    yield Mundo(db_url, monkeypatch)
+    main.app.dependency_overrides.clear()
+
+
+def test_dados_desde_diferente_por_conta(mundo: Mundo) -> None:
+    a = mundo.conta("cc", "checking", "Corrente A", "100.00")
+    b = mundo.conta("cc2", "checking", "Corrente B", "50.00")
+    mundo.conta("cc3", "checking", "Corrente C", "0.00")
+    ins = "insert into transactions (user_id, account_id, provider_tx_id, date, amount, status)"
+    ins += " values (%s, %s, 'tx', %s, -1, 'posted')"
+    for conta, dia in ((a, "2026-01-05"), (b, "2026-08-20")):
+        mundo.db(lambda c, k=conta, d=dia: c.execute(ins, (mundo.user, k, d)))
+    mundo.ver("R$ 150,00", "dados desde 05/01/2026", "dados desde 20/08/2026", "sem lançamentos")
+    mundo.ver(nao=("desatualizado",))
+
+
+def test_aviso_de_conexao_que_falhou_na_primeira_sincronizacao(mundo: Mundo) -> None:
+    ruim = mundo.conexao("Banco Ruim", erro=True)
+    mundo.ver("Banco Ruim", "16/12/2026", 'href="/conexoes"', "inclui dado desatualizado")
+    mundo.db(lambda conn: connections.mark_success(conn, ruim, NOW, None))
+    mundo.ver(nao=("Banco Ruim", "desatualizado"))
+
+
+def test_cartao_desconta_o_balance_e_pagamento_antecipado_nao_duplica(mundo: Mundo) -> None:
+    cartao = mundo.conta("cartao", "credit_card", "Cartão", "300.00")
+    bill = (date(2026, 12, 1), date(2026, 12, 25), D("500.00"))
+    mundo.db(lambda c: accounts.upsert_bill(c, cartao, "f1", *bill))
+    mundo.ver("R$ 700,00", "próxima fatura: vence em 25/12/2026, R$ 500,00")  # balance, não fatura
+    mundo.conta("cc", "checking", "Corrente", "800.00")  # pagamento antecipado de 200
+    mundo.conta("cartao", "credit_card", "Cartão", "100.00")
+    mundo.ver("R$ 700,00", "próxima fatura", nao=("em aberto",))
+
+
+def test_cartao_com_balance_nulo_e_parcial_ate_o_saldo_chegar(mundo: Mundo) -> None:
+    mundo.conta("cartao", "credit_card", "Cartão Roxo", None)
+    mundo.ver(PARCIAL, "Cartão Roxo: valor não informado")
+    mundo.conta("cartao", "credit_card", "Cartão Roxo", "30.00")
+    mundo.ver("R$ 970,00", nao=(PARCIAL,))
+
+
+def test_emprestimo_em_conta_sintetica_conta_uma_vez(mundo: Mundo) -> None:
+    sint = mundo.conta("loan:L1", "loan", "Consignado", None)
+    mundo.emprestimo(sint, "L1", None)
+    mundo.ver(PARCIAL, "Consignado: valor não informado")
+    mundo.emprestimo(sint, "L1", "400.00")
+    assert mundo.ver("R$ 600,00", nao=(PARCIAL,)).count("Consignado") == 1  # sem duplicar
+
+
+def test_conta_real_de_financiamento_sem_emprestimo_e_parcial(mundo: Mundo) -> None:
+    real = mundo.conta("fin", "loan", "Financiamento Casa", "999.00")
+    mundo.ver(PARCIAL, "Financiamento Casa: valor não informado")
+    mundo.emprestimo(real, "L9", "300.00")
+    mundo.ver("R$ 700,00", nao=(PARCIAL,))
+
+
+def test_emprestimo_passa_da_sintetica_para_a_real(mundo: Mundo) -> None:
+    mundo.emprestimo(mundo.conta("loan:L1", "loan", "Sintética", None), "L1", "400.00")
+    mundo.emprestimo(mundo.conta("fin", "loan", "Financiamento", None), "L1", "400.00")
+    mundo.ver("R$ 600,00", nao=(PARCIAL, "Sintética"))
+
+
+def test_conta_real_some_e_emprestimo_vem_sem_conta(mundo: Mundo) -> None:
+    mundo.emprestimo(mundo.conta("fin", "loan", "Financiamento", None), "L1", "400.00")
+    mundo.emprestimo(mundo.conta("loan:L1", "loan", "Sintética", None), "L1", "350.00")
+    mundo.db(lambda conn: accounts.mark_missing_accounts(conn, mundo.c, {"cc", "loan:L1"}))
+    mundo.ver("R$ 650,00", nao=(PARCIAL,))
+
+
+def test_conta_real_presente_cujo_emprestimo_deixa_de_vir(mundo: Mundo) -> None:
+    real = mundo.conta("fin", "loan", "Financiamento", None)
+    mundo.emprestimo(real, "L1", "400.00")
+    mundo.db(lambda conn: accounts.mark_missing_loans(conn, mundo.c, set()))
+    mundo.ver(PARCIAL, "Financiamento: valor não informado", "R$ 1.000,00")  # sem o antigo
+    mundo.emprestimo(real, "L1", "400.00")
+    mundo.ver("R$ 600,00", nao=(PARCIAL,))
+
+
+def test_cartao_deixa_de_ser_listado_e_volta(mundo: Mundo) -> None:
+    mundo.conta("cartao", "credit_card", "Cartão", "200.00")
+    mundo.db(lambda conn: accounts.mark_missing_accounts(conn, mundo.c, {"cc"}))
+    mundo.ver(PARCIAL, "Cartão: não listada desde", "R$ 1.000,00")
+    mundo.conta("cartao", "credit_card", "Cartão", "200.00")
+    mundo.ver("R$ 800,00", nao=(PARCIAL,))

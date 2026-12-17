@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Início · finapp{% endblock %}
+{% block content %}
+<h1>Início</h1>
+{% for c in com_erro %}
+<article role="alert"><strong>{{ c.institution or "Conexão" }}</strong> falhou em {{ c.error_since.strftime("%d/%m/%Y") }}. <a href="/conexoes">Reconectar</a></article>
+{% endfor %}
+{% if stale %}<p role="alert"><strong>Atenção:</strong> o saldo líquido inclui dado desatualizado.</p>{% endif %}
+<section>
+  <h2>Saldo líquido</h2>
+  <p><strong>{{ brl(nw.total) }}</strong></p>
+  {% if nw.partial %}<p role="alert">Total parcial; falta:</p><ul>{% for m in nw.missing %}<li>{{ m }}</li>{% endfor %}</ul>{% endif %}
+</section>
+<section>
+  <h2>Contas</h2>
+  {% for l in linhas %}
+  <article>
+    <h3>{{ l.nome }} <small>{{ l.c.institution or "" }} · {{ {"checking": "Conta corrente", "credit_card": "Cartão", "loan": "Financiamento"}[l.tipo] }}</small></h3>
+    <p>{{ brl(l.valor) }} {% if l.c.balance_at %}<small>atualizado em {{ l.c.balance_at.strftime("%d/%m/%Y %H:%M") }}</small>{% endif %}</p>
+    <p><small>dados desde {% if l.c.history_from %}{{ l.c.history_from.strftime("%d/%m/%Y") }}{% else %}sem lançamentos{% endif %}</small></p>
+    {% if l.proxima %}<p><small>próxima fatura: vence em {{ l.proxima.due_date.strftime("%d/%m/%Y") }}, {{ brl(l.proxima.total_amount) }}</small></p>{% endif %}
+  </article>
+  {% else %}
+  <p>Nenhuma conta ainda. <a href="/conexoes">Conectar um banco</a>.</p>
+  {% endfor %}
+</section>
+{% endblock %}
