@@ -6,6 +6,7 @@ nunca levam ids, valores ou descrições (NF3).
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import logging
 import time
@@ -35,9 +36,7 @@ from finapp.providers.pluggy_mapping import (
 
 TIMEOUT_S = 30.0
 MAX_TENTATIVAS = 3
-ESPERA_PADRAO_S = 1.0
 ESPERA_MAX_S = 60.0
-# A `apiKey` da Pluggy dura 2 h; renova com folga.
 VALIDADE_API_KEY_S = 100 * 60
 
 
@@ -48,26 +47,19 @@ class PluggyError(Exception):
 class _SemLogDaPluggy(logging.Filter):
     """O httpx loga a URL completa (conta, cursor) em INFO: descarta o que for da Pluggy (NF3)."""
 
-    def __init__(self) -> None:
-        super().__init__()
-        self.hosts: set[str] = set()
-
     def filter(self, record: logging.LogRecord) -> bool:
         mensagem = record.getMessage()
-        return not any(host in mensagem for host in self.hosts)
+        return not any(host in mensagem for host in _HOSTS)
 
 
-_FILTRO_LOG = _SemLogDaPluggy()
-logging.getLogger("httpx").addFilter(_FILTRO_LOG)
+_HOSTS: set[str] = set()
+logging.getLogger("httpx").addFilter(_SemLogDaPluggy())
 
 
 def _converter[T](funcao: Callable[[], T]) -> T:
     """Roda a conversão; qualquer falha vira erro fixo, sem o valor recebido nem encadeamento."""
-    try:
+    with contextlib.suppress(Exception):
         return funcao()
-    except Exception:
-        falhou = True
-    assert falhou
     raise PluggyError("Pluggy: resposta fora do formato esperado")
 
 
@@ -91,11 +83,9 @@ class PluggyProvider:
         self._sleep = sleep
         self._clock = clock
         self._agora = agora
-        _FILTRO_LOG.hosts.add(httpx.URL(base_url).host)
+        _HOSTS.add(httpx.URL(base_url).host)
         self._api_key: str | None = None
         self._expira_em = 0.0
-
-    # --- HTTP ---------------------------------------------------------------
 
     def _autenticar(self) -> str:
         agora = self._clock()
@@ -132,8 +122,6 @@ class PluggyProvider:
         corpo = self._enviar("GET", url, params=params)
         return _converter(lambda: list[Json](corpo["results"]))
 
-    # --- DataProvider -------------------------------------------------------
-
     def get_item(self, item_id: str) -> ProviderItem:
         corpo = self._enviar("GET", f"/items/{item_id}")
         return _converter(lambda: to_item(corpo))
@@ -148,15 +136,11 @@ class PluggyProvider:
         params: dict[str, str] | None = {"accountId": account_id, "dateFrom": since.isoformat()}
         saida: list[ProviderTransaction] = []
         while True:
-            if params is not None:
-                corpo = self._enviar("GET", url, params=params)
-            else:
-                corpo = self._enviar("GET", url)
+            corpo = self._enviar("GET", url, params=params)
             txs, proxima = _converter(partial(_pagina, corpo))
             saida.extend(txs)
             if not proxima:
                 return saida
-            # Só a query do `next` é usada: o host é sempre o configurado.
             url = f"/v2/transactions?{_query(proxima)}"
             params = None
 
@@ -181,15 +165,13 @@ class PluggyProvider:
 
 def _espera(retry_after: str | None, agora: dt.datetime) -> float:
     """`Retry-After` em segundos ou data HTTP. Espera longa demais encerra a operação."""
-    segundos = ESPERA_PADRAO_S
-    if retry_after is not None:
+    try:
+        segundos = float(retry_after or 1.0)
+    except ValueError:
         try:
-            segundos = float(retry_after)
-        except ValueError:
-            try:
-                segundos = (parsedate_to_datetime(retry_after) - agora).total_seconds()
-            except (TypeError, ValueError):
-                segundos = ESPERA_PADRAO_S
+            segundos = (parsedate_to_datetime(retry_after or "") - agora).total_seconds()
+        except (TypeError, ValueError):
+            segundos = 1.0
     if segundos > ESPERA_MAX_S:
         raise PluggyError("Pluggy: limite de requisições, espera longa demais")
     return max(segundos, 0.0)
