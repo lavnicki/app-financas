@@ -14,12 +14,25 @@ from collections.abc import Callable
 from email.utils import parsedate_to_datetime
 from functools import partial
 from typing import Any
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, quote, urlsplit
 
 import httpx
 
-from finapp.providers.base import ProviderTransaction
-from finapp.providers.pluggy_mapping import Json, to_transaction
+from finapp.providers.base import (
+    ProviderAccount,
+    ProviderBill,
+    ProviderItem,
+    ProviderLoan,
+    ProviderTransaction,
+)
+from finapp.providers.pluggy_mapping import (
+    Json,
+    to_account,
+    to_bill,
+    to_item,
+    to_loan,
+    to_transaction,
+)
 
 TIMEOUT_S = 30.0
 MAX_TENTATIVAS = 3
@@ -47,7 +60,7 @@ def _converter[T](funcao: Callable[[], T]) -> T:
 
 
 class PluggyProvider:
-    """Implementa `DataProvider` sobre a API da Pluggy (transações; demais rotas na A-T7c)."""
+    """Implementa `DataProvider` sobre a API da Pluggy."""
 
     def __init__(
         self,
@@ -66,6 +79,16 @@ class PluggyProvider:
         self._api_key: str | None = None
         self._expira_em = dt.datetime.min.replace(tzinfo=dt.UTC)
 
+    def close(self) -> None:
+        """Fecha o pool de conexões."""
+        self._http.close()
+
+    def __enter__(self) -> PluggyProvider:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
     def _autenticar(self) -> str:
         agora = self._now()
         if self._api_key is None or agora >= self._expira_em:
@@ -82,7 +105,9 @@ class PluggyProvider:
             self._expira_em = agora + VALIDADE_API_KEY
         return self._api_key
 
-    def _enviar(self, metodo: str, url: str, *, auth: bool = True, **kwargs: Any) -> Json:
+    def _enviar(
+        self, metodo: str, url: str, *, auth: bool = True, vazio_ok: bool = False, **kwargs: Any
+    ) -> Json:
         headers = {"X-API-KEY": self._autenticar()} if auth else {}
         for tentativa in range(1, MAX_TENTATIVAS + 1):
             resp = None
@@ -97,21 +122,50 @@ class PluggyProvider:
                 continue
             if not 200 <= resp.status_code < 300:
                 raise PluggyError("Pluggy: resposta HTTP sem sucesso")
+            if vazio_ok and not resp.content:
+                return {}
             corpo = _converter(resp.json)
             if not isinstance(corpo, dict):
                 raise PluggyError(_FORMATO)
             return corpo
         raise AssertionError  # pragma: no cover
 
+    def get_item(self, item_id: str) -> ProviderItem:
+        corpo = self._enviar("GET", _caminho_item(item_id))
+        return _converter(partial(to_item, corpo))
+
+    def list_accounts(self, item_id: str) -> list[ProviderAccount]:
+        corpo = self._enviar("GET", "/accounts", params={"itemId": item_id})
+        return _converter(partial(_lista, corpo, to_account))
+
+    def list_bills(self, account_id: str) -> list[ProviderBill]:
+        corpo = self._enviar("GET", "/bills", params={"accountId": account_id})
+        return _converter(partial(_lista, corpo, partial(_fatura, account_id)))
+
+    def list_loans(self, item_id: str) -> list[ProviderLoan]:
+        corpo = self._enviar("GET", "/loans", params={"itemId": item_id})
+        return _converter(partial(_lista, corpo, to_loan))
+
+    def create_connect_token(self, client_user_id: str) -> str:
+        corpo = self._enviar("POST", "/connect_token", json={"clientUserId": client_user_id})
+        token = _converter(lambda: corpo["accessToken"])
+        if not isinstance(token, str) or not token:
+            raise PluggyError(_FORMATO)
+        return token
+
+    def delete_item(self, item_id: str) -> None:
+        self._enviar("DELETE", _caminho_item(item_id), vazio_ok=True)
+
     def list_transactions(self, account_id: str, since: dt.date) -> list[ProviderTransaction]:
         """`GET /v2/transactions` com cursor: segue o `next` até `null` (ADR-03)."""
         url = "/v2/transactions"
+        destino = f"{str(self._http.base_url).rstrip('/')}{url}"
         params: dict[str, str] | None = {"accountId": account_id, "dateFrom": since.isoformat()}
         saida: list[ProviderTransaction] = []
         visitados: set[str] = set()
         while True:
             corpo = self._enviar("GET", url, params=params)
-            txs, proxima, after = _converter(partial(_pagina, corpo, account_id))
+            txs, proxima, after = _converter(partial(_pagina, corpo, account_id, destino))
             saida.extend(txs)
             if proxima is None or after is None:
                 return saida
@@ -119,6 +173,13 @@ class PluggyProvider:
                 raise PluggyError("Pluggy: cursor de paginação repetido")
             visitados.add(after)
             url, params = f"/v2/transactions{proxima}", None
+
+
+def _caminho_item(item_id: str) -> str:
+    """`/items/<id>`; id vazio, `.` ou `..` seriam normalizados pelo httpx para outra rota."""
+    if item_id in ("", ".", ".."):
+        raise PluggyError("Pluggy: id de item inválido")
+    return f"/items/{quote(item_id, safe='')}"
 
 
 def _espera(retry_after: str | None, agora: dt.datetime) -> float:
@@ -138,8 +199,23 @@ def _espera(retry_after: str | None, agora: dt.datetime) -> float:
     return segundos
 
 
+def _fatura(account_id: str, raw: Json) -> ProviderBill:
+    return to_bill(raw, account_id)
+
+
+def _lista[T](corpo: Json, converter: Callable[[Json], T]) -> list[T]:
+    """Converte uma lista; `totalPages` > 1 é erro, não resultado parcial."""
+    paginas = corpo.get("totalPages", 1)
+    if isinstance(paginas, bool) or not isinstance(paginas, int) or paginas > 1:
+        raise TypeError
+    brutos = corpo["results"]
+    if not isinstance(brutos, list):
+        raise TypeError
+    return [converter(r) for r in brutos]
+
+
 def _pagina(
-    corpo: Json, account_id: str
+    corpo: Json, account_id: str, destino: str
 ) -> tuple[list[ProviderTransaction], str | None, str | None]:
     """Converte uma página; valida o `next` antes de qualquer nova chamada."""
     brutos = corpo["results"]
@@ -151,6 +227,7 @@ def _pagina(
         return txs, None, None
     if not isinstance(proxima, str) or not proxima.startswith("?"):
         raise TypeError
+    httpx.URL(f"{destino}{proxima}")  # a URL do próximo pedido, não só a query: formato, não rede
     partes = urlsplit(proxima)
     if partes.scheme or partes.netloc or partes.path or partes.fragment:
         raise ValueError

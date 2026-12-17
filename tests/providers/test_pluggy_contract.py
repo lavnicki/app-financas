@@ -6,6 +6,7 @@ import datetime as dt
 import json
 import logging
 import traceback
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -53,7 +54,7 @@ def _cursor(after: str, conta: str = CORRENTE) -> str:
 
 
 @pytest.fixture
-def pluggy() -> respx.MockRouter:
+def pluggy() -> Iterator[respx.MockRouter]:
     with respx.mock(base_url=BASE, assert_all_called=False) as router:
         router.post("/auth", name="auth").respond(json={"apiKey": "chave-1"})
         yield router
@@ -231,3 +232,30 @@ def test_url_e_ids_nao_aparecem_nos_logs_info(
     with caplog.at_level(logging.INFO):
         provider.list_transactions("acc-fictica-999", INICIO)
     assert "acc-fictica-999" not in caplog.text
+
+
+def test_cursor_gigante_e_formato_sem_nova_chamada(
+    pluggy: respx.MockRouter, provider: PluggyProvider
+) -> None:
+    rota = pluggy.get(TX).mock(side_effect=[_pag(CONTA + "&after=" + "a" * 70000)])
+    _falha(provider, FORMATO)
+    assert rota.call_count == 1
+
+
+def test_excecao_ao_enviar_vira_erro_de_rede_sem_o_id(
+    pluggy: respx.MockRouter, provider: PluggyProvider
+) -> None:
+    pluggy.get(TX).mock(side_effect=httpx.ConnectTimeout("acc-fictica-7"))
+    erro = _falha(provider, REDE)
+    assert "acc-fictica-7" not in "".join(traceback.format_exception(erro))
+
+
+def test_cursor_valido_so_o_prefixo_estoura_o_limite_da_url(
+    pluggy: respx.MockRouter, provider: PluggyProvider
+) -> None:
+    proximo = CONTA + "&after="
+    proximo += "a" * (65530 - len(proximo))
+    httpx.URL(proximo)  # sozinho cabe no limite do httpx
+    rota = pluggy.get(TX).mock(side_effect=[_pag(proximo)])
+    _falha(provider, FORMATO)
+    assert rota.call_count == 1
