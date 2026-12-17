@@ -4,7 +4,6 @@ Chamadores: mensagem em texto fixo (sem f-string, `format` ou concatenação com
 estático (`finapp.<módulo>`), número e contexto só em `extra` (chaves de `_EXTRAS`), sem
 argumentos. O filtro não reconhece formatos nem interpreta marcadores: a mensagem só passa se
 tiver apenas letras, espaço e `.,:;!?()'-/`; senão vira `[redacted]`.
-
 Limite do filtro: uma descrição só com letras, embutida no texto fixo, passa; o mesmo vale para
 `event` e `status` em texto. São constantes do código: é proibido ao chamador passar dado neles.
 Logs de terceiros (`uvicorn`, `httpx` etc.) saem com o nome e, em geral, a mensagem
@@ -13,6 +12,7 @@ Logs de terceiros (`uvicorn`, `httpx` etc.) saem com o nome e, em geral, a mensa
 
 from __future__ import annotations
 
+import decimal
 import hashlib
 import json
 import logging
@@ -121,21 +121,26 @@ class RedactingFilter(logging.Filter):
         return True
 
 
-def _extras(record: logging.LogRecord) -> dict[str, object]:
-    """Campos de `extra` na ordem de inserção em `record.__dict__`."""
+def _extras(record: logging.LogRecord) -> dict[str, object]:  # na ordem de inserção
     return {k: v for k, v in vars(record).items() if k not in _STANDARD and k != "_redacted"}
+
+
+def _str(value: object) -> str:  # `str(int)` lança acima de 4300 dígitos; `Decimal` não
+    return str(decimal.Decimal(value)) if type(value) is int else str(value)
 
 
 class _JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         payload: dict[str, object] = {"event": None, "run_id": None, **_extras(record)}
         payload |= {"severity": record.levelname, "message": record.getMessage()}
-        return json.dumps(payload, ensure_ascii=False)
+        enc = json.JSONEncoder(ensure_ascii=False).encode  # `str(int)` falharia em inteiro grande
+        items = [f"{enc(k)}: {_str(v) if type(v) is int else enc(v)}" for k, v in payload.items()]
+        return "{" + ", ".join(items) + "}"
 
 
 class _TextFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
-        fields = "".join(f" {k}={v}" for k, v in _extras(record).items())  # valor por `str`
+        fields = "".join(f" {k}={_str(v)}" for k, v in _extras(record).items())
         return super().format(record) + fields
 
 
@@ -144,11 +149,8 @@ def configure(env: str) -> None:
     processo; no web, rode o uvicorn com `log_config=None` (senão ele reinstala handlers)."""
     handler = logging.StreamHandler(sys.stdout)
     handler.addFilter(RedactingFilter())
-    handler.setFormatter(
-        _TextFormatter("%(asctime)s %(levelname)s %(name)s %(message)s")
-        if env in ("dev", "test")
-        else _JsonFormatter()
-    )
+    text = _TextFormatter("%(asctime)s %(levelname)s %(name)s %(message)s")
+    handler.setFormatter(text if env in ("dev", "test") else _JsonFormatter())
     root = logging.getLogger()
     root.handlers = [handler]
     root.setLevel(logging.INFO)
