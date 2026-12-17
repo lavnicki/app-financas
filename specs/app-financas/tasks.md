@@ -18,7 +18,7 @@ A-T12 → A-T18;  A-T6 + A-T7 → A-T20
 A-T1 → A-T22 → A-T23 → A-T24
 A-T23 + A-T24 + A-T16 + A-T13 + A-T30 → A-T25 (human) → A-T8 (human, + A-T7) → A-T26 (human, + A-T13, A-T14, A-T20, A-T21)
 A-T13 + A-T23 → A-T27
-A-T1 → A-T28 (cedo: as tarefas seguintes usam o logger)
+A-T1 → A-T28b (cedo: as tarefas seguintes usam o logger)
 A-T4 → A-T30;  A-T13 + A-T15 + A-T16 + A-T30 → A-T29
 ```
 
@@ -367,10 +367,23 @@ A-T4 → A-T30;  A-T13 + A-T15 + A-T16 + A-T30 → A-T29
   - Atenção (A-T2b–A-T2d): com `FORCE ROW LEVEL SECURITY`, um `pg_dump` como `finapp_migrator` (dono) passa pelas policies e exporta 0 linhas. Definir nesta tarefa um papel de backup compatível com a ADR-02 (ex.: `finapp_backup` com `BYPASSRLS` e só `SELECT`, criado pelo dono no Supabase) e o secret dele, sem afrouxar o RLS do app.
   - done when: teste com o Postgres local gera um dump, restaura num banco descartável e confere as linhas fictícias de **dois** usuários, rodando com o mesmo papel do job; o job `container` roda `pg_dump --version` na imagem final (`--entrypoint pg_dump`, porque o entrypoint é `finapp`) — test: `pytest tests/test_backup.py tests/db/test_backup_restore.py -q`
 
-- [ ] **A-T28 Logs estruturados sem dados sensíveis** — covers [NF15, design "Observabilidade"] — tier: standard — (depends on A-T1)
-  - files: criar `src/finapp/logging.py`, `tests/test_logging.py`
-  - inputs/outputs: `configure(env)`: logs JSON em `prod` (campos `severity`, `message`, `event`, `run_id`) e texto em `dev`. Um `logging.Filter` que **remove** (troca por `[redacted]`) valores parecidos com dinheiro (`R$`/decimais com 2 casas), e-mails, UUIDs de provedor e qualquer chave de `extra` fora da allowlist (`event`, `run_id`, `count`, `duration_ms`, `status`, `connection_ref` com hash curto). Usado por web, sync e jobs.
-  - done when: teste prova que valores, e-mails e descrições logados por engano saem redigidos — test: `pytest tests/test_logging.py -q`
+- [x] **A-T28 Logs estruturados sem dados sensíveis** — substituída pela A-T28b (2026-12-17, decisão delegada: três `CHANGES_REQUESTED` no #91, cada um com um formato novo de vazamento).
+
+- [ ] **A-T28b Logs estruturados sem dados sensíveis (reespecificada)** — covers [NF15, design "Observabilidade"] — tier: strong (3 ciclos da A-T28 sem fechar) — (depends on A-T1)
+  - files: criar `src/finapp/logging.py`, `tests/test_logging.py` (o PR parte do branch da A-T28, `lavnicki/t-28`)
+  - inputs/outputs: `configure(env)`: logs JSON em `prod` (campos `severity`, `message`, `event`, `run_id`) e texto em `dev`. Um `logging.Filter` reescreve o registro antes de formatar e nunca descarta nem lança. O contrato é **estrutural**, não uma caça a formatos:
+    - **Chamadores:** a mensagem é um texto fixo (sem f-string, `format` ou concatenação com dado) e o nome do logger é estático (`finapp.<módulo>`). Número e contexto vão só em `extra`. Um chamador no produto que registre valor, e-mail, id do provedor ou descrição **bloqueia** o merge do PR que o introduz, mesmo que o filtro não o pegue; se um chamador já integrado for descoberto durante a A-T28b, ela fica bloqueada até a correção dele, num PR próprio.
+    - **Argumentos** (`log.info(msg, *args)`, incluindo um único `Mapping`): **nenhum** é interpolado, nem `int` (pode ser saldo em centavos). Cada marcador de conversão completo (`%[(nome)][flags][largura][.precisão]tipo`, em que largura e precisão podem ser `*`; cada `*` consome um argumento posicional a mais, além do valor) vira o texto `[redacted]`, qualquer que seja o tipo do argumento (sem conferir se `%d` recebeu número), e `%%` vira `%`; as chaves de um `Mapping` nunca aparecem. Exemplos exatos: `"saldo %d reais", "x"` → `saldo [redacted] reais`; `"dados %s", {"PADARIA FICTICIA": 1}` → `dados [redacted]`; `"dados %r", {"PADARIA FICTICIA": 1}` → `dados [redacted]`; com um único `Mapping`, `%(nome)s` vira `[redacted]` no lugar, exista a chave ou não, sem consultar o mapa: `"antes %(ausente)s depois", {"outro": 1}` → `antes [redacted] depois` e `"antes %(loja)s depois", {"loja": "PADARIA FICTICIA"}` → `antes [redacted] depois`. Se a chamada não fecha com os marcadores (marcador inválido, quantidade de argumentos diferente da de marcadores posicionais, `%(nome)` sem um único `Mapping` ou marcadores nomeados misturados com posicionais), a mensagem inteira é exatamente `[redacted]`. Ex.: `"a %s b %s", 1` → `[redacted]`; `"c %*d", 4, 7` → `c [redacted]`; `"c %*d", 7` → `[redacted]`.
+    - **`extra`:** só estas chaves, cada uma com tipo **exato** (`type(v) is int`, não `bool` nem subclasse; idem `float`, `str` e `UUID`) e valor fechados; qualquer outro valor vira `[redacted]`, e chave fora da lista vira `[redacted]` com o valor:
+      - `event`: `str` que casa `^[a-z][a-z0-9_.]{0,63}$` (constante do código, ex.: `sync.run.done`) **e** não contém nenhum formato da lista (a)–(d) abaixo; os formatos sensíveis têm precedência: `event="total12.34"` sai `[redacted]`;
+      - `status`: `int` de 100 a 599 (HTTP) ou um destes `str`: `ok`, `error`, `partial`, `running`, `skipped`;
+      - `count`, `duration_ms`: `int` ≥ 0 (não `bool`); `duration_ms` também aceita `float` finito ≥ 0, arredondado;
+      - `run_id`: o filtro confere só o **formato** (`int` ≥ 0, que sai como está: `5` vira o número `5` no JSON e `5` no texto; `UUID` ou texto que o `UUID()` aceite, impresso na forma canônica com hífens). A **origem** é responsabilidade do chamador: só o `sync_runs.id`, nunca um id do provedor; a revisão de cada PR que loga `run_id` confere isso (checklist, item 6);
+      - `connection_ref`: sempre os 8 primeiros dígitos hexadecimais do SHA-256 dos bytes UTF-8 de `str(valor)`, nunca o valor; se `str(valor)` ou a codificação falhar, `[redacted]`, e o registro sai mesmo assim.
+    - **Exceções e `stack_info`:** só tipo, arquivo, linha e função; nunca o texto da exceção nem o código-fonte.
+    - **Texto fixo da mensagem** (e nome do logger): como defesa extra, os formatos desta lista fechada viram `[redacted]` quando já estão no próprio texto, sem argumentos, e o texto ao redor fica intacto (ex.: `"pagou R$ - 1200 na loja"` → `pagou [redacted] na loja`): (a) UUID com hífens, em qualquer caixa, e UUID como 32 dígitos hexadecimais contíguos (`UUID.hex`); (b) e-mail, também com `%40`; (c) valor com `R$`, com ou sem espaço entre o `R$`, o sinal (`-`/`+`) e o número, e com o sinal antes ou depois do `R$`; (d) número com 2 casas decimais, com separador de milhar `.` ou `,` e sinal opcional, com ou sem espaço depois do sinal.
+    - **Limite do filtro** (documentado no módulo): uma descrição já embutida no texto fixo não é reconhecida; isso é proibido aos chamadores (acima). A lista (a)–(d) delimita os testes do filtro: cada item dela é regressão obrigatória; um formato fora dela, sem vazamento conhecido no produto, não bloqueia o PR do filtro e vira issue de acompanhamento; um vazamento conhecido num chamador segue a regra dos chamadores (acima).
+  - done when: um teste parametrizado cobre, em `prod` e `dev`, cada regra acima, conferindo a **mensagem completa** (igualdade, não "não contém"), com um valor válido e um sensível por chave de `extra` (ex.: `status="PADARIA FICTICIA"` sai `[redacted]`), um saldo fictício em centavos como argumento (`"saldo %d", 120000`) redigido e uma contagem legítima em `extra` preservada, a falha de formatação (`"%(PADARIA FICTICIA)d", {"PADARIA FICTICIA": "x"}` sai só `[redacted]`), os exemplos exatos de marcador, de `Mapping` e de aridade acima, `event="total12.34"`, `run_id=5` preservado, `run_id=True` e uma subclasse de `int` em `run_id`, `count` e `duration_ms` redigidos, `"c %*d", 4, 7`, `connection_ref` com um objeto cujo `__str__` lança, e os casos dos reviews do #91: `log.info("dados %s", {"PADARIA FICTICIA": 1})` e, no texto fixo sem argumentos, entre palavras fixas, `R$ - 1200` e o UUID fictício da suíte em `UUID.hex`, e prova que valores, e-mails e descrições logados por engano saem redigidos; o PR fica em ≤ 400 linhas (G4) — test: `pytest tests/test_logging.py -q`
 
 - [ ] **A-T29 Modo local `finapp dev`** — covers [NF18, ADR-10] — tier: standard — (depends on A-T13, A-T15, A-T16, A-T30)
   - files: editar `src/finapp/cli.py` (`dev`) e `tests/test_smoke.py` (só a expectativa deste comando: sai da lista de "não implementado" e ganha um teste do comportamento; os outros comandos continuam cobertos); criar `tests/test_cli_dev.py` (unitários, como a recusa de URL remota) e `tests/db/test_cli_dev_seed.py` (banco vazio e 2ª execução)
@@ -399,8 +412,8 @@ A-T4 → A-T30;  A-T13 + A-T15 + A-T16 + A-T30 → A-T29
 
 ## Contagem por tier (E1)
 - light: 2 (A-T1, A-T22)
-- standard: 16 (A-T5, A-T6, A-T7, A-T9, A-T12, A-T14, A-T16, A-T17, A-T18, A-T19, A-T20, A-T21, A-T24, A-T27, A-T28, A-T29)
-- strong: 22 (A-T0, A-T2a, A-T2b, A-T2c, A-T2d, A-T3a, A-T3b, A-T3b2, A-T3c, A-T3d, A-T3e, A-T3e2, A-T3f, A-T3g, A-T3g2, A-T4, A-T10, A-T11, A-T13, A-T15, A-T23, A-T30)
+- standard: 15 (A-T5, A-T6, A-T7, A-T9, A-T12, A-T14, A-T16, A-T17, A-T18, A-T19, A-T20, A-T21, A-T24, A-T27, A-T29)
+- strong: 23 (A-T0, A-T2a, A-T2b, A-T2c, A-T2d, A-T3a, A-T3b, A-T3b2, A-T3c, A-T3d, A-T3e, A-T3e2, A-T3f, A-T3g, A-T3g2, A-T4, A-T10, A-T11, A-T13, A-T15, A-T23, A-T28b, A-T30)
 - human: 3 (A-T8 execução, A-T25, A-T26)
 
 > Nota: A-T8 tem parte de código `standard` (função `shape`) e a execução `human`.
