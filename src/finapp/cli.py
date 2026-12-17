@@ -6,6 +6,7 @@ import argparse
 import os
 import sys
 from collections.abc import Sequence
+from typing import NoReturn
 
 from pydantic import ValidationError
 
@@ -67,9 +68,16 @@ def _migrate() -> int:
     return 0
 
 
+class _Parser(argparse.ArgumentParser):
+    """Erro de sintaxe sem ecoar argumentos (e-mail, nome): a saída do job vai para o log."""
+
+    def error(self, message: str) -> NoReturn:
+        self.print_usage(sys.stderr)
+        self.exit(2, f"{self.prog}: argumentos inválidos (valores omitidos)\n")
+
+
 def _user(args: argparse.Namespace) -> int:
-    # Roda como job avulso com a URL do `finapp_migrator` (A-T30). A saída vai para o log do
-    # job: sem e-mail nem nome, só id, papel e data.
+    # Job avulso com a URL do `finapp_migrator` (A-T30); no log, só id, papel e data.
     comando = f"user {args.acao}"
     settings = _settings(comando)
     if settings is None:
@@ -103,7 +111,7 @@ def _serve() -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="finapp", description="App de finanças pessoais.")
+    parser = _Parser(prog="finapp", description="App de finanças pessoais.")
     subcomandos = parser.add_subparsers(dest="comando", required=True)
     for nome, ajuda in COMMANDS.items():
         sub = subcomandos.add_parser(nome, help=ajuda)

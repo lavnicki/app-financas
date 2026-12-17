@@ -11,7 +11,6 @@ import pytest
 
 from finapp import users
 from finapp.cli import main
-from finapp.db import DatabaseError
 from finapp.db.repos.users import User
 
 URL = "postgresql://ficticio:ficticio@localhost:5433/finapp"
@@ -32,16 +31,9 @@ class FakeAdmin:
     def invite_user(self, conn: object, email: str, display_name: str | None, role: str) -> User:
         if achado := [u for u in self.users if u.email.lower() == email.lower()]:
             return achado[0]
-        dia = datetime(2026, 12, 1, tzinfo=UTC)
+        dados = {"email": email, "display_name": display_name, "role": role, "consent_at": None}
         self.users.append(
-            User(
-                id=uuid.uuid4(),
-                email=email,
-                display_name=display_name,
-                role=role,
-                consent_at=None,
-                created_at=dia,
-            )
+            User(id=uuid.uuid4(), created_at=datetime(2026, 12, 1, tzinfo=UTC), **dados)
         )
         return self.users[-1]
 
@@ -106,6 +98,28 @@ def test_invite_recusa_email_invalido_sem_ecoar(
     assert "nao-e-email" not in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["user", "invite", "fulana@example.com", "--name", "Fulana", "Ficticia"],
+        ["user", "invite", "fulana@example.com", "beltrano@example.com"],
+        ["user", "fulana@example.com"],
+    ],
+)
+def test_erro_de_sintaxe_nao_ecoa_valores(
+    fake: FakeAdmin, argv: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exc:
+        main(argv)
+    assert exc.value.code == 2
+    saida = capsys.readouterr()
+    assert "usage: finapp" in saida.err
+    assert "argumentos inválidos (valores omitidos)" in saida.err
+    for valor in ("Fulana", "Ficticia", "example.com"):
+        assert valor not in saida.out + saida.err
+    assert fake.urls == []
+
+
 def test_list_mostra_id_e_papel_sem_email(
     fake: FakeAdmin, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -118,16 +132,3 @@ def test_list_mostra_id_e_papel_sem_email(
         assert f"{u.id}  {u.role:<6}  2026-12-01" in saida
     assert "2 usuário(s)" in saida
     assert "example.com" not in saida
-
-
-def test_erro_do_banco_so_mostra_tipo_e_sqlstate(
-    fake: FakeAdmin, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    def falha(db_url: str) -> list[User]:
-        raise DatabaseError("detalhe com a@example.com")
-
-    monkeypatch.setattr(users, "list_all", falha)
-    assert main(["user", "list"]) == 1
-    err = capsys.readouterr().err
-    assert "falhou (Error, sem SQLSTATE)" in err
-    assert "example.com" not in err

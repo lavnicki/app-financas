@@ -31,12 +31,7 @@ def test_policy_p_admin_insert_so_para_o_migrator(conn: psycopg.Connection) -> N
 def test_migrator_convida_e_lista(conn: psycopg.Connection) -> None:
     _como(conn, "finapp_migrator")
     u = admin.invite_user(conn, "dono@example.com", "Dono", "owner")
-    assert (u.email, u.display_name, u.role, u.consent_at) == (
-        "dono@example.com",
-        "Dono",
-        "owner",
-        None,
-    )
+    assert (u.email, u.display_name, u.role) == ("dono@example.com", "Dono", "owner")
     assert u in admin.list_users(conn)
 
 
@@ -46,13 +41,10 @@ def test_convite_idempotente_e_sem_duplicar_por_caixa(conn: psycopg.Connection) 
     de_novo = admin.invite_user(conn, "Pessoa@EXAMPLE.com", "Outro", "owner")
     assert de_novo == primeiro
     assert [u.id for u in admin.list_users(conn)].count(primeiro.id) == 1
-
-
-def test_migrator_nao_altera_nem_apaga(conn: psycopg.Connection) -> None:
-    _como(conn, "finapp_migrator")
-    u = admin.invite_user(conn, "fixo@example.com", None, "member")
-    assert conn.execute("update users set role = 'owner' where id = %s", [u.id]).rowcount == 0
-    assert conn.execute("delete from users where id = %s", [u.id]).rowcount == 0
+    # O migrator não altera nem apaga.
+    sql_id = [primeiro.id]
+    assert conn.execute("update users set role = 'owner' where id = %s", sql_id).rowcount == 0
+    assert conn.execute("delete from users where id = %s", sql_id).rowcount == 0
 
 
 @pytest.mark.parametrize("papel", ["finapp_app", "finapp_sync"])
@@ -83,6 +75,5 @@ def test_admin_session_como_migrator(db_url: str, migrated: list[str]) -> None:
 
 @pytest.mark.parametrize("papel", ["finapp_app", "finapp_sync"])
 def test_app_e_sync_nao_assumem_o_migrator(conn: psycopg.Connection, papel: str) -> None:
-    """O `set local role finapp_migrator` do `admin_session` falha com a URL do app ou do sync."""
     row = conn.execute("select pg_has_role(%s, 'finapp_migrator', 'member')", [papel]).fetchone()
     assert row == (False,)

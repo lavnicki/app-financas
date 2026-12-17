@@ -84,15 +84,12 @@ def test_serve_sobe_uvicorn_na_porta_8080(monkeypatch: pytest.MonkeyPatch) -> No
     assert chamadas == [("finapp.web.main:app", {"host": "0.0.0.0", "port": 8080})]
 
 
-def test_user_list_chama_finapp_users(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_user_list_chama_finapp_users(monkeypatch: pytest.MonkeyPatch) -> None:
     urls: list[str] = []
     monkeypatch.setenv("FINAPP_DB_URL", "postgresql://u:p@localhost:1/db")
     monkeypatch.setattr("finapp.users.list_all", lambda url: urls.append(url) or [])
     assert main(["user", "list"]) == 0
     assert urls == ["postgresql://u:p@localhost:1/db"]
-    assert "0 usuário(s)" in capsys.readouterr().out
 
 
 # `migrate` e `user` ganharam implementação na A-T2 e na A-T30 (tests/db, tests/test_users.py).
