@@ -2,7 +2,8 @@
 {% for t in txs %}
   <li>
     <span>{{ t.date.strftime("%d/%m/%Y") }}</span>
-    <strong>{{ t.merchant_norm or "(sem nome)" }}</strong>
+    <strong>{{ t.description or "(sem descrição)" }}</strong>
+    {% if t.installment_no and t.installment_total %}<small>parcela {{ t.installment_no }} de {{ t.installment_total }}</small>{% endif %}
     <span>{{ t.amount | brl }}</span>
   </li>
 {% else %}
