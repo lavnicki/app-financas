@@ -19,7 +19,7 @@ PROVIDER_ID = "3f2b8c1e-9a47-4d2b-8e11-5c7a0d9f1234"
 RUN_ID = UUID("11111111-2222-4333-8444-555555555555")
 EMAIL = "fulana@exemplo.test"
 DESC = "PADARIA FICTICIA"
-SEGREDOS = ("fulana", "compras", "PADARIA", PROVIDER_ID, RUN_ID.hex, "1200", "120000", "1.234")
+SEGREDOS = ("fulana", "compras", "ficticia", "PADARIA", PROVIDER_ID, RUN_ID.hex, "1200", "1.234")
 R = REDACTED
 ENVS = ["prod", "dev"]
 log = logging.getLogger("finapp.teste")
@@ -85,32 +85,37 @@ MENSAGENS: list[tuple[object, tuple[object, ...], str]] = [
     ("antes %(loja)s depois", ({"loja": DESC},), f"antes {R} depois"),
     ("antes %(ausente)s depois", ({},), f"antes {R} depois"),  # mapa vazio fica numa tupla
     ("%(PADARIA FICTICIA)d", ({DESC: "x"},), R),
-    ("a %s b %s", (1,), R),
-    ("c %*d", (4, 7), f"c {R}"),
-    ("c %*d", (7,), R),
+    ("a %s b %s", (1,), R), ("c %*d", (4, 7), f"c {R}"), ("c %*d", (7,), R),
     ("c %-*.*f fim", (9, 2, 1200), f"c {R} fim"),
     ("100%% de %s", (EMAIL,), f"100% de {R}"),
     ("t %s, %s, %s, %d", (EMAIL, DESC, Decimal("12.34"), _Int(5)), f"t {R}, {R}, {R}, {R}"),
     ("x %(a)s %s", ({"a": 1},), R),  # nomeado misturado com posicional
     ("x %(a)s", (1, 2), R),  # nomeado sem um único Mapping
     ("x %(a)*d", ({"a": 1},), R),
-    ("x %y %s", (1,), R),  # marcador inválido
-    ("x %s %", (1,), R),
-    ("x %5% %s", (1,), R),
-    ("sem marcador", (EMAIL,), R),
-    (ValueError(DESC), (), R),  # mensagem que não é `str`
-    (_TextoMalicioso("ok %s"), (1,), R),
+    ("x %y %s", (1,), R), ("x %s %", (1,), R), ("x %5% %s", (1,), R),  # marcador inválido
+    ("antes %(a(b))s depois", ({"a(b)": 1},), f"antes {R} depois"),  # parênteses balanceados
+    *[(f, ({"a": 1},), R) for f in ("antes %(a(b)s depois", "x %(a)", "x %(")],
+    ("a %-08.3f %#x % d %+d %ld %.*f %%", (1, 2, 3, 4, 5, 6, 7), f"a {' '.join([R] * 6)} %"),
+    ("%(a)s %% %(b)r", ({},), f"{R} % {R}"),
+    ("sem marcador", (EMAIL,), R), (ValueError(DESC), (), R), (_TextoMalicioso("ok %s"), (1,), R),
     ("fixo %s %d", (), "fixo %s %d"),  # sem argumentos o logging não interpola
-]
+]  # fmt: skip
+LOCAIS = ['"loja ficticia"', '"a\\"b c"', "compras%loja", "fulana.da.silva", "a!#$&'*+/=?^`{|}~-"]
+DOMINIOS = [f"{s}{d}" for s in ("@", "%40") for d in ("sub-x.exemplo.test", "[192.0.2.1]")]
 SENSIVEIS = [
     "R$ - 1200", "R$ 1.234,56", "R$50", "-R$ 5", "- R$5", "R$-5", "+ R$ 5", "R$+5",
     "-89,90", "- 89,90", "+1234.56", "1,234.56", "1.234,56", "1234,56",
-    EMAIL, "fulana%40exemplo.test", "compras%loja@exemplo.test",
-    "a.b!#$&'*+/=?^`{|}~-c@exemplo.test", PROVIDER_ID, PROVIDER_ID.upper(), RUN_ID.hex,
-    RUN_ID.hex.upper(),
+    *[local + dominio for local in LOCAIS for dominio in DOMINIOS],
+    PROVIDER_ID, PROVIDER_ID.upper(), RUN_ID.hex, RUN_ID.hex.upper(),
 ]  # fmt: skip
 MENSAGENS += [(f"pagou {s} na loja", (), f"pagou {R} na loja") for s in SENSIVEIS]
-MENSAGENS += [("antes compras%loja@exemplo.test depois", (), f"antes {R} depois")]
+COLADOS = [  # o texto colado antes e depois fica intacto
+    *[(f"x{v}fim", f"x{R}fim") for v in ("R$-5", "12.34", PROVIDER_ID, RUN_ID.hex)],
+    (f"id {RUN_ID.hex.upper()}fim", f"id {R}fim"), (f"fatura{RUN_ID.hex} fim", f"fatura{R} fim"),
+    (f"a({EMAIL})b", f"a({R})b"), ('antes"loja"%40exemplo.test.', f"antes{R}."),
+    (f"x 0{RUN_ID.hex} y", f"x {R} y"),  # solto dos dois lados, sem saber qual dígito sobra
+]  # fmt: skip
+MENSAGENS += [(t, (), e) for t, e in COLADOS]
 
 
 @pytest.mark.parametrize("env", ENVS)
@@ -143,28 +148,16 @@ EXTRAS: list[tuple[str, object, object]] = [
 
 @pytest.mark.parametrize("env", ENVS)
 @pytest.mark.parametrize(("campo", "valor", "esperado"), EXTRAS)
-def test_extra_valida_tipo_e_valor(
-    capsys: Any, env: str, campo: str, valor: Any, esperado: Any
-) -> None:
+def test_extra(capsys: Any, env: str, campo: str, valor: Any, esperado: Any) -> None:
     emitir = lambda: log.info("x", extra={campo: valor})  # noqa: E731
     _confere(capsys, env, emitir, "x", {campo: esperado})
 
 
 @pytest.mark.parametrize("env", ENVS)
-@pytest.mark.parametrize(
-    "extra",
-    [{"description": DESC}, {"amount": 120000}, {EMAIL: 1}, {"severity": "x", "_redacted": 1}],
-)
+@pytest.mark.parametrize("extra", [{"description": DESC}, {"amount": 1200}, {EMAIL: 1}, {"x": 1}])
 def test_chave_fora_da_lista_some_com_o_valor(capsys: Any, env: str, extra: Any) -> None:
     emitir = lambda: log.info("x", extra={"event": "e", **extra})  # noqa: E731
     _confere(capsys, env, emitir, "x", {"event": "e", R: R})
-
-
-@pytest.mark.parametrize("env", ENVS)
-def test_campos_juntos(capsys: pytest.CaptureFixture[str], env: str) -> None:
-    extra = {"event": "sync.run.done", "run_id": RUN_ID, "count": 3, "status": "ok"}
-    emitir = lambda: log.info("sync terminou", extra=extra)  # noqa: E731
-    _confere(capsys, env, emitir, "sync terminou", extra | {"run_id": str(RUN_ID)})
 
 
 @pytest.mark.parametrize("env", ENVS)

@@ -26,17 +26,16 @@ _SIGN = r"(?:[-+]\s*)?"
 _SENSITIVE = tuple(
     re.compile(p)
     for p in (
-        r"[\w.!#$%&'*+/=?^`{|}~-]+(?:@|%40)[\w-]+(?:\.[\w-]+)+",  # (b) e-mail, parte local RFC
-        r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|[0-9a-fA-F]{32,}",  # (a) UUID
+        # (b) e-mail (addr-spec da RFC 5322): parte local atom ou entre aspas, `@` ou `%40`
+        r"(?:\"(?:[^\"\\]|\\.)*\"|[\w.!#$%&'*+/=?^`{|}~-]+)(?:@|%40)(?:[\w-]+(?:\.[\w-]+)*|\[[^]]*\])",
+        r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}",  # (a) UUID com hífens
         _SIGN + r"R\$\s*" + _SIGN + r"\d(?:[\d.,]*\d)?",  # (c) valor com R$
         _SIGN + r"\d+(?:[.,]\d{3})*[.,]\d{2}(?!\d)",  # (d) número com 2 casas
     )
 )
-# Marcador completo: %[(nome)][flags][largura][.precisão][hlL]tipo
-_MARKER = re.compile(
-    r"%(?:\((?P<key>[^)]*)\))?[#0 +-]*(?P<w>\*|\d+)?(?:\.(?P<p>\*|\d*))?[hlL]?"
-    r"(?P<t>[diouxXeEfFgGcrsa%])"
-)
+_HEX = re.compile(r"[0-9a-fA-F]{32,}")  # (a) UUID.hex, inclusive colado a texto
+# Depois de `%` e do `(nome)`, como no `%` do Python: [flags][largura][.precisão][hlL]tipo
+_SPEC = re.compile(r"[#0 +-]*(\*|\d+)?(?:\.(\*|\d*))?[hlL]?([diouxXeEfFgGcrsa%])")
 _EVENT = re.compile(r"[a-z][a-z0-9_.]{0,63}")
 _STATUS = frozenset({"ok", "error", "partial", "running", "skipped"})
 _EXTRAS = frozenset({"event", "status", "count", "duration_ms", "run_id", "connection_ref"})
@@ -48,7 +47,15 @@ _STANDARD = frozenset(vars(logging.makeLogRecord({}))) | {"message", "asctime", 
 def _redact(text: str) -> str:
     for pattern in _SENSITIVE:
         text = pattern.sub(REDACTED, text)
-    return text
+    return _HEX.sub(_hex, text)
+
+
+def _hex(m: re.Match[str]) -> str:
+    """32 dígitos por UUID; a sobra fica do lado colado a texto (`<hex>fim`, `fatura<hex>`)."""
+    text, start, end = m.string, m.start(), m.end()
+    if len(m[0]) == 32 or (end < len(text) and text[end].isalnum()):  # na dúvida, o sufixo
+        return REDACTED + m[0][32:]
+    return (m[0][:-32] if start and text[start - 1].isalnum() else "") + REDACTED  # solto: tudo
 
 
 def _message(msg: object, args: object) -> str:
@@ -59,13 +66,16 @@ def _message(msg: object, args: object) -> str:
         return _redact(msg)
     parts, start, used, named = [], 0, 0, False
     while (i := msg.find("%", start)) >= 0:
-        m = _MARKER.match(msg, i)
-        stars = 0 if m is None else (m["w"] == "*") + (m["p"] == "*")  # `*` consome +1 argumento
-        if m is None or (m["t"] == "%" and m.end() - i != 2) or (m["key"] is not None and stars):
+        keyed, j, depth = msg.startswith("(", i + 1), i + 1, 0
+        while keyed and (depth or j == i + 1) and j < len(msg):  # nome: parênteses balanceados
+            depth, j = depth + {"(": 1, ")": -1}.get(msg[j], 0), j + 1
+        m = None if depth else _SPEC.match(msg, j)
+        stars = 0 if m is None else (m[1] == "*") + (m[2] == "*")  # `*` consome +1 argumento
+        if m is None or (m[3] == "%" and m.end() - i != 2) or (keyed and stars):
             return REDACTED  # marcador inválido (`*` só existe no modo posicional)
-        parts += [msg[start:i], "%" if m["t"] == "%" else REDACTED]
-        if m["t"] != "%":
-            named, used = (True, used) if m["key"] is not None else (named, used + 1 + stars)
+        parts += [msg[start:i], "%" if m[3] == "%" else REDACTED]
+        if m[3] != "%":
+            named, used = (True, used) if keyed else (named, used + 1 + stars)
         start = m.end()
     if type(args) is tuple and len(args) == 1 and isinstance(args[0], Mapping):
         args = args[0]  # mapa vazio: o logging não o desembrulha, mas é o mesmo caso
