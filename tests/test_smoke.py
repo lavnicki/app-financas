@@ -84,8 +84,16 @@ def test_serve_sobe_uvicorn_na_porta_8080(monkeypatch: pytest.MonkeyPatch) -> No
     assert chamadas == [("finapp.web.main:app", {"host": "0.0.0.0", "port": 8080})]
 
 
-# `migrate` ganhou implementação na A-T2 (tests/db/test_migrate.py).
-@pytest.mark.parametrize("comando", ["sync", "dev", "user", "report", "dump-shape"])
+def test_user_list_chama_finapp_users(monkeypatch: pytest.MonkeyPatch) -> None:
+    urls: list[str] = []
+    monkeypatch.setenv("FINAPP_DB_URL", "postgresql://u:p@localhost:1/db")
+    monkeypatch.setattr("finapp.users.list_all", lambda url: urls.append(url) or [])
+    assert main(["user", "list"]) == 0
+    assert urls == ["postgresql://u:p@localhost:1/db"]
+
+
+# `migrate` e `user` ganharam implementação na A-T2 e na A-T30 (tests/db, tests/test_users.py).
+@pytest.mark.parametrize("comando", ["sync", "dev", "report", "dump-shape"])
 def test_cli_devolve_nao_implementado(comando: str, capsys: pytest.CaptureFixture[str]) -> None:
     codigo = main([comando])
     assert codigo != 0

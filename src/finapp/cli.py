@@ -6,17 +6,19 @@ import argparse
 import os
 import sys
 from collections.abc import Sequence
+from typing import NoReturn
 
 from pydantic import ValidationError
 
-from finapp.config import get_settings
+from finapp import users
+from finapp.config import Settings, get_settings
 from finapp.db import DatabaseError, migrate
 
 COMMANDS: dict[str, str] = {
     "migrate": "aplica as migrações do banco",
     "sync": "uma rodada de sincronização com o provedor",
     "dev": "sobe o app local com o provider fictício",
-    "user": "gerencia usuários (invite, delete, export)",
+    "user": "gerencia usuários (invite, list)",
     "report": "gera relatórios",
     "dump-shape": "exporta o formato dos dados do provedor (sem dados reais)",
     "serve": "sobe o servidor web (uvicorn, porta 8080)",
@@ -33,13 +35,19 @@ NAO_IMPLEMENTADO = 2
 APP_PASSWORD_ENV = "FINAPP_APP_DB_PASSWORD"  # noqa: S105 (nome da variável, não a senha)
 
 
-def _migrate() -> int:
+def _settings(comando: str) -> Settings | None:
     # Nenhuma mensagem de erro pode trazer valores (senha, URL, chaves): só nomes e SQLSTATE.
     try:
-        settings = get_settings()
+        return get_settings()
     except ValidationError as exc:
         campos = ", ".join(str(e["loc"][0]) for e in exc.errors() if e["loc"])
-        print(f"finapp migrate: configuração inválida ou ausente: {campos}", file=sys.stderr)
+        print(f"finapp {comando}: configuração inválida ou ausente: {campos}", file=sys.stderr)
+        return None
+
+
+def _migrate() -> int:
+    settings = _settings("migrate")
+    if settings is None:
         return 1
     params: dict[str, str | None] = {}
     password = os.environ.get(APP_PASSWORD_ENV)
@@ -60,6 +68,40 @@ def _migrate() -> int:
     return 0
 
 
+class _Parser(argparse.ArgumentParser):
+    """Erro de sintaxe sem ecoar argumentos (e-mail, nome): a saída do job vai para o log."""
+
+    def error(self, message: str) -> NoReturn:
+        self.print_usage(sys.stderr)
+        self.exit(2, f"{self.prog}: argumentos inválidos (valores omitidos)\n")
+
+
+def _user(args: argparse.Namespace) -> int:
+    # Job avulso com a URL do `finapp_migrator` (A-T30); no log, só id, papel e data.
+    comando = f"user {args.acao}"
+    settings = _settings(comando)
+    if settings is None:
+        return 1
+    try:
+        if args.acao == "invite":
+            user = users.invite(settings.db_url, args.email, args.name, owner=args.owner)
+            print(f"finapp {comando}: usuário {user.id} ({user.role}) pronto")
+            print(f"lembrete: {users.LEMBRETE}")
+        else:
+            todos = users.list_all(settings.db_url)
+            for u in todos:
+                print(f"{u.id}  {u.role:<6}  {u.created_at:%Y-%m-%d}")
+            print(f"finapp {comando}: {len(todos)} usuário(s)")
+    except users.InvalidEmailError as exc:
+        print(f"finapp {comando}: {exc}", file=sys.stderr)
+        return 1
+    except DatabaseError as exc:
+        codigo = exc.sqlstate or "sem SQLSTATE"
+        print(f"finapp {comando}: falhou ({type(exc).__name__}, {codigo})", file=sys.stderr)
+        return 1
+    return 0
+
+
 def _serve() -> int:
     # Import tardio: uvicorn só é carregado aqui, e o módulo web só existe a partir da A-T15.
     import uvicorn
@@ -69,14 +111,23 @@ def _serve() -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="finapp", description="App de finanças pessoais.")
+    parser = _Parser(prog="finapp", description="App de finanças pessoais.")
     subcomandos = parser.add_subparsers(dest="comando", required=True)
     for nome, ajuda in COMMANDS.items():
-        subcomandos.add_parser(nome, help=ajuda)
+        sub = subcomandos.add_parser(nome, help=ajuda)
+        if nome == "user":
+            acoes = sub.add_subparsers(dest="acao", required=True)
+            invite = acoes.add_parser("invite", help="cria o usuário (idempotente)")
+            invite.add_argument("email")
+            invite.add_argument("--name", help="nome de exibição")
+            invite.add_argument("--owner", action="store_true", help="papel owner")
+            acoes.add_parser("list", help="lista os usuários (id, papel, data)")
 
     args = parser.parse_args(argv)
     if args.comando == "migrate":
         return _migrate()
+    if args.comando == "user":
+        return _user(args)
     if args.comando == "serve":
         return _serve()
     print(f"finapp {args.comando}: não implementado", file=sys.stderr)
