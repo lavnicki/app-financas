@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Gastos · finapp{% endblock %}
+{% block head %}<script src="/static/chart-4.6.3.umd.min.js" defer></script><script src="/gastos/grafico.js" defer></script>{% endblock %}
+{% block content %}
+{% macro nome(id) %}{{ nomes.get(id, "Sem categoria") }}{% endmacro %}
+<h1>Gastos de {{ "%02d/%d"|format(mes.month, mes.year) }}</h1>
+<form method="get" action="/gastos" class="grid">
+  <input type="month" name="mes" value="{{ mes.strftime('%Y-%m') }}" aria-label="Mês">
+  <button type="submit">Ver</button>
+</form>
+<p><a href="/gastos?mes={{ mes.strftime('%Y-%m') }}">Por categoria</a> · <a href="/gastos?revisar=internas&amp;mes={{ mes.strftime('%Y-%m') }}">Revisar internas</a></p>
+{% if revisar == "internas" %}
+<h2>Candidatas a movimentação interna</h2>
+<div id="candidatos">{% with txs = candidatos %}{% include "_tx_list.html" %}{% endwith %}</div>
+<h2>Marcações automáticas</h2>
+<div id="automaticas">{% with txs = automaticas %}{% include "_tx_list.html" %}{% endwith %}</div>
+{% else %}
+<p>Total: <strong id="total">{{ total | brl }}</strong></p>
+<canvas id="grafico-gastos" data-rotulos="{{ rotulos | tojson | forceescape }}" data-series="{{ series | tojson | forceescape }}"></canvas>
+<table>
+  <thead><tr><th>Categoria</th><th>Total</th></tr></thead>
+  <tbody>
+  {% for r in totais %}
+    <tr>
+      <td><a href="#" hx-get="/gastos/transacoes?mes={{ mes.strftime('%Y-%m') }}{% if r.category_id %}&amp;categoria={{ r.category_id }}{% endif %}" hx-target="#tx-{{ loop.index }}" hx-swap="innerHTML">{{ nome(r.category_id) }}</a>
+        <div id="tx-{{ loop.index }}"></div></td>
+      <td>{{ r.total | brl }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="2">Sem gastos no mês.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}
