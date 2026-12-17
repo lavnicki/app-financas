@@ -11,8 +11,8 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from psycopg.errors import UniqueViolation
 
+from finapp.db import DatabaseError
 from finapp.db.repos import categories as repo
 from finapp.web import deps
 from finapp.web.routes import categories as rota
@@ -37,7 +37,7 @@ class Banco:
 
     def add(self, nome: str, id: UUID | None = None) -> repo.Category:
         if any(c.name.lower() == nome.lower() for c in self.cats.values()):
-            raise UniqueViolation()
+            raise DatabaseError()
         c = repo.Category(
             id=id or uuid4(), user_id=uuid4(), name=nome, is_default=False,
             default_key=None, merged_into=None, archived_at=None,
@@ -59,7 +59,7 @@ class Banco:
         if id not in self.cats:
             return False
         if any(c.name.lower() == name.lower() and c.id != id for c in self.cats.values()):
-            raise UniqueViolation()
+            raise DatabaseError()
         self.cats[id] = self.cats[id].model_copy(update={"name": name})
         return True
 
