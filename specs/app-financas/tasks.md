@@ -212,9 +212,9 @@ A-T4 → A-T30;  A-T13 + A-T15 + A-T16 + A-T30 → A-T29
 - [ ] **A-T7 `PluggyProvider` (HTTP) + testes de contrato** — covers [R1, R2, R4, NF1, NF3, ADR-03] — tier: standard — (depends on A-T6: usa `pluggy_mapping` e as fixtures)
   - files: criar `src/finapp/providers/pluggy.py`, `tests/providers/test_pluggy_contract.py`
   - inputs/outputs:
-    - `PluggyProvider(client_id: str, client_secret: str, base_url: str = "https://api.pluggy.ai")`: `POST /auth` → `apiKey`, reutilizado até expirar (não autenticar por chamada; limite do `/auth`); paginação de `GET /transactions?accountId&from&page`; `GET /items/{id}`, `GET /accounts?itemId`, `GET /bills?accountId`, `GET /loans?itemId`, `POST /connect_token` com `clientUserId`, `DELETE /items/{id}`. Conversão via `pluggy_mapping`.
+    - `PluggyProvider(client_id: str, client_secret: str, base_url: str = "https://api.pluggy.ai")`: `POST /auth` → `apiKey`, reutilizado até expirar (não autenticar por chamada; limite do `/auth`); transações por `GET /v2/transactions?accountId&dateFrom` com cursor: cada resposta traz `results` e `next` (a query pronta da página seguinte, com `after`), e o laço segue o `next` até `null` (páginas fixas de 500, sem `page`/`pageSize`). A rota antiga paginada por número, `GET /transactions`, foi descontinuada pela Pluggy e sai do ar em 2026-12-31: não usar; `GET /items/{id}`, `GET /accounts?itemId`, `GET /bills?accountId`, `GET /loans?itemId`, `POST /connect_token` com `clientUserId`, `DELETE /items/{id}`. Conversão via `pluggy_mapping`.
     - HTTP 429: respeitar `Retry-After` com até 3 tentativas. Timeout de 30 s. Mensagens de erro **sem** ids, valores ou descrições.
-    - Contrato: `respx` simula a Pluggy devolvendo as fixtures de A-T6 e verifica rotas, paginação, reuso da `apiKey` e tratamento do 429.
+    - Contrato: `respx` simula a Pluggy devolvendo as fixtures de A-T6 e verifica rotas, a paginação por cursor (o teste divide os `results` da fixture em duas páginas: a 1ª com `next` apontando para a 2ª, a 2ª com `next: null`; a URL da 2ª requisição leva o `after`), reuso da `apiKey` e tratamento do 429.
   - follow: ADR-03; NF3
   - do not touch: `base.py`, `fake.py`
   - done when: os testes de contrato passam sem rede; uma conta com `balance` nulo no JSON vira `ProviderAccount(balance=None)` sem erro — test: `pytest tests/providers/test_pluggy_contract.py -q`
