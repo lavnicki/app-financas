@@ -1,0 +1,11 @@
+<ul class="tx-list">
+{% for t in txs %}
+  <li>
+    <span>{{ t.date.strftime("%d/%m/%Y") }}</span>
+    <strong>{{ t.merchant_norm or "(sem nome)" }}</strong>
+    <span>{{ t.amount | brl }}</span>
+  </li>
+{% else %}
+  <li>Nenhuma transação.</li>
+{% endfor %}
+</ul>
