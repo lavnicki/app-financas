@@ -1,7 +1,7 @@
 """Único módulo que fala com a Pluggy (HTTP, httpx). NF1, NF3, ADR-03.
 
 Converte o JSON da Pluggy nos modelos neutros via `pluggy_mapping`. As mensagens de erro
-nunca levam ids, valores ou descrições (NF3).
+nunca levam ids, valores, URLs ou descrições, e não encadeiam a exceção original (NF3).
 """
 
 from __future__ import annotations
@@ -14,57 +14,46 @@ from collections.abc import Callable
 from email.utils import parsedate_to_datetime
 from functools import partial
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 import httpx
 
-from finapp.providers.base import (
-    ProviderAccount,
-    ProviderBill,
-    ProviderItem,
-    ProviderLoan,
-    ProviderTransaction,
-)
-from finapp.providers.pluggy_mapping import (
-    Json,
-    to_account,
-    to_bill,
-    to_item,
-    to_loan,
-    to_transaction,
-)
+from finapp.providers.base import ProviderTransaction
+from finapp.providers.pluggy_mapping import Json, to_transaction
 
 TIMEOUT_S = 30.0
 MAX_TENTATIVAS = 3
-ESPERA_MAX_S = 60.0
-VALIDADE_API_KEY_S = 100 * 60
+ESPERA_PADRAO_S = 1.0
+ESPERA_MAX_S = 300.0
+VALIDADE_API_KEY = dt.timedelta(minutes=100)
+_FORMATO = "Pluggy: resposta fora do formato esperado"
 
 
 class PluggyError(Exception):
     """Falha ao falar com a Pluggy. A mensagem não contém dados do usuário."""
 
 
-class _SemLogDaPluggy(logging.Filter):
-    """O httpx loga a URL completa (conta, cursor) em INFO: descarta o que for da Pluggy (NF3)."""
+class _SemLogDeRequisicao(logging.Filter):
+    """httpx/httpcore logam URL (conta, cursor) em INFO/DEBUG: só passam avisos (NF3)."""
 
     def filter(self, record: logging.LogRecord) -> bool:
-        mensagem = record.getMessage()
-        return not any(host in mensagem for host in _HOSTS)
+        return record.levelno >= logging.WARNING
 
 
-_HOSTS: set[str] = set()
-logging.getLogger("httpx").addFilter(_SemLogDaPluggy())
+for _nome in ("httpx", "httpcore"):
+    logging.getLogger(_nome).addFilter(_SemLogDeRequisicao())
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 
 def _converter[T](funcao: Callable[[], T]) -> T:
     """Roda a conversão; qualquer falha vira erro fixo, sem o valor recebido nem encadeamento."""
     with contextlib.suppress(Exception):
         return funcao()
-    raise PluggyError("Pluggy: resposta fora do formato esperado")
+    raise PluggyError(_FORMATO)
 
 
 class PluggyProvider:
-    """Implementa `DataProvider` sobre a API da Pluggy."""
+    """Implementa `DataProvider` sobre a API da Pluggy (transações; demais rotas na A-T7c)."""
 
     def __init__(
         self,
@@ -72,23 +61,19 @@ class PluggyProvider:
         client_secret: str,
         base_url: str = "https://api.pluggy.ai",
         *,
-        client: httpx.Client | None = None,
         sleep: Callable[[float], None] = time.sleep,
-        clock: Callable[[], float] = time.monotonic,
-        agora: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.UTC),
+        now: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.UTC),
     ) -> None:
         self._client_id = client_id
         self._client_secret = client_secret
-        self._http = client or httpx.Client(base_url=base_url, timeout=TIMEOUT_S)
+        self._http = httpx.Client(base_url=base_url, timeout=TIMEOUT_S)
         self._sleep = sleep
-        self._clock = clock
-        self._agora = agora
-        _HOSTS.add(httpx.URL(base_url).host)
+        self._now = now
         self._api_key: str | None = None
-        self._expira_em = 0.0
+        self._expira_em = dt.datetime.min.replace(tzinfo=dt.UTC)
 
     def _autenticar(self) -> str:
-        agora = self._clock()
+        agora = self._now()
         if self._api_key is None or agora >= self._expira_em:
             corpo = self._enviar(
                 "POST",
@@ -96,36 +81,32 @@ class PluggyProvider:
                 json={"clientId": self._client_id, "clientSecret": self._client_secret},
                 auth=False,
             )
-            self._api_key = _texto(corpo, "apiKey")
-            self._expira_em = agora + VALIDADE_API_KEY_S
+            chave = _converter(lambda: corpo["apiKey"])
+            if not isinstance(chave, str) or not chave:
+                raise PluggyError(_FORMATO)
+            self._api_key = chave
+            self._expira_em = agora + VALIDADE_API_KEY
         return self._api_key
 
-    def _enviar(self, metodo: str, url: str, *, auth: bool = True, **kwargs: Any) -> Any:
+    def _enviar(self, metodo: str, url: str, *, auth: bool = True, **kwargs: Any) -> Json:
         headers = {"X-API-KEY": self._autenticar()} if auth else {}
         for tentativa in range(1, MAX_TENTATIVAS + 1):
             try:
                 resp = self._http.request(metodo, url, headers=headers, **kwargs)
-            except httpx.HTTPError as exc:
-                raise PluggyError(f"Pluggy: falha de rede ({type(exc).__name__})") from None
-            if resp.status_code == 429 and tentativa < MAX_TENTATIVAS:
-                self._sleep(_espera(resp.headers.get("Retry-After"), self._agora()))
+            except httpx.HTTPError:
+                raise PluggyError("Pluggy: falha de rede") from None
+            if resp.status_code == 429:
+                if tentativa == MAX_TENTATIVAS:
+                    raise PluggyError("Pluggy: limite de requisições, tentativas esgotadas")
+                self._sleep(_espera(resp.headers.get("Retry-After"), self._now()))
                 continue
             if resp.status_code >= 400:
                 raise PluggyError(f"Pluggy: {metodo} respondeu HTTP {resp.status_code}")
-            return _converter(resp.json) if resp.content else None
-        raise PluggyError("Pluggy: tentativas esgotadas")  # pragma: no cover
-
-    def _resultados(self, url: str, params: dict[str, str]) -> list[Json]:
-        corpo = self._enviar("GET", url, params=params)
-        return _converter(lambda: list[Json](corpo["results"]))
-
-    def get_item(self, item_id: str) -> ProviderItem:
-        corpo = self._enviar("GET", f"/items/{item_id}")
-        return _converter(lambda: to_item(corpo))
-
-    def list_accounts(self, item_id: str) -> list[ProviderAccount]:
-        brutos = self._resultados("/accounts", {"itemId": item_id})
-        return _converter(lambda: [to_account(r) for r in brutos])
+            corpo = _converter(resp.json)
+            if not isinstance(corpo, dict):
+                raise PluggyError(_FORMATO)
+            return corpo
+        raise AssertionError  # pragma: no cover
 
     def list_transactions(self, account_id: str, since: dt.date) -> list[ProviderTransaction]:
         """`GET /v2/transactions` com cursor: segue o `next` até `null` (ADR-03)."""
@@ -135,60 +116,46 @@ class PluggyProvider:
         visitados: set[str] = set()
         while True:
             corpo = self._enviar("GET", url, params=params)
-            txs, proxima = _converter(partial(_pagina, corpo))
+            txs, proxima, after = _converter(partial(_pagina, corpo, account_id))
             saida.extend(txs)
-            if proxima is None:
+            if proxima is None or after is None:
                 return saida
-            if proxima in visitados:
+            if after in visitados:
                 raise PluggyError("Pluggy: cursor de paginação repetido")
-            visitados.add(proxima)
-            url = f"/v2/transactions?{proxima}"
-            params = None
-
-    def list_bills(self, account_id: str) -> list[ProviderBill]:
-        brutos = self._resultados("/bills", {"accountId": account_id})
-        return _converter(lambda: [to_bill(r, account_id) for r in brutos])
-
-    def list_loans(self, item_id: str) -> list[ProviderLoan]:
-        brutos = self._resultados("/loans", {"itemId": item_id})
-        return _converter(lambda: [to_loan(r) for r in brutos])
-
-    def create_connect_token(self, client_user_id: str) -> str:
-        corpo = self._enviar("POST", "/connect_token", json={"clientUserId": client_user_id})
-        return _texto(corpo, "accessToken")
-
-    def delete_item(self, item_id: str) -> None:
-        self._enviar("DELETE", f"/items/{item_id}")
-
-
-def _texto(corpo: Any, campo: str) -> str:
-    valor = corpo.get(campo) if isinstance(corpo, dict) else None
-    if not isinstance(valor, str):
-        raise PluggyError("Pluggy: resposta sem o campo esperado")
-    return valor
+            visitados.add(after)
+            url, params = f"/v2/transactions{proxima}", None
 
 
 def _espera(retry_after: str | None, agora: dt.datetime) -> float:
-    """`Retry-After` em segundos ou data HTTP. Espera longa demais encerra a operação."""
-    try:
-        segundos = float(retry_after or 1.0)
-    except ValueError:
-        try:
-            segundos = (parsedate_to_datetime(retry_after or "") - agora).total_seconds()
-        except (TypeError, ValueError):
-            segundos = 1.0
+    """`Retry-After` em segundos inteiros ou data HTTP. Espera longa demais encerra."""
+    valor = (retry_after or "").strip()
+    segundos = ESPERA_PADRAO_S
+    if valor.isascii() and valor.isdigit():
+        segundos = float(valor)
+    elif valor:
+        with contextlib.suppress(TypeError, ValueError):
+            segundos = max((parsedate_to_datetime(valor) - agora).total_seconds(), 0.0)
     if segundos > ESPERA_MAX_S:
         raise PluggyError("Pluggy: limite de requisições, espera longa demais")
-    return max(segundos, 0.0)
+    return segundos
 
 
-def _pagina(corpo: Json) -> tuple[list[ProviderTransaction], str | None]:
-    proxima = corpo.get("next")
-    if proxima is not None and not isinstance(proxima, str):
+def _pagina(
+    corpo: Json, account_id: str
+) -> tuple[list[ProviderTransaction], str | None, str | None]:
+    """Converte uma página; valida o `next` antes de qualquer nova chamada."""
+    txs = [to_transaction(r) for r in corpo["results"]]
+    proxima = corpo["next"]
+    if proxima is None:
+        return txs, None, None
+    if not isinstance(proxima, str) or not proxima.startswith("?"):
         raise TypeError
-    return [to_transaction(r) for r in corpo["results"]], _query(proxima) if proxima else None
-
-
-def _query(proxima: str) -> str:
-    partes = urlsplit(proxima)
-    return partes.query or partes.path
+    urlsplit(proxima)
+    pares = parse_qsl(proxima[1:], keep_blank_values=True, strict_parsing=True)
+    chaves = [k for k, _ in pares]
+    if len(set(chaves)) != len(chaves):
+        raise ValueError
+    consulta = dict(pares)
+    if consulta.get("accountId") != account_id or not consulta.get("after"):
+        raise ValueError
+    return txs, proxima, consulta["after"]
