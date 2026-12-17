@@ -19,7 +19,7 @@ PROVIDER_ID = "3f2b8c1e-9a47-4d2b-8e11-5c7a0d9f1234"
 RUN_ID = UUID("11111111-2222-4333-8444-555555555555")
 EMAIL = "fulana@exemplo.test"
 DESC = "PADARIA FICTICIA"
-SEGREDOS = ("fulana", "PADARIA", PROVIDER_ID, RUN_ID.hex, "1200", "120000", "1.234")
+SEGREDOS = ("fulana", "compras", "PADARIA", PROVIDER_ID, RUN_ID.hex, "1200", "120000", "1.234")
 R = REDACTED
 ENVS = ["prod", "dev"]
 log = logging.getLogger("finapp.teste")
@@ -83,6 +83,7 @@ MENSAGENS: list[tuple[object, tuple[object, ...], str]] = [
     ("dados %r", ({DESC: 1},), f"dados {R}"),
     ("antes %(ausente)s depois", ({"outro": 1},), f"antes {R} depois"),
     ("antes %(loja)s depois", ({"loja": DESC},), f"antes {R} depois"),
+    ("antes %(ausente)s depois", ({},), f"antes {R} depois"),  # mapa vazio fica numa tupla
     ("%(PADARIA FICTICIA)d", ({DESC: "x"},), R),
     ("a %s b %s", (1,), R),
     ("c %*d", (4, 7), f"c {R}"),
@@ -104,10 +105,12 @@ MENSAGENS: list[tuple[object, tuple[object, ...], str]] = [
 SENSIVEIS = [
     "R$ - 1200", "R$ 1.234,56", "R$50", "-R$ 5", "- R$5", "R$-5", "+ R$ 5", "R$+5",
     "-89,90", "- 89,90", "+1234.56", "1,234.56", "1.234,56", "1234,56",
-    EMAIL, "fulana%40exemplo.test", PROVIDER_ID, PROVIDER_ID.upper(), RUN_ID.hex,
+    EMAIL, "fulana%40exemplo.test", "compras%loja@exemplo.test",
+    "a.b!#$&'*+/=?^`{|}~-c@exemplo.test", PROVIDER_ID, PROVIDER_ID.upper(), RUN_ID.hex,
     RUN_ID.hex.upper(),
 ]  # fmt: skip
 MENSAGENS += [(f"pagou {s} na loja", (), f"pagou {R} na loja") for s in SENSIVEIS]
+MENSAGENS += [("antes compras%loja@exemplo.test depois", (), f"antes {R} depois")]
 
 
 @pytest.mark.parametrize("env", ENVS)
@@ -183,9 +186,10 @@ def test_excecao_e_stack_so_com_tipo_arquivo_linha_e_funcao(capsys: Any, env: st
     assert mensagem.count("in emitir") == 2
 
 
-def test_nome_do_logger_e_redigido(capsys: pytest.CaptureFixture[str]) -> None:
-    linha = _saida(capsys, "dev", lambda: logging.getLogger(f"finapp.{EMAIL}").info("x"))
-    assert linha.split(" ", 2)[2] == f"INFO {R} x"
+@pytest.mark.parametrize("email", [EMAIL, "compras%loja@exemplo.test"])
+def test_nome_do_logger_e_redigido(capsys: pytest.CaptureFixture[str], email: str) -> None:
+    linha = _saida(capsys, "dev", lambda: logging.getLogger(f"finapp.{email}").info("x"))
+    assert linha.split(" ", 2)[2] == f"INFO {R} x"  # o ponto entra na parte local
 
 
 def test_uvicorn_passa_pelo_filtro(capsys: pytest.CaptureFixture[str]) -> None:

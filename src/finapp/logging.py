@@ -26,7 +26,7 @@ _SIGN = r"(?:[-+]\s*)?"
 _SENSITIVE = tuple(
     re.compile(p)
     for p in (
-        r"[\w.+-]+(?:@|%40)[\w-]+(?:\.[\w-]+)+",  # (b) e-mail
+        r"[\w.!#$%&'*+/=?^`{|}~-]+(?:@|%40)[\w-]+(?:\.[\w-]+)+",  # (b) e-mail, parte local RFC
         r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|[0-9a-fA-F]{32,}",  # (a) UUID
         _SIGN + r"R\$\s*" + _SIGN + r"\d(?:[\d.,]*\d)?",  # (c) valor com R$
         _SIGN + r"\d+(?:[.,]\d{3})*[.,]\d{2}(?!\d)",  # (d) número com 2 casas
@@ -67,6 +67,8 @@ def _message(msg: object, args: object) -> str:
         if m["t"] != "%":
             named, used = (True, used) if m["key"] is not None else (named, used + 1 + stars)
         start = m.end()
+    if type(args) is tuple and len(args) == 1 and isinstance(args[0], Mapping):
+        args = args[0]  # mapa vazio: o logging não o desembrulha, mas é o mesmo caso
     if isinstance(args, Mapping):  # o logging desembrulha um único Mapping
         fits = (named and not used) or (not named and used == 1)
     else:
