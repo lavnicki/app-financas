@@ -18,7 +18,7 @@ A-T12 → A-T18;  A-T6 + A-T7 → A-T20
 A-T1 → A-T22 → A-T23 → A-T24
 A-T23 + A-T24 + A-T16 + A-T13 + A-T30 → A-T25 (human) → A-T8 (human, + A-T7) → A-T26 (human, + A-T13, A-T14, A-T20, A-T21)
 A-T13 + A-T23 → A-T27
-A-T1 → A-T28 (cedo: as tarefas seguintes usam o logger)
+A-T1 → A-T28b (cedo: as tarefas seguintes usam o logger)
 A-T4 → A-T30;  A-T13 + A-T15 + A-T16 + A-T30 → A-T29
 ```
 
@@ -367,10 +367,17 @@ A-T4 → A-T30;  A-T13 + A-T15 + A-T16 + A-T30 → A-T29
   - Atenção (A-T2b–A-T2d): com `FORCE ROW LEVEL SECURITY`, um `pg_dump` como `finapp_migrator` (dono) passa pelas policies e exporta 0 linhas. Definir nesta tarefa um papel de backup compatível com a ADR-02 (ex.: `finapp_backup` com `BYPASSRLS` e só `SELECT`, criado pelo dono no Supabase) e o secret dele, sem afrouxar o RLS do app.
   - done when: teste com o Postgres local gera um dump, restaura num banco descartável e confere as linhas fictícias de **dois** usuários, rodando com o mesmo papel do job; o job `container` roda `pg_dump --version` na imagem final (`--entrypoint pg_dump`, porque o entrypoint é `finapp`) — test: `pytest tests/test_backup.py tests/db/test_backup_restore.py -q`
 
-- [ ] **A-T28 Logs estruturados sem dados sensíveis** — covers [NF15, design "Observabilidade"] — tier: standard — (depends on A-T1)
-  - files: criar `src/finapp/logging.py`, `tests/test_logging.py`
-  - inputs/outputs: `configure(env)`: logs JSON em `prod` (campos `severity`, `message`, `event`, `run_id`) e texto em `dev`. Um `logging.Filter` que **remove** (troca por `[redacted]`) valores parecidos com dinheiro (`R$`/decimais com 2 casas), e-mails, UUIDs de provedor e qualquer chave de `extra` fora da allowlist (`event`, `run_id`, `count`, `duration_ms`, `status`, `connection_ref` com hash curto). Usado por web, sync e jobs.
-  - done when: teste prova que valores, e-mails e descrições logados por engano saem redigidos — test: `pytest tests/test_logging.py -q`
+- [x] **A-T28 Logs estruturados sem dados sensíveis** — substituída pela A-T28b (2026-12-17, decisão delegada: três `CHANGES_REQUESTED` no #91, cada um com um formato novo de vazamento).
+
+- [ ] **A-T28b Logs estruturados sem dados sensíveis (reespecificada)** — covers [NF15, design "Observabilidade"] — tier: strong (3 ciclos da A-T28 sem fechar) — (depends on A-T1)
+  - files: criar `src/finapp/logging.py`, `tests/test_logging.py` (o PR parte do branch da A-T28, `lavnicki/t-28`)
+  - inputs/outputs: `configure(env)`: logs JSON em `prod` (campos `severity`, `message`, `event`, `run_id`) e texto em `dev`. Um `logging.Filter` reescreve o registro antes de formatar e nunca descarta nem lança. O contrato é **estrutural**, não uma caça a formatos:
+    - **Argumentos** (`log.info(msg, *args)`): só `int`, `bool` e `None` exatos entram na mensagem; qualquer outro valor vira `[redacted]`. Com um único `Mapping` como argumento, `%(campo)s` recebe o valor tratado do mesmo jeito, e `%s`/`%r` do mapa inteiro imprimem `[redacted]`: as **chaves** do mapa nunca aparecem.
+    - **`extra`:** só a allowlist (`event`, `run_id`, `count`, `duration_ms`, `status`, `connection_ref` como hash curto); chave fora dela vira `[redacted]`, com o valor.
+    - **Exceções e `stack_info`:** só tipo, arquivo, linha e função; nunca o texto da exceção nem o código-fonte.
+    - **Texto fixo da mensagem** (e nome do logger): como defesa extra, os formatos desta lista fechada viram `[redacted]`: (a) UUID com hífens, em qualquer caixa, e UUID como 32 dígitos hexadecimais contíguos (`UUID.hex`); (b) e-mail, também com `%40`; (c) valor com `R$`, com ou sem espaço entre o `R$`, o sinal (`-`/`+`) e o número, e com o sinal antes ou depois do `R$`; (d) número com 2 casas decimais, com separador de milhar `.` ou `,` e sinal opcional, com ou sem espaço depois do sinal.
+    - **Fora do escopo** (documentado no módulo): descrição interpolada no texto fixo por f-string, que o filtro não reconhece. Formatos fora da lista (a)–(d) não bloqueiam o PR: viram issue de acompanhamento.
+  - done when: um teste parametrizado cobre, em `prod` e `dev`, cada regra acima, incluindo os casos dos reviews do #91 (`log.info("dados %s", {"PADARIA FICTICIA": 1})` e `%(campo)s` com descrição na chave; `R$ - 1200`; o UUID fictício da suíte em `UUID.hex`), e prova que valores, e-mails e descrições logados por engano saem redigidos; o PR fica em ≤ 400 linhas (G4) — test: `pytest tests/test_logging.py -q`
 
 - [ ] **A-T29 Modo local `finapp dev`** — covers [NF18, ADR-10] — tier: standard — (depends on A-T13, A-T15, A-T16, A-T30)
   - files: editar `src/finapp/cli.py` (`dev`) e `tests/test_smoke.py` (só a expectativa deste comando: sai da lista de "não implementado" e ganha um teste do comportamento; os outros comandos continuam cobertos); criar `tests/test_cli_dev.py` (unitários, como a recusa de URL remota) e `tests/db/test_cli_dev_seed.py` (banco vazio e 2ª execução)
@@ -399,8 +406,8 @@ A-T4 → A-T30;  A-T13 + A-T15 + A-T16 + A-T30 → A-T29
 
 ## Contagem por tier (E1)
 - light: 2 (A-T1, A-T22)
-- standard: 16 (A-T5, A-T6, A-T7, A-T9, A-T12, A-T14, A-T16, A-T17, A-T18, A-T19, A-T20, A-T21, A-T24, A-T27, A-T28, A-T29)
-- strong: 22 (A-T0, A-T2a, A-T2b, A-T2c, A-T2d, A-T3a, A-T3b, A-T3b2, A-T3c, A-T3d, A-T3e, A-T3e2, A-T3f, A-T3g, A-T3g2, A-T4, A-T10, A-T11, A-T13, A-T15, A-T23, A-T30)
+- standard: 15 (A-T5, A-T6, A-T7, A-T9, A-T12, A-T14, A-T16, A-T17, A-T18, A-T19, A-T20, A-T21, A-T24, A-T27, A-T29)
+- strong: 23 (A-T0, A-T2a, A-T2b, A-T2c, A-T2d, A-T3a, A-T3b, A-T3b2, A-T3c, A-T3d, A-T3e, A-T3e2, A-T3f, A-T3g, A-T3g2, A-T4, A-T10, A-T11, A-T13, A-T15, A-T23, A-T28b, A-T30)
 - human: 3 (A-T8 execução, A-T25, A-T26)
 
 > Nota: A-T8 tem parte de código `standard` (função `shape`) e a execução `human`.
