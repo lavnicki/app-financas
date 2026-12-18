@@ -30,7 +30,7 @@ def web(db_url: str, migrated: list[str]) -> Iterator[Any]:
     init_pool(db_url, local_role="finapp_app")
     with psycopg.connect(db_url, autocommit=True) as c:
         c.execute("delete from users where id = %s", (USER_A,))
-        c.execute("insert into users (id, email) values (%s, 'a@x.org')", (USER_A,))
+        c.execute("insert into users (id, email) values (%s, 'a@example.com')", (USER_A,))
     main.app.dependency_overrides[deps.app_settings] = lambda: Settings(env="test", db_url=db_url)
     yield db_url
     main.app.dependency_overrides.clear()
@@ -73,7 +73,7 @@ def test_cadastra_item_do_proprio_usuario(web: str) -> None:
 def test_item_de_outro_usuario_da_403(web: str) -> None:
     outro = uuid.uuid4()
     with psycopg.connect(web, autocommit=True) as c:
-        c.execute("insert into users (id, email) values (%s, 'b@x.org')", (outro,))
+        c.execute("insert into users (id, email) values (%s, 'b@example.com')", (outro,))
     r = _como(outro, FakeProvider(FIXTURES)).post("/conexoes", data={"itemId": ITEM})
     assert r.status_code == 403
     assert ITEM not in r.text
