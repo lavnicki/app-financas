@@ -1,4 +1,4 @@
-# fabrica: v0.2.0 (copiado de templates/pr-gates.yml)
+# fabrica: v0.2.2 (copiado de templates/pr-gates.yml)
 # O G3 (`review`) fica num workflow
 # separado, `review-gate.yml`, que só roda no parecer: um job pulado aqui deixaria
 # um check `review` com `skipped` no commit, e o `fabrica merge-check` (FR12) exige todas as
@@ -21,6 +21,11 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha }}
-      - uses: lavnicki/fabrica/actions/pr-size@v0.2.0
+      - uses: lavnicki/fabrica/actions/pr-size@v0.2.2
         with:
           base: origin/${{ github.event.pull_request.base.ref }}
+          # A-T31: só o bundle oficial do Pluggy Connect, caminho exato e sem alteração (o
+          # SHA-256 é conferido em tests/web/test_connections.py). Outro arquivo de terceiros
+          # entra com uma linha própria, numa tarefa que confira o SHA-256 dele.
+          exclude: |
+            src/finapp/web/static/vendor/pluggy-connect-2.10.1.js

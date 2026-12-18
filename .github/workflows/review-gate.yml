@@ -1,4 +1,4 @@
-# fabrica: v0.2.0 (copiado de templates/review-gate.yml)
+# fabrica: v0.2.2 (copiado de templates/review-gate.yml)
 # Gate G3 (review cruzado), só no parecer: nenhum check `review`
 # nasce na abertura do PR nem a cada push (FR12: o `merge-check` exige todas as execuções
 # do commit aprovadas). O revisor publica o veredito como review do PR
@@ -17,7 +17,7 @@ jobs:
   review:
     runs-on: ubuntu-latest
     steps:
-      - uses: lavnicki/fabrica/actions/review-gate@v0.2.0
+      - uses: lavnicki/fabrica/actions/review-gate@v0.2.2
         with:
           repo: ${{ github.repository }}
           pr: ${{ github.event.pull_request.number }}
