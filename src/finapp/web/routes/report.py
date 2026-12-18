@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date, timedelta
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 
 from finapp.db.repos import accounts, transactions
@@ -16,10 +17,10 @@ from finapp.web.deps import db_session, templates
 from finapp.web.routes.spending import _brl, _mes
 
 router = APIRouter()
-MES = Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+MES_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 META_M1 = 10  # % de transações corrigidas, no máximo
 
-templates.env.filters.setdefault("brl", _brl)
+templates.env.filters["brl"] = _brl  # o mesmo formato da tela Gastos
 
 
 def _meses_ao_redor(mes: date) -> list[date]:
@@ -67,8 +68,10 @@ def build_report(conn: Any, month: date) -> MonthReport:
 def relatorio(
     request: Request,
     conn: Annotated[Any, Depends(db_session)],
-    mes: Annotated[str | None, MES] = None,
+    mes: str | None = None,
 ) -> Response:
+    if mes is not None and not MES_RE.fullmatch(mes):
+        raise HTTPException(status_code=400, detail="mês inválido (use AAAA-MM)")
     month = _mes(mes)
     rep = build_report(conn, month)
     taxa = None if rep.correction_rate is None else rep.correction_rate * 100

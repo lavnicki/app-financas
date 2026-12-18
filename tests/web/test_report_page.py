@@ -83,6 +83,7 @@ def test_aviso_so_da_fatura_que_diverge(
     _cliente(monkeypatch, dados, [_bill(OK, "1000"), _bill(FALTA, "1500")])
     r = client.get("/relatorio?mes=2026-11")
     assert r.status_code == 200
+    assert '<strong id="total">R$ 2.234,56</strong>' in r.text  # 1000 + 1234,56
     assert f"fatura {FALTA}" in r.text
     assert f"fatura {OK}" not in r.text
     assert "diferença R$ 265,44" in r.text  # 1500 - 1234,56
@@ -114,7 +115,9 @@ def test_m2_dentro_e_fora_da_meta(client: TestClient, monkeypatch: pytest.Monkey
     assert 'id="m2" data-meta="fora"' in fora
     assert "Diferença: R$ 100,00" in fora
     assert "App: R$ 200,00" in fora
+    assert "Faturas e débitos: R$ 100,00" in fora
 
 
-def test_mes_invalido_422(client: TestClient) -> None:
-    assert client.get("/relatorio?mes=2026-13").status_code == 422
+@pytest.mark.parametrize("mes", ["2026-13", "2026-00", "2026/11", "2026-11-99", "abc", ""])
+def test_mes_invalido_400(client: TestClient, mes: str) -> None:
+    assert client.get("/relatorio", params={"mes": mes}).status_code == 400
