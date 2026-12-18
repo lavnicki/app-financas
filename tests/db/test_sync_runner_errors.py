@@ -12,7 +12,7 @@ import psycopg
 import pytest
 
 from finapp.db import close_pool, init_pool, user_session
-from finapp.db.repos import connections
+from finapp.db.repos import categories, connections
 from finapp.providers.base import (
     ProviderAccount,
     ProviderBill,
@@ -186,3 +186,30 @@ def test_cartao_sem_saldo_e_conta_corrente(adm: psycopg.Connection) -> None:
     p.accounts["i1"][0] = p.accounts["i1"][0].model_copy(update={"balance": Decimal("5")})
     run(p, D0, now=_now(D0))
     assert _one(adm, sql) == ["(card,5.00)", "(chk,10.00)"]
+
+
+def test_savepoint_desfeito_nao_deixa_contagens(adm: psycopg.Connection) -> None:
+    _user(adm, "sql")
+    p = Scripted()
+    p.account("sql", "a-sql")
+    p.tx("a-sql", "t1", D0)
+    p.tx("a-sql", "estouro", D0, amount="1e20")
+    s = run(p, D0, now=_now(D0))
+    assert (s.connections_error, s.accounts, s.inserted, s.updated) == (1, 0, 0, 0)
+    stats = _one(adm, "select stats from sync_runs")
+    assert (stats["accounts"], stats["inserted"], stats["updated"]) == (0, 0, 0)
+
+
+def test_erro_fora_do_savepoint_fecha_a_rodada(
+    adm: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _user(adm, "i1")
+
+    def boom(conn: Any) -> None:
+        raise RuntimeError("trava")
+
+    monkeypatch.setattr(categories, "lock_categorization", boom)
+    with pytest.raises(RuntimeError):
+        run(Scripted(), D0, now=_now(D0))
+    assert _one(adm, "select status from sync_runs") == "error"
+    assert _one(adm, "select finished_at is not null from sync_runs") is True

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import calendar
 import logging
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -104,13 +104,18 @@ def run(
         run_id = sync_runs.start_run(conn)
         user_ids = users.sync_user_ids(conn)
     _log.info("rodada iniciada", extra={"event": "sync.start", "run_id": run_id})
-    for user_id in user_ids:
-        stats.users += 1
-        with user_session(user_id) as conn:
-            categories.lock_categorization(conn)
-            ctx = Ctx(conn, provider, today, now or datetime.now(UTC), stats)
-            _sync_user(ctx, connection_id)
-            alerts.connection_errors(conn, user_id, sender)  # R5, NF20
+    try:
+        for user_id in user_ids:
+            stats.users += 1
+            with user_session(user_id) as conn:
+                categories.lock_categorization(conn)
+                ctx = Ctx(conn, provider, today, now or datetime.now(UTC), stats)
+                _sync_user(ctx, connection_id)
+                alerts.connection_errors(conn, user_id, sender)  # R5, NF20
+    except BaseException:  # nunca deixa a rodada em "running"; a exceção continua subindo
+        with system_session() as conn:
+            sync_runs.finish_run(conn, run_id, "error", asdict(stats))
+        raise
     status = "partial" if stats.connections_error else "ok"
     with system_session() as conn:
         sync_runs.finish_run(conn, run_id, status, asdict(stats))
@@ -122,10 +127,13 @@ def _sync_user(ctx: Ctx, only: UUID | None) -> None:
     for c in connections.list_connections(ctx.conn):
         if only is not None and c.id != only:
             continue
+        antes = replace(ctx.stats)
         try:
             with ctx.conn.transaction():  # savepoint: um erro desfaz só esta conexão
                 ok = _sync_connection(ctx, c)
         except Exception:  # qualquer falha da conexão vira `last_error`
+            for campo, valor in asdict(antes).items():  # o savepoint desfez as linhas contadas
+                setattr(ctx.stats, campo, valor)
             _log.warning("conexão falhou", extra={"event": "sync.connection", "status": "error"})
             ok = False
             connections.mark_error(ctx.conn, c.id, ERROR_SYNC, ctx.now)
