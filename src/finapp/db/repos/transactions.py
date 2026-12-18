@@ -231,3 +231,38 @@ def mark_removed(conn: Connection[Any], account_id: UUID, provider_tx_ids: set[s
         (account_id, list(provider_tx_ids)),
     )
     return cur.rowcount
+
+
+def auto_internal_ids(conn: Connection[Any]) -> set[UUID]:
+    """Transações com marca interna automática (`auto` e `internal_kind`), inclusive estornadas."""
+    rows = conn.execute(
+        "select id from transactions where internal_source = 'auto' and internal_kind is not null"
+    ).fetchall()
+    return {r[0] for r in rows}
+
+
+def has_any_transaction(conn: Connection[Any], account_id: UUID) -> bool:
+    """Existe transação da conta, inclusive estornada (`removed_at` preenchido)."""
+    row = conn.execute(
+        "select exists (select 1 from transactions where account_id = %s)", (account_id,)
+    ).fetchone()
+    return bool(row and row[0])
+
+
+def oldest_active_pending_date(conn: Connection[Any], account_id: UUID) -> date | None:
+    """A menor `date` entre as pendentes ativas da conta; `None` sem pendência."""
+    row = conn.execute(
+        "select min(date) from transactions"
+        " where account_id = %s and status = 'pending' and removed_at is null",
+        (account_id,),
+    ).fetchone()
+    return row[0] if row else None
+
+
+def list_active_from(conn: Connection[Any], since: date) -> list[Transaction]:
+    """Transações ativas do usuário, de todas as contas, com data de lançamento >= `since`."""
+    with conn.cursor(row_factory=class_row(Transaction)) as cur:
+        return cur.execute(
+            "select * from transactions where removed_at is null and date >= %s order by date, id",
+            (since,),
+        ).fetchall()
