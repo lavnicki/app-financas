@@ -93,8 +93,20 @@ def test_user_list_chama_finapp_users(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 # `migrate` e `user` ganharam implementação na A-T2 e na A-T30 (tests/db, tests/test_users.py).
-@pytest.mark.parametrize("comando", ["sync", "dev", "report", "dump-shape"])
+@pytest.mark.parametrize("comando", ["sync", "dev", "dump-shape"])
 def test_cli_devolve_nao_implementado(comando: str, capsys: pytest.CaptureFixture[str]) -> None:
     codigo = main([comando])
     assert codigo != 0
     assert "não implementado" in capsys.readouterr().err
+
+
+def test_report_exige_mes_e_usuario(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exc:
+        main(["report"])
+    assert exc.value.code == 2
+    assert "não implementado" not in capsys.readouterr().err
+
+
+def test_report_recusa_mes_invalido(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["report", "--month", "2026-13", "--user", "a@b.co"]) == 1
+    assert "inválido" in capsys.readouterr().err

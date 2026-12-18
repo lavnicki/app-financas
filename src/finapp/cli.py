@@ -102,6 +102,50 @@ def _user(args: argparse.Namespace) -> int:
     return 0
 
 
+def _report(args: argparse.Namespace) -> int:
+    # Import tardio: o relatório usa o pool e as rotas web; a saída traz só M1, M2 e o aviso
+    # de cada fatura (sem descrição, estabelecimento nem e-mail).
+    from datetime import date
+
+    from finapp.db import close_pool, init_pool, system_session, user_session
+    from finapp.db.repos import users as users_repo
+    from finapp.web.routes.report import build_report
+
+    try:
+        month = date(int(args.month[:4]), int(args.month[5:7]), 1)
+        email = users.normalize_email(args.user)
+    except (ValueError, users.InvalidEmailError):
+        print("finapp report: --month (AAAA-MM) ou --user inválido", file=sys.stderr)
+        return 1
+    settings = _settings("report")
+    if settings is None:
+        return 1
+    try:
+        init_pool(settings.db_url)
+        try:
+            with system_session() as conn:
+                user_id = users_repo.id_by_email(conn, email)
+            if user_id is None:
+                print("finapp report: usuário não encontrado", file=sys.stderr)
+                return 1
+            with user_session(user_id) as conn:
+                rep = build_report(conn, month)
+        finally:
+            close_pool()
+    except DatabaseError as exc:
+        codigo = exc.sqlstate or "sem SQLSTATE"
+        print(f"finapp report: falhou ({type(exc).__name__}, {codigo})", file=sys.stderr)
+        return 1
+    taxa = "sem dados" if rep.correction_rate is None else f"{rep.correction_rate * 100:.0f}%"
+    print(f"M1 (correção, meta <= 10%): {taxa}")
+    m2 = rep.m2
+    print(f"M2 (app {m2.app_side} x extratos {m2.statement_side}, meta diff 0): diff {m2.diff}")
+    for c in rep.reconciliation:
+        if c.diff != 0:
+            print(f"NF10: fatura {c.bill_id} diverge em {c.diff}")
+    return 0
+
+
 def _serve() -> int:
     # Import tardio: uvicorn só é carregado aqui, e o módulo web só existe a partir da A-T15.
     import uvicorn
@@ -115,6 +159,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     subcomandos = parser.add_subparsers(dest="comando", required=True)
     for nome, ajuda in COMMANDS.items():
         sub = subcomandos.add_parser(nome, help=ajuda)
+        if nome == "report":
+            sub.add_argument("--month", required=True, metavar="AAAA-MM")
+            sub.add_argument("--user", required=True, metavar="EMAIL")
         if nome == "user":
             acoes = sub.add_subparsers(dest="acao", required=True)
             invite = acoes.add_parser("invite", help="cria o usuário (idempotente)")
@@ -128,6 +175,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _migrate()
     if args.comando == "user":
         return _user(args)
+    if args.comando == "report":
+        return _report(args)
     if args.comando == "serve":
         return _serve()
     print(f"finapp {args.comando}: não implementado", file=sys.stderr)
