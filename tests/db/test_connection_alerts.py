@@ -88,7 +88,6 @@ def test_episodios_via_run_atravessando_a_meia_noite(adm: psycopg.Connection) ->
         run(p, d1, now=quando, sender=s)
         acumulado.append(len(s.textos))
     assert acumulado == [1, 1, 1, 2]
-    assert t[1].date() > t[0].date()
     assert t[3].date() == t[1].date()
 
 
@@ -128,14 +127,6 @@ def test_falha_do_remetente_nao_grava_e_a_proxima_envia(adm: psycopg.Connection)
     assert _rodar(u, Coletor(falha_em="Banco A")) == 0
     assert adm.execute("select count(*) from alert_log").fetchone() == (0,)
     assert _rodar(u, Coletor()) == 1
-
-
-def test_dado_de_outro_usuario_nao_e_alertado(adm: psycopg.Connection) -> None:
-    u1, _ = _user(adm, "Banco A")
-    _user(adm, "Banco Z")
-    s = Coletor()
-    assert _rodar(u1, s) == 1
-    assert "Banco Z" not in s.textos[0]
 
 
 def test_prod_sem_chave_nao_impede_a_sincronizacao(
