@@ -1,0 +1,99 @@
+"""Tela Conexões (A-T20b; R1, R3, R19): página, CSP, bundle fixado e token fora dos logs."""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import re
+from collections.abc import Iterator
+from typing import Any
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+
+import finapp.web.main as main
+from finapp.db.repos import accounts
+from finapp.db.repos import connections as repo
+from finapp.web import deps
+from finapp.web.routes import connections as rota
+
+BUNDLE = main.WEB_DIR / "static" / "vendor" / "pluggy-connect-2.10.1.js"
+SHA256_BUNDLE = "e2ea5b28d2fa85bd29351666963f7b849973388280599c170686647594476096"
+TOKEN = "token-secreto-do-widget"
+USER = uuid4()
+
+
+class Provedor:
+    def create_connect_token(self, client_user_id: str) -> str:
+        assert client_user_id == str(USER)
+        return TOKEN
+
+
+@pytest.fixture
+def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    main.app.dependency_overrides[deps.current_user] = lambda: deps.CurrentUser(id=USER)
+    main.app.dependency_overrides[deps.db_session] = lambda: object()
+    main.app.dependency_overrides[rota.get_provider] = lambda: Provedor()
+    monkeypatch.setattr(repo, "list_connections", lambda conn: [])
+    monkeypatch.setattr(accounts, "list_accounts", lambda conn: [])
+    monkeypatch.setattr(accounts, "list_loans", lambda conn: [])
+    yield TestClient(main.app)
+    main.app.dependency_overrides.clear()
+
+
+def _csp(r: Any) -> str:
+    return str(r.headers["content-security-policy"])
+
+
+def test_bundle_e_o_oficial() -> None:
+    assert hashlib.sha256(BUNDLE.read_bytes()).hexdigest() == SHA256_BUNDLE
+
+
+def test_pagina_carrega_scripts_e_botao(client: TestClient) -> None:
+    r = client.get("/conexoes")
+    assert r.status_code == 200
+    assert "/static/vendor/pluggy-connect-2.10.1.js" in r.text
+    assert "/static/connect.js" in r.text
+    assert 'id="conectar"' in r.text
+    assert "Dados atualizados 1x por dia pelo provedor" in r.text
+    js = (main.WEB_DIR / "static" / "connect.js").read_text(encoding="utf-8")
+    assert 'getElementById("conectar")' in js
+    assert "cspNonce" in js
+
+
+def test_csp_com_nonce_novo_e_sem_inseguros(client: TestClient) -> None:
+    r1, r2 = client.get("/conexoes"), client.get("/conexoes")
+    for r in (r1, r2):
+        csp = _csp(r)
+        assert "frame-src https://connect.pluggy.ai" in csp
+        assert "connect-src 'self' https://api.pluggy.ai" in csp
+        assert "unsafe-inline" not in csp
+        assert "unsafe-eval" not in csp
+        nonce = re.search(r"'nonce-([^']+)'", csp)
+        assert nonce
+        assert f'data-csp-nonce="{nonce.group(1)}"' in r.text
+    assert _csp(r1) != _csp(r2)
+
+
+def test_outras_paginas_mantem_a_csp(client: TestClient) -> None:
+    csp = _csp(client.get("/inicio"))
+    assert "pluggy" not in csp
+    assert "nonce" not in csp
+
+
+def test_item_id_vazio_da_400_generico(client: TestClient) -> None:
+    for corpo in ("itemId=", "itemId=" + "x" * 201, ""):
+        r = client.post("/conexoes", content=corpo)
+        assert r.status_code == 400
+        assert "x" * 20 not in r.text
+
+
+def test_token_no_json_e_fora_dos_logs(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.DEBUG):
+        r = client.post("/conexoes/token")
+    assert r.status_code == 200
+    assert r.json() == {"token": TOKEN}
+    assert TOKEN not in caplog.text

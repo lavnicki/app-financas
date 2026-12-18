@@ -22,6 +22,14 @@ SECURITY_HEADERS = {
 }
 
 
+def _csp_conexoes(nonce: str) -> str:
+    """Política de `/conexoes`: iframe e API da Pluggy e `<style>` com nonce."""
+    return (
+        f"{SECURITY_HEADERS['Content-Security-Policy']}; frame-src https://connect.pluggy.ai;"
+        f" connect-src 'self' https://api.pluggy.ai; style-src 'self' 'nonce-{nonce}'"
+    )
+
+
 @asynccontextmanager
 async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
     init_pool(app_settings().db_url)
@@ -34,6 +42,8 @@ async def _security_headers(
 ) -> Response:
     response = await call_next(request)
     response.headers.update(SECURITY_HEADERS)
+    if nonce := getattr(request.state, "csp_nonce", None):  # só a página do Pluggy Connect
+        response.headers["Content-Security-Policy"] = _csp_conexoes(nonce)
     return response
 
 

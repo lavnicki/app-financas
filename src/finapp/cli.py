@@ -7,13 +7,17 @@ import os
 import re
 import sys
 from collections.abc import Sequence
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import NoReturn
+from uuid import UUID
 
 from pydantic import ValidationError
 
 from finapp import users
 from finapp.config import Settings, get_settings
-from finapp.db import DatabaseError, migrate
+from finapp.db import DatabaseError, close_pool, init_pool, migrate
+from finapp.providers.base import DataProvider
 
 COMMANDS: dict[str, str] = {
     "migrate": "aplica as migrações do banco",
@@ -31,6 +35,10 @@ SERVE_HOST = "0.0.0.0"  # noqa: S104 (dentro do contêiner, o tráfego chega pel
 SERVE_PORT = 8080
 
 NAO_IMPLEMENTADO = 2
+
+# `--provider fake`: as fixtures fictícias do repositório (rodar da raiz do projeto).
+FAKE_FIXTURES = Path("tests/fixtures/pluggy")
+BRASILIA = timezone(timedelta(hours=-3))  # o "hoje" da rodada é o do Brasil, não o do contêiner
 
 # Senha de login do papel `finapp_app`, usada só pela migração 0000. Em `test` pode faltar.
 APP_PASSWORD_ENV = "FINAPP_APP_DB_PASSWORD"  # noqa: S105 (nome da variável, não a senha)
@@ -154,6 +162,42 @@ def _report(args: argparse.Namespace) -> int:
     return 0
 
 
+def _provider(nome: str, settings: Settings) -> DataProvider | None:
+    if nome == "fake":
+        from finapp.providers.fake import FakeProvider
+
+        return FakeProvider(FAKE_FIXTURES)
+    if not settings.pluggy_client_id or not settings.pluggy_client_secret:
+        print("finapp sync: faltam as credenciais da Pluggy", file=sys.stderr)
+        return None
+    from finapp.providers.pluggy import PluggyProvider
+
+    return PluggyProvider(settings.pluggy_client_id, settings.pluggy_client_secret)
+
+
+def _sync(args: argparse.Namespace) -> int:
+    # O job conecta como `finapp_sync` (`FINAPP_DB_URL` = secret `db-url-sync`). Só contagens.
+    from finapp.sync import runner
+
+    settings = _settings("sync")
+    if settings is None:
+        return 1
+    provider = _provider(args.provider, settings)
+    if provider is None:
+        return 1
+    init_pool(settings.db_url)
+    try:
+        stats = runner.run(provider, datetime.now(BRASILIA).date(), connection_id=args.connection)
+    except DatabaseError as exc:
+        codigo = exc.sqlstate or "sem SQLSTATE"
+        print(f"finapp sync: falhou ({type(exc).__name__}, {codigo})", file=sys.stderr)
+        return 1
+    finally:
+        close_pool()
+    print(f"finapp sync: {stats.connections_ok} ok, {stats.connections_error} com erro")
+    return 0  # conexão com erro não é falha do job: fica em `last_error` e vira aviso (R5)
+
+
 def _serve() -> int:
     # Import tardio: uvicorn só é carregado aqui, e o módulo web só existe a partir da A-T15.
     import uvicorn
@@ -177,6 +221,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             invite.add_argument("--name", help="nome de exibição")
             invite.add_argument("--owner", action="store_true", help="papel owner")
             acoes.add_parser("list", help="lista os usuários (id, papel, data)")
+        elif nome == "sync":
+            sub.add_argument("--connection", type=UUID, help="só esta conexão (id local)")
+            sub.add_argument("--provider", choices=("fake", "pluggy"), default="pluggy")
 
     args = parser.parse_args(argv)
     if args.comando == "migrate":
@@ -185,6 +232,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _user(args)
     if args.comando == "report":
         return _report(args)
+    if args.comando == "sync":
+        return _sync(args)
     if args.comando == "serve":
         return _serve()
     print(f"finapp {args.comando}: não implementado", file=sys.stderr)

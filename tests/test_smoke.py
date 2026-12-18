@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import uuid
 from pathlib import Path
 
 import pytest
@@ -92,8 +93,37 @@ def test_user_list_chama_finapp_users(monkeypatch: pytest.MonkeyPatch) -> None:
     assert urls == ["postgresql://u:p@localhost:1/db"]
 
 
-# `migrate` e `user` ganharam implementação na A-T2 e na A-T30 (tests/db, tests/test_users.py).
-@pytest.mark.parametrize("comando", ["sync", "dev", "dump-shape"])
+def test_sync_roda_a_rodada_com_o_provider_fake(monkeypatch: pytest.MonkeyPatch) -> None:
+    from finapp.providers.fake import FakeProvider
+    from finapp.sync.runner import RunStats
+
+    chamadas: list[tuple[object, ...]] = []
+    monkeypatch.setenv("FINAPP_DB_URL", "postgresql://u:p@localhost:1/db")
+    monkeypatch.setattr("finapp.cli.init_pool", lambda url: chamadas.append(("init", url)))
+    monkeypatch.setattr("finapp.cli.close_pool", lambda: chamadas.append(("close",)))
+
+    def falso_run(provider: object, today: object, *, connection_id: object) -> RunStats:
+        chamadas.append(("run", type(provider), connection_id))
+        return RunStats(connections_error=1)
+
+    monkeypatch.setattr("finapp.sync.runner.run", falso_run)
+    conexao = "00000000-0000-4000-8000-000000000001"
+    assert main(["sync", "--provider", "fake", "--connection", conexao]) == 0
+    assert chamadas == [
+        ("init", "postgresql://u:p@localhost:1/db"),
+        ("run", FakeProvider, uuid.UUID(conexao)),
+        ("close",),
+    ]
+
+
+def test_sync_pluggy_sem_credenciais_falha(monkeypatch: pytest.MonkeyPatch) -> None:
+    _limpa_ambiente(monkeypatch)
+    monkeypatch.setenv("FINAPP_DB_URL", "postgresql://u:p@localhost:1/db")
+    assert main(["sync"]) == 1
+
+
+# `migrate`, `user`, `sync` e `report` foram implementados (A-T2, A-T30, A-T13a1, A-T21b).
+@pytest.mark.parametrize("comando", ["dev", "dump-shape"])
 def test_cli_devolve_nao_implementado(comando: str, capsys: pytest.CaptureFixture[str]) -> None:
     codigo = main([comando])
     assert codigo != 0
@@ -106,7 +136,7 @@ def test_cli_devolve_nao_implementado(comando: str, capsys: pytest.CaptureFixtur
         [],
         ["--month", "2026-11"],
         *(
-            ["--month", m, "--user", "a@b.co"]
+            ["--month", m, "--user", "a@example.com"]
             for m in ["2026-13", "2026-00", "2026/11", "2026-11-99"]
         ),
     ],
@@ -146,7 +176,7 @@ def test_report_imprime_m1_m2_e_so_a_fatura_divergente(
     monkeypatch.setattr("finapp.db.user_session", sessao)
     monkeypatch.setattr("finapp.db.repos.users.id_by_email", lambda conn, email: uuid4())
     monkeypatch.setattr("finapp.web.routes.report.build_report", lambda conn, m: rep)
-    assert main(["report", "--month", "2026-11", "--user", "a@b.co"]) == 0
+    assert main(["report", "--month", "2026-11", "--user", "a@example.com"]) == 0
     saida = capsys.readouterr().out
     assert "M1 (correção, meta <= 10%): sem dados" in saida
     assert "app R$ 2.234,56 x extratos R$ 2.500,00" in saida
