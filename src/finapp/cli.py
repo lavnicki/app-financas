@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
 from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
@@ -41,6 +42,12 @@ BRASILIA = timezone(timedelta(hours=-3))  # o "hoje" da rodada é o do Brasil, n
 
 # Senha de login do papel `finapp_app`, usada só pela migração 0000. Em `test` pode faltar.
 APP_PASSWORD_ENV = "FINAPP_APP_DB_PASSWORD"  # noqa: S105 (nome da variável, não a senha)
+
+
+def _month_arg(valor: str) -> str:
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", valor):
+        raise argparse.ArgumentTypeError("use o formato AAAA-MM (mês de 01 a 12)")
+    return valor
 
 
 def _settings(comando: str) -> Settings | None:
@@ -110,6 +117,51 @@ def _user(args: argparse.Namespace) -> int:
     return 0
 
 
+def _report(args: argparse.Namespace) -> int:
+    # Import tardio (pool e rotas web). A saída traz só M1, M2 e o aviso de cada fatura.
+    from datetime import date
+
+    from finapp.db import close_pool, init_pool, system_session, user_session
+    from finapp.db.repos import users as users_repo
+    from finapp.web.routes.report import build_report
+    from finapp.web.routes.spending import _brl
+
+    try:
+        month = date(int(args.month[:4]), int(args.month[5:7]), 1)
+        email = users.normalize_email(args.user)
+    except users.InvalidEmailError:
+        print("finapp report: --user inválido", file=sys.stderr)
+        return 1
+    settings = _settings("report")
+    if settings is None:
+        return 1
+    try:
+        init_pool(settings.db_url)
+        try:
+            with system_session() as conn:
+                user_id = users_repo.id_by_email(conn, email)
+            if user_id is None:
+                print("finapp report: usuário não encontrado", file=sys.stderr)
+                return 1
+            with user_session(user_id) as conn:
+                rep = build_report(conn, month)
+        finally:
+            close_pool()
+    except DatabaseError as exc:
+        codigo = exc.sqlstate or "sem SQLSTATE"
+        print(f"finapp report: falhou ({type(exc).__name__}, {codigo})", file=sys.stderr)
+        return 1
+    taxa = "sem dados" if rep.correction_rate is None else f"{rep.correction_rate * 100:.0f}%"
+    print(f"M1 (correção, meta <= 10%): {taxa}")
+    m2 = rep.m2
+    app, extratos, diff = (_brl(v) for v in (m2.app_side, m2.statement_side, m2.diff))
+    print(f"M2 (app {app} x extratos {extratos}, meta diff 0): diff {diff}")
+    for c in rep.reconciliation:
+        if c.diff != 0:
+            print(f"NF10: fatura {c.bill_id} diverge em {_brl(c.diff)}")
+    return 0
+
+
 def _provider(nome: str, settings: Settings) -> DataProvider | None:
     if nome == "fake":
         from finapp.providers.fake import FakeProvider
@@ -159,6 +211,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     subcomandos = parser.add_subparsers(dest="comando", required=True)
     for nome, ajuda in COMMANDS.items():
         sub = subcomandos.add_parser(nome, help=ajuda)
+        if nome == "report":
+            sub.add_argument("--month", required=True, metavar="AAAA-MM", type=_month_arg)
+            sub.add_argument("--user", required=True, metavar="EMAIL")
         if nome == "user":
             acoes = sub.add_subparsers(dest="acao", required=True)
             invite = acoes.add_parser("invite", help="cria o usuário (idempotente)")
@@ -175,6 +230,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _migrate()
     if args.comando == "user":
         return _user(args)
+    if args.comando == "report":
+        return _report(args)
     if args.comando == "sync":
         return _sync(args)
     if args.comando == "serve":

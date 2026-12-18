@@ -122,9 +122,64 @@ def test_sync_pluggy_sem_credenciais_falha(monkeypatch: pytest.MonkeyPatch) -> N
     assert main(["sync"]) == 1
 
 
-# `migrate`, `user` e `sync` ganharam implementação na A-T2, na A-T30 e na A-T13a.
-@pytest.mark.parametrize("comando", ["dev", "report", "dump-shape"])
+# `migrate`, `user`, `sync` e `report` foram implementados (A-T2, A-T30, A-T13a1, A-T21b).
+@pytest.mark.parametrize("comando", ["dev", "dump-shape"])
 def test_cli_devolve_nao_implementado(comando: str, capsys: pytest.CaptureFixture[str]) -> None:
     codigo = main([comando])
     assert codigo != 0
     assert "não implementado" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        [],
+        ["--month", "2026-11"],
+        *(
+            ["--month", m, "--user", "a@example.com"]
+            for m in ["2026-13", "2026-00", "2026/11", "2026-11-99"]
+        ),
+    ],
+)
+def test_report_argumento_invalido_e_erro_de_uso(
+    argv: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exc:
+        main(["report", *argv])
+    assert exc.value.code == 2
+    assert "não implementado" not in capsys.readouterr().err
+
+
+def test_report_imprime_m1_m2_e_so_a_fatura_divergente(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from contextlib import contextmanager
+    from decimal import Decimal
+    from types import SimpleNamespace as NS
+    from uuid import uuid4
+
+    ok, falta = uuid4(), uuid4()
+    rep = NS(
+        correction_rate=None,
+        reconciliation=[NS(bill_id=ok, diff=Decimal(0)), NS(bill_id=falta, diff=Decimal("265.44"))],
+        m2=NS(app_side=Decimal("2234.56"), statement_side=Decimal(2500), diff=Decimal("-265.44")),
+    )
+
+    @contextmanager
+    def sessao(*args: object):  # type: ignore[no-untyped-def]
+        yield "conn"
+
+    monkeypatch.setenv("FINAPP_DB_URL", "postgresql://u:p@localhost:1/db")
+    monkeypatch.setattr("finapp.db.init_pool", lambda url: None)
+    monkeypatch.setattr("finapp.db.close_pool", lambda: None)
+    monkeypatch.setattr("finapp.db.system_session", sessao)
+    monkeypatch.setattr("finapp.db.user_session", sessao)
+    monkeypatch.setattr("finapp.db.repos.users.id_by_email", lambda conn, email: uuid4())
+    monkeypatch.setattr("finapp.web.routes.report.build_report", lambda conn, m: rep)
+    assert main(["report", "--month", "2026-11", "--user", "a@example.com"]) == 0
+    saida = capsys.readouterr().out
+    assert "M1 (correção, meta <= 10%): sem dados" in saida
+    assert "app R$ 2.234,56 x extratos R$ 2.500,00" in saida
+    assert "diff R$ -265,44" in saida
+    assert f"NF10: fatura {falta} diverge em R$ 265,44" in saida
+    assert str(ok) not in saida
