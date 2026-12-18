@@ -7,3 +7,5 @@
 @users.noreply.github.com
 # SHA-256 do bundle do Pluggy Connect 2.10.1 (A-T20b): hash, não dado; tem algarismos que passam no Luhn.
 e2ea5b28d2fa85bd29351666963f7b849973388280599c170686647594476096
+# Remetente de teste do Resend (ADR-09): endereço do serviço, não é dado pessoal.
+@resend.dev

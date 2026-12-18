@@ -1,0 +1,6 @@
+Olá,
+
+A conexão com {institution} falhou em {date}.
+Motivo: {reason}.
+
+Entre no app e reconecte a instituição para voltar a sincronizar.
