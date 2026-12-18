@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Conexões · finapp{% endblock %}
+{% block head %}
+  <script src="/static/vendor/pluggy-connect-2.10.1.js" defer></script>
+  <script src="/static/connect.js" defer></script>
+{% endblock %}
+{% block content %}
+<h1>Conexões</h1>
+<p>Dados atualizados 1x por dia pelo provedor.</p>
+<p id="conectar-erro" role="alert" hidden></p>
+<button type="button" id="conectar" data-csp-nonce="{{ nonce }}">Conectar banco</button>
+{% if conexoes %}
+<table>
+  <thead><tr><th>Instituição</th><th>Status</th><th>Última atualização</th><th>Situação</th></tr></thead>
+  <tbody>
+  {% for c in conexoes %}
+    <tr>
+      <td>{{ c.institution or "—" }}</td>
+      <td>{{ c.status }}</td>
+      <td>{{ c.last_success_at.strftime("%d/%m/%Y %H:%M") if c.last_success_at else "—" }}</td>
+      <td>{% if c.last_error %}Falha na última atualização{% else %}OK{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p>Nenhuma conexão ainda.</p>
+{% endif %}
+{% endblock %}
