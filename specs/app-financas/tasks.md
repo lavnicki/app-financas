@@ -14,7 +14,7 @@ A-T1 → A-T5 → A-T6 → A-T7b → A-T7c
 A-T5 → (A-T9 ∥ A-T10 ∥ A-T11 ∥ A-T12)      # regras puras, todas em paralelo
 A-T3g, A-T6, A-T7c, A-T9..A-T12 → A-T13 → A-T14
 A-T3g + A-T12 → A-T15a → A-T15b → (A-T16 ∥ A-T17 ∥ A-T19 ∥ A-T20b);  A-T17 → A-T18 → A-T21
-A-T12 → A-T18;  A-T6 + A-T7c → A-T20a → A-T20b
+A-T12 → A-T18;  A-T6 + A-T7c → A-T20a → A-T20b;  F-T22 (fábrica v0.2.1) → A-T31 → A-T20b
 A-T1 → A-T22 → A-T23 → A-T24
 A-T23 + A-T24 + A-T16 + A-T13 + A-T30 → A-T25 (human) → A-T8 (human, + A-T7c) → A-T26 (human, + A-T13, A-T14, A-T20b, A-T21)
 A-T13 + A-T23 → A-T27
@@ -341,23 +341,24 @@ A-T4 → A-T30;  A-T13 + A-T15b + A-T16 + A-T30 → A-T29
   - follow: R19; ADR-03
   - done when: o teste de contrato confere o corpo exato do POST `/connect_token` (com `options.clientUserId` e sem `clientUserId` na raiz); a conversão de um item com `clientUserId`, de um sem a chave e de um com `null` dá o valor, `None` e `None`; no contrato, o 404 de `GET /items/{id}` dá `LookupError`, e um 500 nessa rota dá `PluggyError` — test: `pytest tests/providers -q`
 
-- [ ] **A-T20b Tela Conexões + fluxo do Pluggy Connect** — covers [R1, R3, R5, R19] — tier: standard — (depends on A-T15b, A-T20a) — [parallel with A-T16…A-T19]
-  - files: criar `src/finapp/web/routes/connections.py`, `src/finapp/web/templates/connections.html`, `src/finapp/web/static/connect.js`, `src/finapp/web/static/vendor/pluggy-connect.js` (o script oficial, versão fixada, sem alteração), `tests/web/test_connections.py`; editar `src/finapp/web/main.py` (só a CSP)
+- [ ] **A-T20b Tela Conexões + fluxo do Pluggy Connect** — covers [R1, R3, R5, R19] — tier: standard — (depends on A-T15b, A-T20a, A-T31) — [parallel with A-T16…A-T19]
+  - files: criar `src/finapp/web/routes/connections.py`, `src/finapp/web/templates/connections.html`, `src/finapp/web/static/connect.js`, `src/finapp/web/static/vendor/pluggy-connect-2.10.1.js` (o script oficial, sem alteração), `tests/web/test_connections.py`; editar `src/finapp/web/main.py` (só a CSP)
   - inputs/outputs:
     - `GET /conexoes` lista as conexões (instituição, status, `last_success_at`, erro genérico).
     - `POST /conexoes/token` → `create_connect_token(client_user_id=str(user.id))` → JSON com o token.
-    - `connect.js` abre o widget oficial `pluggy-connect` (servido de `static/vendor/`, como o design pede: sem CDN; conferir o nome e a versão do arquivo na doc da Pluggy) e, no `onSuccess`, faz `POST /conexoes` com o `itemId`.
+    - Script oficial (spec #159, levantado em 2026-12-18): o bundle `pluggy-connect.js` da Pluggy, versão **2.10.1**, baixado de `https://cdn.pluggy.ai/pluggy-connect/v2.10.1/pluggy-connect.js` (o pacote npm `pluggy-connect-sdk` não traz o bundle pronto), gravado byte a byte em `static/vendor/pluggy-connect-2.10.1.js`: 5.328 linhas, 877.724 bytes, SHA-256 `e2ea5b28d2fa85bd29351666963f7b849973388280599c170686647594476096`. O arquivo fica fora da conta do G4 pela exclusão `src/finapp/web/static/vendor/**` (A-T31); o resto do PR continua com no máximo 400 linhas. Se o download der outro SHA-256, pare e reporte. Ele expõe `window.PluggyConnect` e aceita `cspNonce` (usado nos `<style>` que injeta).
+    - `connect.js` abre o widget (`new PluggyConnect({connectToken, cspNonce, onSuccess, onError})`, servido de `static/vendor/`, como o design pede: sem CDN) e, no `onSuccess`, faz `POST /conexoes` com o `itemId`.
     - `POST /conexoes` (R19, spec #41): antes de gravar, chama `get_item(itemId)` no provedor e só aceita se `item.client_user_id == str(user.id)`; então grava com `upsert_connection` para o usuário atual, com a instituição e o status do item. Item de outro usuário ou sem `client_user_id`: 403. Item inexistente (`LookupError`): 404. Erro do provedor (`PluggyError`): 502. Em todos esses casos nenhuma conexão é gravada, e a resposta não ecoa o `itemId` nem dados do item.
-    - CSP: `main.py` acrescenta à política só as origens da Pluggy que a doc do widget exige (por exemplo `frame-src` e `connect-src`), sem `'unsafe-inline'` nem `'unsafe-eval'`, e o restante continua `'self'`.
+    - CSP: só na resposta de `GET /conexoes`, `main.py` (ou a rota) acrescenta `frame-src https://connect.pluggy.ai`, `connect-src 'self' https://api.pluggy.ai` e `style-src 'self' 'nonce-<valor>'`, com um nonce novo por resposta (`secrets.token_urlsafe(16)`), que a página passa ao `connect.js` num atributo `data-csp-nonce` e ele repassa como `cspNonce`. Sem `'unsafe-inline'` nem `'unsafe-eval'`; as outras páginas mantêm a política atual.
     - A tela mostra "Dados atualizados 1x por dia pelo provedor" (R3).
     - As rotas que chamam o banco ou o provedor são `def` (follow-up #146), e os POSTs leem o form como `categories.py` (A-T19).
   - follow: R1, R3, R5, R19; design, "Front-end"
-  - done when: com o `FakeProvider` e as fixtures, o usuário A, criado no teste com o id `00000000-0000-4000-8000-0000000000a1` (o `clientUserId` da fixture, A-T20a), cadastra `item-exemplo-1` e a conexão é gravada para ele; o mesmo item na sessão de outro usuário dá 403. Com um provedor de teste, um item sem `client_user_id` dá 403, um item inexistente (`LookupError`) dá 404 e uma falha do provedor (`PluggyError`) dá 502. Nesses casos nenhuma conexão é gravada (contagem conferida no banco) e o corpo é genérico, sem o `itemId`. O token não aparece em logs. A CSP da resposta tem as origens da Pluggy e não tem `unsafe-inline`. A página de `/conexoes` carrega `vendor/pluggy-connect.js` e `connect.js` e tem o botão que o `connect.js` usa (o fluxo do widget até o `POST /conexoes` é conferido à mão na A-T25, porque o projeto não tem teste de navegador). Antes de escrever o código, identifique na doc da Pluggy o arquivo oficial e a versão e conte as linhas. Se o arquivo mais o resto passar de 400 linhas (G4), pare e reporte — test: `pytest tests/web/test_connections.py -q`
+  - done when: com o `FakeProvider` e as fixtures, o usuário A, criado no teste com o id `00000000-0000-4000-8000-0000000000a1` (o `clientUserId` da fixture, A-T20a), cadastra `item-exemplo-1` e a conexão é gravada para ele; o mesmo item na sessão de outro usuário dá 403. Com um provedor de teste, um item sem `client_user_id` dá 403, um item inexistente (`LookupError`) dá 404 e uma falha do provedor (`PluggyError`) dá 502. Nesses casos nenhuma conexão é gravada (contagem conferida no banco) e o corpo é genérico, sem o `itemId`. O token não aparece em logs. A CSP de `/conexoes` tem as duas origens da Pluggy e um nonce que muda entre duas respostas e é o mesmo do `data-csp-nonce` da página; não tem `unsafe-inline` nem `unsafe-eval`; a CSP de `/inicio` continua sem as origens da Pluggy. O SHA-256 do arquivo em `static/vendor/` é o fixado acima (teste). A página de `/conexoes` carrega `vendor/pluggy-connect-2.10.1.js` e `connect.js` e tem o botão que o `connect.js` usa. O fluxo do widget até o `POST /conexoes` (e o console do navegador sem violação de CSP) é conferido à mão no aceite da A-T26, porque o projeto não tem teste de navegador (spec #159) — test: `pytest tests/web/test_connections.py -q`
 
 - [ ] **A-T21 Relatório do mês (M1, M2, NF10)** — covers [R7, R13, NF10, M1, M2] — tier: standard — (depends on A-T17, A-T18)
-  - files: criar `src/finapp/rules/report.py`, `src/finapp/web/routes/report.py`, `src/finapp/web/templates/report.html`, `tests/rules/test_report.py`; editar `src/finapp/cli.py` (`report --month AAAA-MM --user EMAIL`); editar `tests/test_smoke.py` (só a expectativa deste comando: sai da lista de "não implementado" e ganha um teste do comportamento; os outros comandos continuam cobertos)
-  - inputs/outputs: `month_report(...) -> MonthReport(total_spent, correction_rate, reconciliation: list[BillCheck(bill_id, total, sum_lines, diff)])`, em que `correction_rate` = transações do mês com `category_source='user'` ÷ total de transações não internas (a origem `installment`, herdada entre parcelas, não conta como correção). A tela `/relatorio?mes=` mostra M1 (meta ≤ 10%) e M2 (diferença por fatura = 0).
-  - done when: a fixture de fatura concilia com diff 0; a taxa é calculada corretamente; com cinco transações não internas em cada um de dois meses, uma edição direta (`user`) no primeiro e só a parcela herdada (`installment`) no segundo, `correction_rate` dá 20% e 0% — test: `pytest tests/rules/test_report.py -q`
+  - files: criar `src/finapp/rules/report.py`, `src/finapp/web/routes/report.py`, `src/finapp/web/templates/report.html`, `tests/rules/test_report.py`, `tests/web/test_report.py`; editar `src/finapp/cli.py` (`report --month AAAA-MM --user EMAIL`); editar `tests/test_smoke.py` (só a expectativa deste comando: sai da lista de "não implementado" e ganha um teste do comportamento; os outros comandos continuam cobertos)
+  - inputs/outputs: `month_report(...) -> MonthReport(total_spent, correction_rate, reconciliation: list[BillCheck(bill_id, total, sum_lines, diff)])`. O conjunto elegível do mês são as transações não removidas (`removed_at` nulo), não internas (`internal_kind` nulo) e com competência final (`coalesce(competence_month, mês de date)`) no mês; `correction_rate` = elegíveis com `category_source='user'` ÷ elegíveis, os **dois termos sobre o mesmo conjunto** (spec #45: uma correção numa transação que depois virou interna não conta); a origem `installment`, herdada entre parcelas, não conta como correção; sem elegíveis, `correction_rate` é `None` e a tela mostra "sem dados" em vez de 0%. A tela `/relatorio?mes=` mostra M1 (meta ≤ 10%) e M2 (diferença por fatura = 0) e, para cada fatura com `diff` diferente de zero, o aviso de divergência de NF10 com o valor da diferença (spec #49).
+  - done when: a fixture de fatura concilia com diff 0; uma fatura fechada com uma linha a menos dá a diferença igual ao valor dessa linha, e `/relatorio` mostra o aviso dessa fatura (e não mostra para a que concilia); a taxa é calculada corretamente; com cinco transações não internas em cada um de dois meses, uma edição direta (`user`) no primeiro e só a parcela herdada (`installment`) no segundo, `correction_rate` dá 20% e 0%; com a única transação corrigida marcada depois como interna e cinco gastos sem correção, dá 0%; num mês sem transações elegíveis, dá `None` e a tela mostra "sem dados" — test: `pytest tests/rules/test_report.py tests/web/test_report.py -q`
 
 ## Infra e entrega
 
@@ -391,7 +392,7 @@ A-T4 → A-T30;  A-T13 + A-T15b + A-T16 + A-T30 → A-T29
   - done when: o dono abre o app pelo celular, passa pelo IAP e vê a tela Início vazia; o job `finapp-sync` roda sem conexões e termina com sucesso — test: verificação manual + `/readyz` 200
 
 - [ ] **A-T26 Primeiro mês real (aceite da E1)** — covers [M1, M2] — tier: human — (depends on A-T25, A-T8, A-T13, A-T14, A-T20b, A-T21: o e-mail de falha de conexão precisa estar ativo antes de conectar os bancos)
-  - passos: conectar os bancos pelo app (R1); esperar a 1ª rodada; usar durante o mês, corrigindo categorias; no fechamento, rodar `/relatorio` e registrar M1 (correção ≤ 10%?) e M2 (diff de fatura = 0?) no `spec.md`, seção "Questões em aberto", como resultado do piloto.
+  - passos: conectar os bancos pelo app (R1), conferindo o fluxo da A-T20b: o botão abre o widget, o `onSuccess` grava a conexão e o console do navegador não mostra violação de CSP (se mostrar, abrir tarefa; não afrouxar a CSP fora de uma tarefa); esperar a 1ª rodada; usar durante o mês, corrigindo categorias; no fechamento, rodar `/relatorio` e registrar M1 (correção ≤ 10%?) e M2 (diff de fatura = 0?) no `spec.md`, seção "Questões em aberto", como resultado do piloto.
   - também medir NF7: abrir Início e Gastos no celular em 4G e anotar o tempo (meta ≤ 2 s com a instância já quente; anotar o cold start à parte).
   - done when: M1, M2 e NF7 medidos e registrados; problemas viram tarefas novas
 
@@ -434,6 +435,13 @@ A-T4 → A-T30;  A-T13 + A-T15b + A-T16 + A-T30 → A-T29
     - `0006_users_admin.sql`: como `finapp_migrator`, policy `p_admin_insert on users for insert to finapp_migrator with check (true)` (a `p_login_lookup` da 0001 só dá `SELECT`); sem `UPDATE`/`DELETE`.
   - done when: `invite` é idempotente; e-mails com caixa diferente não duplicam; convite e listagem funcionam como `finapp_migrator`; `finapp_app` e `finapp_sync` sem `app.user_id` não conseguem inserir nem listar usuários — test: `pytest tests/test_users.py tests/db/test_users_admin.py -q`
 
+- [ ] **A-T31 Adoção da fábrica v0.2.1: G4 com exclusão do script vendorizado** — covers [NF16] e FR7 da fábrica — tier: light — (depends on F-T22 da fábrica e a tag `v0.2.1`)
+  - files: editar `.fabrica/version`, `.github/workflows/pr-gates.yml`, `.github/workflows/review-gate.yml` e `.github/workflows/ci.yml` (só as referências `@v0.2.0` → `@v0.2.1` e o input `exclude`) e `specs/app-financas/tasks.md` (só esta entrada, a ordem e a contagem por tier)
+  - inputs/outputs: `.fabrica/version` = `v0.2.1`; no job `size`, `exclude: src/finapp/web/static/vendor/**` (só código de terceiros sem alteração, cada arquivo com SHA-256 conferido num teste da tarefa que o trouxer, como a A-T20b); as demais referências da fábrica passam a `@v0.2.1`. `policy.toml` não muda.
+  - follow: F-T22 da fábrica (spec FR7, G4; F-ADR-04)
+  - do not touch: `src/`, `tests/`, `.fabrica/policy.toml`
+  - done when: os jobs `quality`, `db`, `sensitive` e `size` passam no PR, o log do `size` lista a exclusão, e `review` passa no parecer — test: CI verde no PR
+
 ## Épicos E2 e E3 (detalhar depois do aceite da E1)
 
 - [ ] **E2-1 Orçamento por categoria** — [R10] — migração `budgets`, `rules/budget.py`, tela Orçamento
@@ -448,7 +456,7 @@ A-T4 → A-T30;  A-T13 + A-T15b + A-T16 + A-T30 → A-T29
 - [ ] **E3-3 Consentimento, exportação e exclusão** — [R21, NF19] — termo, CSV e exclusão em cascata + `delete_item` na Pluggy
 
 ## Contagem por tier (E1)
-- light: 2 (A-T1, A-T22)
+- light: 3 (A-T1, A-T22, A-T31)
 - standard: 17 (A-T5, A-T6, A-T7b, A-T7c, A-T9, A-T12, A-T14, A-T16, A-T17, A-T18, A-T19, A-T20a, A-T20b, A-T21, A-T24, A-T27, A-T29)
 - strong: 24 (A-T0, A-T2a, A-T2b, A-T2c, A-T2d, A-T3a, A-T3b, A-T3b2, A-T3c, A-T3d, A-T3e, A-T3e2, A-T3f, A-T3g, A-T3g2, A-T4, A-T10, A-T11, A-T13, A-T15a, A-T15b, A-T23, A-T28c, A-T30)
 - human: 3 (A-T8 execução, A-T25, A-T26)
