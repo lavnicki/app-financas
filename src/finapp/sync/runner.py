@@ -23,6 +23,7 @@ from finapp.notify import alerts
 from finapp.notify.alerts import Sender
 from finapp.providers.base import DataProvider, ProviderAccount, ProviderItem
 from finapp.sync import accounts as etapas
+from finapp.sync import internal
 
 _log = logging.getLogger("finapp.sync.runner")
 
@@ -139,6 +140,7 @@ def _sync_user(ctx: Ctx, only: UUID | None) -> None:
             connections.mark_error(ctx.conn, c.id, ERROR_SYNC, ctx.now)
         if not ok:
             ctx.stats.connections_error += 1
+    internal.sync_internal(ctx.conn)  # A-T13i: com tudo de todas as conexões já gravado
 
 
 def _sync_connection(ctx: Ctx, c: Connection) -> bool:
