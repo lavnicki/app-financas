@@ -102,14 +102,7 @@ def _conhecidas(bills: Iterable[ReportBill]) -> list[tuple[dt.date, Decimal, UUI
 def payment_ids(txs: Iterable[ReportTx], bills: Iterable[ReportBill]) -> set[UUID]:
     """Débitos da conta corrente que pagam fatura, por evidência independente da marca."""
     debitos = sorted(
-        (
-            t
-            for t in txs
-            if t.account_kind == "checking"
-            and t.amount < 0
-            and t.removed_at is None
-            and t.internal_kind != "transfer"
-        ),
+        (t for t in txs if t.account_kind == "checking" and t.amount < 0 and t.removed_at is None),
         key=lambda t: (t.date, str(t.id)),
     )
     faturas = _conhecidas(bills)
@@ -146,8 +139,9 @@ def payment_ids(txs: Iterable[ReportTx], bills: Iterable[ReportBill]) -> set[UUI
 def month_report(
     month: dt.date, txs: Iterable[ReportTx], bills: Iterable[ReportBill]
 ) -> MonthReport:
-    """`txs` deve trazer o mês, as linhas das faturas do mês e os débitos até 10 dias antes e
-    3 depois dos vencimentos; `bills`, as faturas de cartão do usuário."""
+    """`txs` deve trazer o mês, as linhas das faturas do mês e os débitos na janela do vencimento
+    (`DIAS_ANTES_DO_VENCIMENTO` antes e `DIAS_DEPOIS_DO_VENCIMENTO` depois); `bills`, as faturas de
+    cartão do usuário."""
     mes = month.replace(day=1)
     txs, bills = list(txs), list(bills)
     gasto = sum((-t.amount for t in txs if spending.counts(_spend(t), mes)), ZERO)
@@ -160,13 +154,17 @@ def month_report(
     corrigidas = sum(1 for t in elegiveis if t.category_source == "user")
     taxa = Decimal(corrigidas) / Decimal(len(elegiveis)) if elegiveis else None
 
-    do_mes = [b for b in bills if b.due_date and b.due_date.replace(day=1) == mes]
-    do_mes = [b for b in do_mes if b.total_amount is not None]
+    do_mes = sorted(
+        (b.due_date, b.id, b.total_amount)
+        for b in bills
+        if b.due_date and b.due_date.replace(day=1) == mes and b.total_amount is not None
+    )
     conciliacao = []
-    for b in sorted(do_mes, key=lambda b: (b.due_date or mes, str(b.id))):
-        assert b.total_amount is not None
-        linhas = sum((-t.amount for t in txs if t.bill_id == b.id and t.removed_at is None), ZERO)
-        conciliacao.append(BillCheck(b.id, b.total_amount, linhas, b.total_amount - linhas))
+    for _, bill_id, total in do_mes:
+        linhas = sum(
+            (-t.amount for t in txs if t.bill_id == bill_id and t.removed_at is None), ZERO
+        )
+        conciliacao.append(BillCheck(bill_id, total, linhas, total - linhas))
 
     pagos = payment_ids(txs, bills)
     debitos = sum(

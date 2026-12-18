@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from uuid import uuid4
 
@@ -55,14 +55,16 @@ def marcar(txs: list[ReportTx], bills: list[ReportBill]) -> list[ReportTx]:
 
 
 def rel(txs: list[ReportTx], bills: list[ReportBill]) -> MonthReport:
-    return month_report(MES, txs, bills)
+    r = month_report(MES, txs, bills)
+    assert r.m2.app_side == r.total_spent
+    return r
 
 
 def test_fatura_que_concilia_tem_diff_zero() -> None:
     b = fatura("150")
     linhas = [tx("-100", bill_id=b.id), tx("-50", bill_id=b.id)]
     c = rel(linhas, [b]).reconciliation
-    assert [(x.total, x.sum_lines, x.diff) for x in c] == [(Decimal(150), Decimal(150), 0)]
+    assert [(x.total, x.sum_lines, x.diff) for x in c] == [(Decimal(150), Decimal(150), Decimal(0))]
 
 
 def test_linha_a_menos_da_diferenca_igual_a_linha() -> None:
@@ -83,7 +85,7 @@ def test_taxa_de_correcao_direta_e_herdada() -> None:
     direta = [tx("-10", category_source="user")] + [tx("-10") for _ in range(4)]
     herdada = [tx("-10", category_source="installment")] + [tx("-10") for _ in range(4)]
     assert _taxa(direta) == Decimal("0.2")
-    assert _taxa(herdada) == 0
+    assert _taxa(herdada) == Decimal(0)
 
 
 def test_correcao_em_transacao_que_virou_interna_nao_conta() -> None:
@@ -102,7 +104,11 @@ def test_m2_zera_com_pagamento_marcado() -> None:
     txs = [tx("-60", bill_id=b.id), tx("-40", bill_id=b.id), debito("-30", date(2026, 11, 3))]
     txs.append(debito("-100", provider_category=CAT, internal_kind="bill_payment"))
     r = rel(txs, [b])
-    assert (r.m2.app_side, r.m2.statement_side, r.m2.diff) == (Decimal(130), Decimal(130), 0)
+    assert (r.m2.app_side, r.m2.statement_side, r.m2.diff) == (
+        Decimal(130),
+        Decimal(130),
+        Decimal(0),
+    )
 
 
 def test_m2_com_marca_desfeita_mostra_a_contagem_dupla() -> None:
@@ -115,8 +121,11 @@ def test_m2_com_marca_desfeita_mostra_a_contagem_dupla() -> None:
 def test_m2_pagamento_sem_categoria_e_sem_marca() -> None:
     b = fatura("100")
     r = rel([tx("-100", bill_id=b.id), debito("-100")], [b])
-    assert (r.total_spent, r.m2.statement_side, r.m2.diff) == (200, 100, 100)
-    assert r.m2.app_side == r.total_spent
+    assert (r.total_spent, r.m2.statement_side, r.m2.diff) == (
+        Decimal(200),
+        Decimal(100),
+        Decimal(100),
+    )
 
 
 def test_m2_compra_comum_marcada_pelo_detect_expoe_a_diferenca() -> None:
@@ -126,7 +135,12 @@ def test_m2_compra_comum_marcada_pelo_detect_expoe_a_diferenca() -> None:
     )
     assert [t.internal_kind for t in txs[1:]] == ["bill_payment", "bill_payment"]
     r = rel(txs, [b])
-    assert (r.m2.statement_side, r.total_spent, r.m2.app_side, r.m2.diff) == (200, 100, 100, -100)
+    assert (r.m2.statement_side, r.total_spent, r.m2.app_side, r.m2.diff) == (
+        Decimal(200),
+        Decimal(100),
+        Decimal(100),
+        Decimal(-100),
+    )
 
 
 def test_m2_categoria_fecha_a_fatura_certa_e_o_outro_debito_paga_a_outra() -> None:
@@ -136,7 +150,7 @@ def test_m2_categoria_fecha_a_fatura_certa_e_o_outro_debito_paga_a_outra() -> No
         debito("-100", provider_category=CAT, internal_kind="bill_payment"), debito("-200"),
     ]  # fmt: skip
     r = rel(txs, [a, b])
-    assert (r.m2.statement_side, r.m2.diff) == (300, 200)
+    assert (r.m2.statement_side, r.m2.diff) == (Decimal(300), Decimal(200))
 
 
 def test_um_debito_paga_so_uma_fatura() -> None:
@@ -171,5 +185,21 @@ def test_debito_fora_da_janela_nao_paga() -> None:
 
 
 def test_removida_e_transferencia_ficam_fora_do_extrato() -> None:
-    txs = [debito("-50", removed_at=date(2026, 11, 6)), debito("-70", internal_kind="transfer")]
-    assert rel(txs, []).m2.statement_side == 0
+    txs = [debito("-50", removed_at=datetime(2026, 11, 6)), debito("-70", internal_kind="transfer")]
+    assert rel(txs, []).m2.statement_side == Decimal(0)
+
+
+def test_debito_marcado_como_transfer_ainda_paga_a_fatura() -> None:
+    b = fatura("100")
+    x = debito("-100", VENC, internal_kind="transfer")
+    y = debito("-100", date(2026, 11, 5))
+    assert payment_ids([x, y], [b]) == {x.id}
+    r = rel([tx("-100", bill_id=b.id), x, y], [b])
+    assert (r.m2.statement_side, r.m2.diff) == (Decimal(200), Decimal(0))
+
+
+def test_duas_faturas_e_um_unico_debito_so_uma_e_paga() -> None:
+    a, b = fatura("100"), fatura("100")
+    txs = [tx("-100", bill_id=a.id), tx("-100", bill_id=b.id), debito("-100")]
+    r = rel(txs, [a, b])
+    assert r.m2.statement_side == Decimal(200)
