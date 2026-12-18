@@ -35,20 +35,20 @@ class Scripted:
         self.accounts: list[ProviderAccount] = []
         self.txs: list[ProviderTransaction] = []
         self.bills: dict[str, list[ProviderBill]] = {}
-        self.loans: list[ProviderLoan] = []
+        self.loans: dict[str, list[ProviderLoan]] = {}
         self.fail: set[str] = set()
 
     def get_item(self, item_id: str) -> ProviderItem:
         return ProviderItem(id=item_id, institution="B", status="ok", updated_at=None)
 
-    def account(self, acc: str, kind: Any) -> None:
+    def account(self, acc: str, kind: Any, item: str = "i1") -> None:
         self.accounts.append(ProviderAccount(
-            id=acc, item_id="i1", kind=kind, name=acc, balance=None, credit_limit=None,
+            id=acc, item_id=item, kind=kind, name=acc, balance=None, credit_limit=None,
             raw={"id": acc},
         ))  # fmt: skip
 
-    def loan(self, id: str, acc: str | None, outstanding: str = "100") -> None:
-        self.loans = [x for x in self.loans if x.id != id] + [ProviderLoan(
+    def loan(self, id: str, acc: str | None, outstanding: str = "100", item: str = "i1") -> None:
+        self.loans[item] = [x for x in self.loans.get(item, []) if x.id != id] + [ProviderLoan(
             id=id, account_id=acc, outstanding=Decimal(outstanding), installment_amount=None,
             installments_paid=None, installments_total=None, end_date=None, raw={"id": id},
         )]  # fmt: skip
@@ -56,7 +56,7 @@ class Scripted:
     def list_accounts(self, item_id: str) -> list[ProviderAccount]:
         if "accounts" in self.fail:
             raise RuntimeError("provedor fora")
-        return self.accounts
+        return [a for a in self.accounts if a.item_id == item_id]
 
     def list_transactions(self, account_id: str, since: dt.date) -> list[ProviderTransaction]:
         return [t for t in self.txs if t.account_id == account_id]
@@ -67,7 +67,7 @@ class Scripted:
     def list_loans(self, item_id: str) -> list[ProviderLoan]:
         if "loans" in self.fail:
             raise RuntimeError("provedor fora")
-        return self.loans
+        return self.loans.get(item_id, [])
 
 
 @pytest.fixture
@@ -80,14 +80,15 @@ def adm(db_url: str, migrated: list[str]) -> Iterator[psycopg.Connection]:
         close_pool()
 
 
-def _user(adm: psycopg.Connection, item: str) -> None:
+def _user(adm: psycopg.Connection, *items: str) -> None:
     u = uuid.uuid4()
     adm.execute("insert into users (id, email) values (%s, %s)", (u, f"{u.hex}@example.com"))
-    adm.execute(
-        "insert into connections (user_id, provider_item_id, institution, status)"
-        " values (%s, %s, 'B', 'ok')",
-        (u, item),
-    )
+    for item in items:
+        adm.execute(
+            "insert into connections (user_id, provider_item_id, institution, status)"
+            " values (%s, %s, %s, 'ok')",
+            (u, item, item),
+        )
 
 
 def _one(adm: psycopg.Connection, sql: str, *args: object) -> Any:
@@ -103,7 +104,8 @@ def test_fake_grava_faturas_emprestimo_e_bruto(adm: psycopg.Connection) -> None:
     _user(adm, "item-exemplo-1")
     fake, hoje = FakeProvider(FIXTURES), dt.date(2026, 10, 31)
     for _ in range(2):  # (10): o empréstimo sem conta entra uma vez só em duas rodadas
-        run(fake, hoje, now=NOW)
+        adm.execute("update connections set provider_updated_at = null")  # força reimportar
+        assert run(fake, hoje, now=NOW).connections_ok == 1
         faturas = adm.execute(
             "select b.provider_bill_id, b.due_date, b.total_amount from bills b order by b.due_date"
         ).fetchall()
@@ -132,15 +134,16 @@ def test_fatura_reservada_ganha_os_dados_no_mesmo_id(adm: psycopg.Connection) ->
         bill_id="b1", raw={"id": "t1"},
     ))  # fmt: skip
     _rodar(p)
-    sql = "select id, due_date, total_amount from bills where provider_bill_id = 'b1'"
+    sql = "select id, close_date, due_date, total_amount from bills where provider_bill_id = 'b1'"
     reservada = _one(adm, sql)
-    assert reservada[1:] == (None, None)
+    assert reservada[1:] == (None, None, None)
     p.bills["card"] = [ProviderBill(
         id="b1", account_id="card", close_date=D0, due_date=D0 + dt.timedelta(days=10),
         total=Decimal("5"), raw={"id": "b1", "so_na_fatura": 1},
     )]  # fmt: skip
     _rodar(p)
-    assert _one(adm, sql) == (reservada[0], D0 + dt.timedelta(days=10), Decimal("5.00"))
+    vencimento = D0 + dt.timedelta(days=10)
+    assert _one(adm, sql) == (reservada[0], D0, vencimento, Decimal("5.00"))
     assert _one(adm, "select count(*) from bills") == 1
     assert _one(adm, "select payload from raw_records where entity = 'bill'")["so_na_fatura"] == 1
 
@@ -174,7 +177,7 @@ def test_ausencias_marcadas_e_limpas(adm: psycopg.Connection) -> None:
     marcas += " where missing_since is not null"
     sumido = "select missing_since is not null from loans"
     p.accounts = [a for a in p.accounts if a.id != "card"]
-    p.loans = []
+    p.loans.clear()
     _rodar(p)
     assert (_one(adm, marcas), _one(adm, sumido)) == (["card"], True)
     p.account("card", "credit_card")
@@ -197,3 +200,15 @@ def test_listagem_que_falha_nao_marca_ausencia(adm: psycopg.Connection, falha: s
     sql = "select (select count(*) from accounts where missing_since is not null),"
     sql += " (select count(*) from loans where missing_since is not null)"
     assert _one(adm, sql) == (0, 0)
+
+
+def test_emprestimo_com_conta_de_outra_conexao_e_recusado(adm: psycopg.Connection) -> None:
+    _user(adm, "i1", "i2")  # #60: o provedor de i2 aponta para uma conta de i1
+    p = Scripted()
+    p.account("chk", "checking")
+    p.loan("L1", "chk", item="i2")
+    s = run(p, D0, now=NOW)
+    assert (s.connections_ok, s.connections_error) == (1, 1)
+    sql = "select (select count(*) from loans), (select count(*) from accounts),"
+    sql += " (select count(*) from raw_records where entity = 'loan')"
+    assert _one(adm, sql) == (0, 1, 0)

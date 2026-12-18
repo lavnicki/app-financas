@@ -31,14 +31,18 @@ def sync_loan(
 ) -> tuple[Loan, str]:
     """Grava o bruto e o empréstimo; devolve o empréstimo e o id de provedor da conta usada.
 
-    `local_ids` liga o id de provedor ao id local das contas importadas nesta rodada. Sem conta
-    informada (ou com uma conta que a rodada não importa), o empréstimo vai para a conta
-    sintética `loan:<id>`. `upsert_loan` acha a linha pela conexão, então trocar de conta move
-    a mesma dívida (R14).
+    `local_ids` liga o id de provedor ao id local das contas importadas desta conexão nesta
+    rodada. Sem conta informada, o empréstimo vai para a conta sintética `loan:<id>`. Uma conta
+    informada fora de `local_ids` (de outra conexão ou não importada) levanta `ValueError` sem
+    gravar nada (#60). `upsert_loan` acha a linha pela conexão, então trocar de conta move a
+    mesma dívida (R14).
     """
-    provider_account_id = loan.account_id or ""
-    account_id = local_ids.get(provider_account_id)
-    if account_id is None:
+    if loan.account_id is not None:
+        provider_account_id = loan.account_id
+        account_id = local_ids.get(provider_account_id)
+        if account_id is None:
+            raise ValueError("a conta do empréstimo não é desta conexão")
+    else:
         provider_account_id = synthetic_account_id(loan.id)
         sintetica = accounts.upsert_account(
             conn, connection_id, provider_account_id, "loan", None, None, None, None
