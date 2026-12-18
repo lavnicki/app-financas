@@ -1,8 +1,8 @@
 """Uma rodada de sincronização (design, "Rodada de sincronização", passos 1 a 3 e 6; ADR-04).
 
 Cada usuário em `user_session` (com a trava de categorização), cada conexão num savepoint.
-Ponto de extensão: as etapas novas entram em `_sync_connection` (A-T13a2, A-T13b) ou depois
-do laço de conexões em `_sync_user` (A-T13i), recebendo o `Ctx`.
+Ponto de extensão: as etapas novas entram em `_sync_connection` (A-T13a2, em `sync/accounts.py`;
+A-T13b) ou depois do laço de conexões em `_sync_user` (A-T13i), recebendo o `Ctx`.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from finapp.db.repos.accounts import AccountKind
 from finapp.db.repos.connections import Connection
 from finapp.db.repos.transactions import TxIn
 from finapp.providers.base import DataProvider, ProviderAccount, ProviderItem
+from finapp.sync import accounts as etapas
 
 _log = logging.getLogger("finapp.sync.runner")
 
@@ -136,11 +137,24 @@ def _sync_connection(ctx: Ctx, c: Connection) -> bool:
     if should_skip(c, item):
         ctx.stats.connections_skipped += 1
         return True
+    recebidas: set[str] = set()
+    locais: dict[str, UUID] = {}
     for acc in ctx.provider.list_accounts(c.provider_item_id):
+        recebidas.add(acc.id)
         kind = IMPORTED_KINDS.get(acc.kind)
         if kind is not None:
-            account_id = _sync_account(ctx, c, acc, kind)
+            account_id = locais[acc.id] = _sync_account(ctx, c, acc, kind)
             _sync_transactions(ctx, c, account_id, acc.id)
+            if kind == "credit_card":
+                _sync_bills(ctx, c, account_id, acc.id)
+    emprestimos: set[str] = set()
+    for loan in ctx.provider.list_loans(c.provider_item_id):
+        _, conta = etapas.sync_loan(ctx.conn, c.id, loan, locais)
+        recebidas.add(conta)
+        emprestimos.add(loan.id)
+    # Só depois das listagens completas: uma falha antes daqui desfaz a conexão sem marcar nada.
+    accounts.mark_missing_accounts(ctx.conn, c.id, recebidas)
+    accounts.mark_missing_loans(ctx.conn, c.id, emprestimos)
     connections.mark_success(ctx.conn, c.id, ctx.now, item.updated_at)
     ctx.stats.connections_ok += 1
     return True
@@ -154,6 +168,12 @@ def _sync_account(ctx: Ctx, c: Connection, acc: ProviderAccount, kind: AccountKi
     )
     ctx.stats.accounts += 1
     return local.id
+
+
+def _sync_bills(ctx: Ctx, c: Connection, account_id: UUID, provider_account_id: str) -> None:
+    """Uma chamada de `sync_bill` por fatura, para a A-T13b agir antes e depois de cada uma."""
+    for bill in ctx.provider.list_bills(provider_account_id):
+        etapas.sync_bill(ctx.conn, c.id, account_id, bill)
 
 
 def _sync_transactions(ctx: Ctx, c: Connection, account_id: UUID, provider_account_id: str) -> None:

@@ -13,7 +13,13 @@ import pytest
 
 from finapp.db import close_pool, init_pool, user_session
 from finapp.db.repos import connections
-from finapp.providers.base import ProviderAccount, ProviderItem, ProviderTransaction
+from finapp.providers.base import (
+    ProviderAccount,
+    ProviderBill,
+    ProviderItem,
+    ProviderLoan,
+    ProviderTransaction,
+)
 from finapp.sync.runner import run
 
 T1 = dt.datetime(2024, 2, 20, 9, tzinfo=dt.UTC)
@@ -63,6 +69,12 @@ class Scripted:
     def list_transactions(self, account_id: str, since: dt.date) -> list[ProviderTransaction]:
         self.since[account_id] = since
         return [t for t in self.txs.get(account_id, []) if t.date >= since]
+
+    def list_bills(self, account_id: str) -> list[ProviderBill]:
+        return []
+
+    def list_loans(self, item_id: str) -> list[ProviderLoan]:
+        return []
 
 
 @pytest.fixture

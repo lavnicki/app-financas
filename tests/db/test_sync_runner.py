@@ -13,7 +13,13 @@ import psycopg
 import pytest
 
 from finapp.db import close_pool, init_pool
-from finapp.providers.base import ProviderAccount, ProviderItem, ProviderTransaction
+from finapp.providers.base import (
+    ProviderAccount,
+    ProviderBill,
+    ProviderItem,
+    ProviderLoan,
+    ProviderTransaction,
+)
 from finapp.providers.fake import FakeProvider
 from finapp.sync.runner import run
 
@@ -58,6 +64,12 @@ class Scripted:
         self.since[account_id] = since
         return [t for t in self.txs.get(account_id, []) if t.date >= since]
 
+    def list_bills(self, account_id: str) -> list[ProviderBill]:
+        return []
+
+    def list_loans(self, item_id: str) -> list[ProviderLoan]:
+        return []
+
 
 @pytest.fixture
 def adm(db_url: str, migrated: list[str]) -> Iterator[psycopg.Connection]:
@@ -89,18 +101,18 @@ def test_fake_importa_grava_bruto_e_e_idempotente(adm: psycopg.Connection) -> No
     s1 = run(fake, hoje, now=_now(hoje))  # (1)
     assert (s1.connections_ok, s1.accounts, s1.inserted) == (1, 3, 19)
     contagem = "select (select count(*) from accounts), (select count(*) from transactions)"
-    assert _one(adm, contagem) == (3, 19)
+    assert _one(adm, contagem) == (4, 19)
     payload, valor = _one(  # (7): campo só da fixture e sinal original
         adm,
         "select r.payload, t.amount from raw_records r join transactions t"
         " on t.provider_tx_id = r.provider_id where r.provider_id = 'tx-exemplo-k01'",
     )
     assert (payload["currencyCode"], payload["amount"], valor) == ("BRL", 42.9, Decimal("-42.90"))
-    assert _one(adm, "select count(*) from bills where total_amount is null") == 2
+    assert _one(adm, "select count(*) from bills where total_amount is null") == 0
     adm.execute("update connections set provider_updated_at = null")  # força reimportar
     s2 = run(fake, hoje, now=_now(hoje))  # (2)
     assert (s2.inserted, s2.updated, s2.removed, s2.unchanged > 0) == (0, 0, 0, True)
-    assert _one(adm, contagem) == (3, 19)
+    assert _one(adm, contagem) == (4, 19)
     assert _one(adm, "select count(*) from sync_runs where status = 'ok'") == 2
 
 
