@@ -32,6 +32,8 @@ class ProviderItem(_Modelo):
     institution: str
     status: Literal["ok", "login_error", "outdated", "error"]
     updated_at: dt.datetime | None
+    client_user_id: str | None = None
+    """`clientUserId` do item na Pluggy; `None` se o item foi criado sem ele."""
 
 
 class ProviderAccount(_Modelo):
