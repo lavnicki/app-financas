@@ -259,3 +259,27 @@ def test_cursor_valido_so_o_prefixo_estoura_o_limite_da_url(
     rota = pluggy.get(TX).mock(side_effect=[_pag(proximo)])
     _falha(provider, FORMATO)
     assert rota.call_count == 1
+
+
+def test_connect_token_envia_client_user_id_em_options(
+    pluggy: respx.MockRouter, provider: PluggyProvider
+) -> None:
+    rota = pluggy.post("/connect_token").respond(json={"accessToken": "tok-1"})
+    assert provider.create_connect_token("usuario-1") == "tok-1"
+    corpo = json.loads(rota.calls.last.request.content)
+    assert corpo == {"options": {"clientUserId": "usuario-1"}}
+    assert "clientUserId" not in corpo
+
+
+def test_get_item_404_vira_lookup_error(pluggy: respx.MockRouter, provider: PluggyProvider) -> None:
+    pluggy.get("/items/item-1").respond(404, json={})
+    with pytest.raises(LookupError, match="item inexistente"):
+        provider.get_item("item-1")
+
+
+def test_get_item_500_continua_pluggy_error(
+    pluggy: respx.MockRouter, provider: PluggyProvider
+) -> None:
+    pluggy.get("/items/item-1").respond(500, json={})
+    with pytest.raises(PluggyError):
+        provider.get_item("item-1")

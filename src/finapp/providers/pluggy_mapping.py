@@ -51,11 +51,13 @@ def _data(valor: str) -> dt.date:
 
 def to_item(raw: Json) -> ProviderItem:
     atualizado = raw.get("lastUpdatedAt")
+    dono = raw.get("clientUserId")
     return ProviderItem(
         id=raw["id"],
         institution=raw["connector"]["name"],
         status=_STATUS_ITEM.get(raw["status"], "error"),
         updated_at=dt.datetime.fromisoformat(atualizado) if atualizado else None,
+        client_user_id=dono if isinstance(dono, str) else None,
     )
 
 

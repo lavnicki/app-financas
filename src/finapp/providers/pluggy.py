@@ -106,7 +106,14 @@ class PluggyProvider:
         return self._api_key
 
     def _enviar(
-        self, metodo: str, url: str, *, auth: bool = True, vazio_ok: bool = False, **kwargs: Any
+        self,
+        metodo: str,
+        url: str,
+        *,
+        auth: bool = True,
+        vazio_ok: bool = False,
+        nao_encontrado: str | None = None,
+        **kwargs: Any,
     ) -> Json:
         headers = {"X-API-KEY": self._autenticar()} if auth else {}
         for tentativa in range(1, MAX_TENTATIVAS + 1):
@@ -120,6 +127,8 @@ class PluggyProvider:
                     raise PluggyError("Pluggy: limite de requisições, tentativas esgotadas")
                 self._sleep(_espera(resp.headers.get("Retry-After"), self._now()))
                 continue
+            if resp.status_code == 404 and nao_encontrado is not None:
+                raise LookupError(nao_encontrado)
             if not 200 <= resp.status_code < 300:
                 raise PluggyError("Pluggy: resposta HTTP sem sucesso")
             if vazio_ok and not resp.content:
@@ -131,7 +140,7 @@ class PluggyProvider:
         raise AssertionError  # pragma: no cover
 
     def get_item(self, item_id: str) -> ProviderItem:
-        corpo = self._enviar("GET", _caminho_item(item_id))
+        corpo = self._enviar("GET", _caminho_item(item_id), nao_encontrado="item inexistente")
         return _converter(partial(to_item, corpo))
 
     def list_accounts(self, item_id: str) -> list[ProviderAccount]:
@@ -147,7 +156,9 @@ class PluggyProvider:
         return _converter(partial(_lista, corpo, to_loan))
 
     def create_connect_token(self, client_user_id: str) -> str:
-        corpo = self._enviar("POST", "/connect_token", json={"clientUserId": client_user_id})
+        corpo = self._enviar(
+            "POST", "/connect_token", json={"options": {"clientUserId": client_user_id}}
+        )
         token = _converter(lambda: corpo["accessToken"])
         if not isinstance(token, str) or not token:
             raise PluggyError(_FORMATO)

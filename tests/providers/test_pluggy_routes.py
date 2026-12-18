@@ -125,7 +125,7 @@ def test_lista_paginada_e_erro_nao_parcial(
 def test_create_connect_token(pluggy: respx.MockRouter, provider: PluggyProvider) -> None:
     rota = pluggy.post("/connect_token").respond(json={"accessToken": "tok-1"})
     assert provider.create_connect_token("usuario-1") == "tok-1"
-    assert json.loads(rota.calls.last.request.content) == {"clientUserId": "usuario-1"}
+    assert json.loads(rota.calls.last.request.content) == {"options": {"clientUserId": "usuario-1"}}
 
 
 def test_connect_token_ausente_e_erro(pluggy: respx.MockRouter, provider: PluggyProvider) -> None:
@@ -151,3 +151,21 @@ def test_rotas_usam_429_e_erros_do_cliente(
     )
     with pytest.raises(PluggyError, match="sem sucesso"):
         provider.get_item(ITEM)
+
+
+@pytest.mark.parametrize(
+    ("extra", "esperado"),
+    [
+        (
+            {"clientUserId": "00000000-0000-4000-8000-0000000000a1"},
+            "00000000-0000-4000-8000-0000000000a1",
+        ),
+        ({"clientUserId": None}, None),
+        ({"clientUserId": 123}, None),
+        ({"__sem_chave__": True}, None),
+    ],
+)
+def test_to_item_client_user_id(extra: dict[str, Any], esperado: str | None) -> None:
+    raw = {k: v for k, v in _json("item.json").items() if k != "clientUserId"}
+    raw.update({k: v for k, v in extra.items() if k != "__sem_chave__"})
+    assert to_item(raw).client_user_id == esperado
