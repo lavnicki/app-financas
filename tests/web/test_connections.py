@@ -13,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import finapp.web.main as main
+from finapp.db.repos import accounts
 from finapp.db.repos import connections as repo
 from finapp.web import deps
 from finapp.web.routes import connections as rota
@@ -35,6 +36,8 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     main.app.dependency_overrides[deps.db_session] = lambda: object()
     main.app.dependency_overrides[rota.get_provider] = lambda: Provedor()
     monkeypatch.setattr(repo, "list_connections", lambda conn: [])
+    monkeypatch.setattr(accounts, "list_accounts", lambda conn: [])
+    monkeypatch.setattr(accounts, "list_loans", lambda conn: [])
     yield TestClient(main.app)
     main.app.dependency_overrides.clear()
 
@@ -74,9 +77,16 @@ def test_csp_com_nonce_novo_e_sem_inseguros(client: TestClient) -> None:
 
 
 def test_outras_paginas_mantem_a_csp(client: TestClient) -> None:
-    csp = _csp(client.get("/healthz"))
+    csp = _csp(client.get("/inicio"))
     assert "pluggy" not in csp
     assert "nonce" not in csp
+
+
+def test_item_id_vazio_da_400_generico(client: TestClient) -> None:
+    for corpo in ("itemId=", "itemId=" + "x" * 201, ""):
+        r = client.post("/conexoes", content=corpo)
+        assert r.status_code == 400
+        assert "x" * 20 not in r.text
 
 
 def test_token_no_json_e_fora_dos_logs(

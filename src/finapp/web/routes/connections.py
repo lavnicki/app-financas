@@ -23,7 +23,12 @@ from finapp.web.deps import CurrentUser, app_settings, current_user, db_session,
 router = APIRouter()
 Conn = Annotated[Any, Depends(db_session)]
 User = Annotated[CurrentUser, Depends(current_user)]
-_GENERICO = {403: "Item não liberado.", 404: "Item não encontrado.", 502: "Provedor indisponível."}
+_GENERICO = {
+    400: "Requisição inválida.",
+    403: "Item não liberado.",
+    404: "Item não encontrado.",
+    502: "Provedor indisponível.",
+}
 
 
 def get_provider(s: Annotated[Settings, Depends(app_settings)]) -> Iterator[DataProvider]:
@@ -77,5 +82,5 @@ async def cadastrar(request: Request, user: User, conn: Conn, provider: Provider
     dados = parse_qs((await request.body()).decode("utf-8", "replace"), max_num_fields=10)
     item_id = dados.get("itemId", [""])[0].strip()
     if not item_id or len(item_id) > 200:
-        return _erro(404)
+        return _erro(400)
     return await run_in_threadpool(_cadastrar, conn, user, provider, item_id)

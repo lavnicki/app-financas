@@ -35,7 +35,9 @@
           connectToken: corpo.token,
           cspNonce: botao.dataset.cspNonce,
           onSuccess: function (dados) {
-            cadastrar(dados.item.id).catch(function () {
+            var id = dados && dados.item && dados.item.id;
+            if (!id) return falhar("Não foi possível cadastrar a conexão.");
+            cadastrar(id).catch(function () {
               falhar("Não foi possível cadastrar a conexão.");
             });
           },
