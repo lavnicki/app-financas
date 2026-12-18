@@ -19,6 +19,8 @@ from finapp.db.repos import accounts, categories, connections, raw, sync_runs, t
 from finapp.db.repos.accounts import AccountKind
 from finapp.db.repos.connections import Connection
 from finapp.db.repos.transactions import TxIn
+from finapp.notify import alerts
+from finapp.notify.alerts import Sender
 from finapp.providers.base import DataProvider, ProviderAccount, ProviderItem
 
 _log = logging.getLogger("finapp.sync.runner")
@@ -92,9 +94,11 @@ def run(
     *,
     connection_id: UUID | None = None,
     now: datetime | None = None,
+    sender: Sender | None = None,
 ) -> RunStats:
     """Uma rodada para todos os usuários (ou só a conexão `connection_id`)."""
     stats = RunStats()
+    sender = sender or alerts.default_sender()
     with system_session() as conn:
         run_id = sync_runs.start_run(conn)
         user_ids = users.sync_user_ids(conn)
@@ -105,6 +109,7 @@ def run(
             categories.lock_categorization(conn)
             ctx = Ctx(conn, provider, today, now or datetime.now(UTC), stats)
             _sync_user(ctx, connection_id)
+            alerts.connection_errors(conn, user_id, sender)  # R5, NF20
     status = "partial" if stats.connections_error else "ok"
     with system_session() as conn:
         sync_runs.finish_run(conn, run_id, status, asdict(stats))
