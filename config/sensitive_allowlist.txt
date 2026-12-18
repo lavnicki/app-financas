@@ -5,3 +5,5 @@
 @exemplo.TEST
 # E-mail "noreply" do GitHub (identidade de commit, não é dado pessoal).
 @users.noreply.github.com
+# SHA-256 do bundle do Pluggy Connect 2.10.1 (A-T20b): hash, não dado; tem algarismos que passam no Luhn.
+e2ea5b28d2fa85bd29351666963f7b849973388280599c170686647594476096
