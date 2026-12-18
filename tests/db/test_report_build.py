@@ -66,6 +66,9 @@ def _semeia(conn: psycopg.Connection, uid: uuid.UUID, nome: str) -> tuple[uuid.U
     # paga a fatura que concilia, no mês anterior e dentro da janela do vencimento
     _tx(conn, corrente, "p1", date(2026, 10, 31), "-1000", provider_category="Credit card payment")
     _tx(conn, corrente, "d1", date(2026, 11, 5), "-50")
+    # débito comum de novembro na janela: só com p1 carregado (meses vizinhos) a fatura `ok` já
+    # tem pagamento e este débito conta no extrato; sem os vizinhos viraria pagamento em (b)
+    _tx(conn, corrente, "d2", date(2026, 11, 8), "-1000")
     return ok, falta
 
 
@@ -85,7 +88,7 @@ def test_build_report_de_a_com_janela_competencia_e_rls(ids: tuple[uuid.UUID, ..
     ok, falta = ids
     with user_session(A) as conn:
         rep = build_report(conn, NOV)
-    assert rep.total_spent == Decimal("1884.56")  # 600 + 1234,56 no cartão + 50 de débito
+    assert rep.total_spent == Decimal("2884.56")  # 600 + 1234,56 no cartão + 50 + 1000 de débito
     assert {c.bill_id: c.diff for c in rep.reconciliation} == {ok: 0, falta: Decimal("265.44")}
-    assert (rep.m2.app_side, rep.m2.statement_side) == (Decimal("1884.56"), Decimal("2550"))
+    assert (rep.m2.app_side, rep.m2.statement_side) == (Decimal("2884.56"), Decimal("3550"))
     assert rep.m2.diff == Decimal("-665.44")
