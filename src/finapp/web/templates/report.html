@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Relatório · finapp{% endblock %}
+{% block content %}
+<h1>Relatório de {{ "%02d/%d"|format(mes.month, mes.year) }}</h1>
+<form method="get" action="/relatorio" class="grid">
+  <input type="month" name="mes" value="{{ mes.strftime('%Y-%m') }}" aria-label="Mês">
+  <button type="submit">Ver</button>
+</form>
+<p>Gasto do mês: <strong id="total">{{ rep.total_spent | brl }}</strong></p>
+
+<h2>M1 · Categorias corrigidas</h2>
+{% if taxa is none %}
+<p id="m1">Sem dados</p>
+{% else %}
+<p id="m1" data-meta="{{ 'ok' if taxa <= meta_m1 else 'fora' }}">{{ "%.0f"|format(taxa) }}% corrigidas (meta: até {{ meta_m1 }}%) · {{ "dentro da meta" if taxa <= meta_m1 else "fora da meta" }}</p>
+{% endif %}
+
+<h2>M2 · Gasto do app × extratos</h2>
+<p id="m2" data-meta="{{ 'ok' if rep.m2.diff == 0 else 'fora' }}">App: {{ rep.m2.app_side | brl }} · Faturas e débitos: {{ rep.m2.statement_side | brl }} · Diferença: {{ rep.m2.diff | brl }} (meta: R$ 0,00) · {{ "dentro da meta" if rep.m2.diff == 0 else "fora da meta" }}</p>
+
+<h2>Conciliação das faturas</h2>
+{% for c in avisos %}
+<p class="aviso" role="alert">Divergência na fatura {{ c.bill_id }}: total {{ c.total | brl }}, lançamentos {{ c.sum_lines | brl }}, diferença {{ c.diff | brl }}.</p>
+{% else %}
+<p>{{ "Todas as faturas do mês conciliam." if rep.reconciliation else "Sem faturas com vencimento no mês." }}</p>
+{% endfor %}
+{% endblock %}
