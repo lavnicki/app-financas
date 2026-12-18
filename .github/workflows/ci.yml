@@ -1,4 +1,4 @@
-# fabrica: v0.2.0 — gates G1 (quality, db) e G2 (sensitive). Os nomes dos jobs são os de
+# fabrica: v0.2.2 — gates G1 (quality, db) e G2 (sensitive). Os nomes dos jobs são os de
 # `[checks]` no `.fabrica/policy.toml`: renomear aqui exige mudar lá (decisão do dono).
 name: ci
 
@@ -62,4 +62,4 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: lavnicki/fabrica/actions/scan-sensitive@v0.2.0
+      - uses: lavnicki/fabrica/actions/scan-sensitive@v0.2.2
