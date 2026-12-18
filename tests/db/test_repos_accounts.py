@@ -74,6 +74,7 @@ def test_proxima_fatura_e_upsert(conn: psycopg.Connection, conta_de_a: accounts.
     proxima = accounts.next_bill(conn, acc, date(2026, 12, 1))  # duas futuras: a mais próxima
     assert proxima is not None
     assert (proxima.id, proxima.total_amount) == (dez.id, Decimal("2"))
+    assert accounts.next_bill(conn, acc, date(2026, 12, 10)) == dez  # o próprio vencimento
     assert accounts.next_bill(conn, acc, date(2026, 12, 11)) == jan
     assert accounts.next_bill(conn, acc, date(2027, 1, 11)) is None
 
@@ -167,3 +168,49 @@ def test_emprestimo_ausente_e_marcado_e_volta(
     assert accounts.list_loans(conn)[0].missing_since is not None
     volta = accounts.upsert_loan(conn, cx, acc, "l-1", *[None] * 5)
     assert (volta.id, volta.missing_since, volta.manual_overrides) == (loan.id, None, {"x": 1})
+
+
+@pytest.fixture
+def outra_conexao_de_a(
+    conn: psycopg.Connection, conta_de_a: accounts.Account
+) -> tuple[uuid.UUID, accounts.Account]:
+    c2 = connections.upsert_connection(conn, "item-a2", "Banco Dois", "UPDATED")
+    conta2 = accounts.upsert_account(conn, c2.id, "acc-9", "loan", "Fin", None, None, None)
+    return c2.id, conta2
+
+
+def test_emprestimo_recusa_conta_de_outra_conexao(
+    conn: psycopg.Connection,
+    conta_de_a: accounts.Account,
+    outra_conexao_de_a: tuple[uuid.UUID, accounts.Account],
+) -> None:
+    """#60: o par conexão C1 + conta de C2 é recusado sem mexer na linha (R14)."""
+    cx, (_c2, conta2) = conta_de_a.connection_id, outra_conexao_de_a
+    loan = accounts.upsert_loan(conn, cx, conta_de_a.id, "l-1", Decimal("900"), *[None] * 4)
+    with pytest.raises(ValueError, match="não é da conexão"):
+        accounts.upsert_loan(conn, cx, conta2.id, "l-1", Decimal("1"), *[None] * 4)
+    with pytest.raises(ValueError, match="não é da conexão"):
+        accounts.upsert_loan(conn, cx, conta2.id, "l-novo", Decimal("1"), *[None] * 4)
+    de_novo = accounts.upsert_loan(conn, cx, conta_de_a.id, "l-1", Decimal("800"), *[None] * 4)
+    assert de_novo.id == loan.id
+    assert [(x.id, x.account_id, x.outstanding) for x in accounts.list_loans(conn)] == [
+        (loan.id, conta_de_a.id, Decimal("800"))
+    ]
+
+
+def test_ausencias_nao_atingem_outra_conexao(
+    conn: psycopg.Connection,
+    conta_de_a: accounts.Account,
+    outra_conexao_de_a: tuple[uuid.UUID, accounts.Account],
+) -> None:
+    cx, (c2, conta2) = conta_de_a.connection_id, outra_conexao_de_a
+    loan2 = accounts.upsert_loan(conn, c2, conta2.id, "l-9", *[None] * 5)
+    accounts.upsert_loan(conn, cx, conta_de_a.id, "l-1", *[None] * 5)
+    assert accounts.mark_missing_accounts(conn, cx, set()) == 1
+    assert accounts.mark_missing_loans(conn, cx, set()) == 1
+    contas = {v.id: v.missing_since for v in accounts.list_accounts(conn)}
+    assert contas[conta2.id] is None
+    assert contas[conta_de_a.id] is not None
+    loans = {x.id: x.missing_since for x in accounts.list_loans(conn)}
+    assert loans[loan2.id] is None
+    assert len(loans) == 2

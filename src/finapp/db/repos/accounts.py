@@ -201,8 +201,17 @@ def upsert_loan(
     Se existir, atualiza a mesma linha (inclusive movendo para `account_id`: o provedor pode
     deixar de informar a conta, A-T13), preservando o `id` e `manual_overrides`. Assim a
     dívida nunca aparece duas vezes (R14).
+
+    `account_id` precisa ser uma conta de `connection_id` (visível ao usuário atual); senão,
+    levanta `ValueError` sem gravar nada: com a conta de outra conexão, a próxima chamada
+    pela conexão original não acharia a linha e duplicaria a dívida (#60).
     """
     campos = (outstanding, installment_amount, installments_paid, installments_total, end_date)
+    da_conexao = conn.execute(
+        "select 1 from accounts where id = %s and connection_id = %s", (account_id, connection_id)
+    ).fetchone()
+    if da_conexao is None:
+        raise ValueError("a conta do empréstimo não é da conexão informada")
     with conn.cursor(row_factory=class_row(Loan)) as cur:
         row = cur.execute(
             "update loans l set account_id = %s, outstanding = %s, installment_amount = %s,"
