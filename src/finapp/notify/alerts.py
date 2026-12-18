@@ -33,19 +33,22 @@ def log_sender(to: str, subject: str, text: str) -> None:
 
 
 def default_sender() -> Sender:
-    """Resend em `prod`; em qualquer outro ambiente, só o log local."""
-    try:
-        settings = get_settings()
-    except ValidationError:  # sem configuração (ex.: testes): não há como enviar
-        return log_sender
-    if settings.env != "prod":
-        return log_sender
-    api_key = settings.resend_api_key
-    if not api_key:
-        raise RuntimeError("FINAPP_RESEND_API_KEY ausente")
+    """Resend em `prod`; em qualquer outro ambiente, só o log local.
+
+    A configuração é resolvida na hora do envio, dentro do savepoint do alerta: uma chave
+    ausente só deixa o alerta pendente e nunca impede a rodada de sincronizar.
+    """
 
     def _send(to: str, subject: str, text: str) -> None:
-        resend.send(api_key, to, subject, text)
+        try:
+            settings = get_settings()
+        except ValidationError:  # sem configuração (ex.: testes): não há como enviar
+            return log_sender(to, subject, text)
+        if settings.env != "prod":
+            return log_sender(to, subject, text)
+        if not settings.resend_api_key:
+            raise RuntimeError("FINAPP_RESEND_API_KEY ausente")
+        resend.send(settings.resend_api_key, to, subject, text)
 
     return _send
 

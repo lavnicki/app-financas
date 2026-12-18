@@ -88,16 +88,19 @@ def test_falha_do_remetente_desfaz_so_aquela_reserva(repos: SimpleNamespace) -> 
 def test_default_sender_fora_de_prod_so_registra(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("FINAPP_DB_URL", "postgresql://x")
     monkeypatch.setenv("FINAPP_ENV", "dev")
-    assert alerts.default_sender() is alerts.log_sender
+    alerts.default_sender()("a@b.com", "s", "t")  # não levanta nem envia
 
 
-def test_default_sender_em_prod_exige_chave(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_default_sender_em_prod_sem_chave_falha_so_no_envio(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setenv("FINAPP_DB_URL", "postgresql://x")
     monkeypatch.setenv("FINAPP_ENV", "prod")
     monkeypatch.delenv("FINAPP_RESEND_API_KEY", raising=False)
     monkeypatch.delenv("FINAPP_SECRETS_DIR", raising=False)
+    sender = alerts.default_sender()  # criar não falha: a rodada não depende do e-mail
     with pytest.raises(RuntimeError):
-        alerts.default_sender()
+        sender("a@b.com", "s", "t")
 
 
 @respx.mock

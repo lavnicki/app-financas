@@ -12,6 +12,8 @@ import pytest
 
 from finapp.db import close_pool, init_pool, user_session
 from finapp.notify import alerts
+from finapp.providers.base import ProviderAccount, ProviderItem, ProviderTransaction
+from finapp.sync.runner import run
 
 T1 = dt.datetime(2024, 3, 1, 23, 59, tzinfo=dt.UTC)
 T2 = T1 + dt.timedelta(minutes=2)  # atravessa a meia-noite
@@ -51,14 +53,43 @@ def _rodar(u: uuid.UUID, sender: Coletor) -> int:
         return alerts.connection_errors(conn, u, sender)
 
 
-def test_mesmo_erro_um_email_e_novo_episodio_outro(adm: psycopg.Connection) -> None:
-    u, (c,) = _user(adm, "Banco A")
-    s = Coletor()
-    assert (_rodar(u, s), _rodar(u, s)) == (1, 0)  # mesmo episódio, duas rodadas
-    adm.execute("update connections set error_since = null where id = %s", (c,))  # sucesso
-    adm.execute("update connections set error_since = %s where id = %s", (T2, c))  # erro novo
-    assert (_rodar(u, s), _rodar(u, s)) == (1, 0)  # outro episódio, no mesmo dia: outro e-mail
-    assert len(s.textos) == 2
+class Provedor:
+    """Item com uma conta; `fail` faz o provedor falhar."""
+
+    fail = False
+
+    def get_item(self, item_id: str) -> ProviderItem:
+        if self.fail:
+            raise RuntimeError("provedor fora")
+        return ProviderItem(id=item_id, institution="B", status="ok", updated_at=None)
+
+    def list_accounts(self, item_id: str) -> list[ProviderAccount]:
+        return []
+
+    def list_transactions(self, account_id: str, since: dt.date) -> list[ProviderTransaction]:
+        return []
+
+
+def test_episodios_via_run_atravessando_a_meia_noite(adm: psycopg.Connection) -> None:
+    adm.execute("truncate users cascade")
+    u = uuid.uuid4()
+    adm.execute("insert into users (id, email) values (%s, %s)", (u, f"{u.hex}@example.com"))
+    adm.execute(
+        "insert into connections (user_id, provider_item_id, institution, status)"
+        " values (%s, 'i1', 'Banco A', 'ok')",
+        (u,),
+    )
+    s, p = Coletor(), Provedor()
+    d1 = dt.date(2024, 3, 1)
+    t = [T1, T1 + dt.timedelta(minutes=2), T1 + dt.timedelta(hours=1), T1 + dt.timedelta(hours=2)]
+    acumulado = []
+    for n, quando in enumerate(t):
+        p.fail = n != 2  # falha, falha, sucesso, falha
+        run(p, d1, now=quando, sender=s)
+        acumulado.append(len(s.textos))
+    assert acumulado == [1, 1, 1, 2]
+    assert t[1].date() > t[0].date()
+    assert t[3].date() == t[1].date()
 
 
 def test_rodadas_concorrentes_enviam_um_so(adm: psycopg.Connection) -> None:
@@ -105,3 +136,23 @@ def test_dado_de_outro_usuario_nao_e_alertado(adm: psycopg.Connection) -> None:
     s = Coletor()
     assert _rodar(u1, s) == 1
     assert "Banco Z" not in s.textos[0]
+
+
+def test_prod_sem_chave_nao_impede_a_sincronizacao(
+    adm: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FINAPP_ENV", "prod")
+    monkeypatch.delenv("FINAPP_RESEND_API_KEY", raising=False)
+    monkeypatch.delenv("FINAPP_SECRETS_DIR", raising=False)
+    monkeypatch.setenv("FINAPP_DB_URL", "postgresql://x")
+    _u, (c,) = _user(adm, "Banco A")
+    p = Provedor()
+    p.fail = True
+    s = run(p, dt.date(2024, 3, 1), now=T2)  # sender padrão, sem chave
+    assert s.connections_error == 1
+    assert adm.execute("select count(*) from alert_log").fetchone() == (0,)  # alerta pendente
+    p.fail = False
+    run(p, dt.date(2024, 3, 2), now=T2)  # a rodada termina e a conexão sincroniza
+    assert adm.execute("select error_since from connections where id = %s", (c,)).fetchone() == (
+        None,
+    )
