@@ -12,7 +12,13 @@ import pytest
 
 from finapp.db import close_pool, init_pool, user_session
 from finapp.notify import alerts
-from finapp.providers.base import ProviderAccount, ProviderItem, ProviderTransaction
+from finapp.providers.base import (
+    ProviderAccount,
+    ProviderBill,
+    ProviderItem,
+    ProviderLoan,
+    ProviderTransaction,
+)
 from finapp.sync.runner import run
 
 T1 = dt.datetime(2024, 3, 1, 23, 59, tzinfo=dt.UTC)
@@ -65,6 +71,12 @@ class Provedor:
         return []
 
     def list_transactions(self, account_id: str, since: dt.date) -> list[ProviderTransaction]:
+        return []
+
+    def list_bills(self, account_id: str) -> list[ProviderBill]:
+        return []
+
+    def list_loans(self, item_id: str) -> list[ProviderLoan]:
         return []
 
 
