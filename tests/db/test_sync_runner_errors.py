@@ -1,0 +1,176 @@
+"""Rodada com Postgres (A-T13a1): erros por conexão, episódios de erro e a regra de pular."""
+
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+from collections.abc import Iterator
+from decimal import Decimal
+from typing import Any
+
+import psycopg
+import pytest
+
+from finapp.db import close_pool, init_pool, user_session
+from finapp.db.repos import connections
+from finapp.providers.base import ProviderAccount, ProviderItem, ProviderTransaction
+from finapp.sync.runner import run
+
+T1 = dt.datetime(2024, 2, 20, 9, tzinfo=dt.UTC)
+T2 = dt.datetime(2024, 2, 25, 9, tzinfo=dt.UTC)
+D0 = dt.date(2024, 3, 1)
+
+
+def _now(d: dt.date) -> dt.datetime:
+    return dt.datetime.combine(d, dt.time(12), dt.UTC)
+
+
+class Scripted:
+    """Provedor de teste: itens, contas e lançamentos mutáveis; `fail` faz o item falhar."""
+
+    def __init__(self) -> None:
+        self.updated: dict[str, dt.datetime | None] = {}
+        self.accounts: dict[str, list[ProviderAccount]] = {}
+        self.txs: dict[str, list[ProviderTransaction]] = {}
+        self.fail: set[str] = set()
+        self.since: dict[str, dt.date] = {}
+
+    def get_item(self, item_id: str) -> ProviderItem:
+        if item_id in self.fail:
+            raise RuntimeError("provedor fora")
+        return ProviderItem(
+            id=item_id, institution="B", status="ok", updated_at=self.updated.get(item_id)
+        )
+
+    def account(self, item: str, acc: str, kind: Any = "checking", balance: Any = "1") -> None:
+        conta = ProviderAccount(
+            id=acc, item_id=item, kind=kind, name=acc, credit_limit=None, raw={"id": acc},
+            balance=None if balance is None else Decimal(balance),
+        )  # fmt: skip
+        self.accounts.setdefault(item, []).append(conta)
+
+    def tx(self, acc: str, id: str, d: dt.date, amount: str = "-1", status: Any = "posted") -> None:
+        t = ProviderTransaction(
+            id=id, account_id=acc, date=d, amount=Decimal(amount), description="x",
+            category=None, status=status, installment_no=None, installment_total=None,
+            bill_id=None, raw={"id": id},
+        )  # fmt: skip
+        self.txs[acc] = [x for x in self.txs.get(acc, []) if x.id != id] + [t]
+
+    def list_accounts(self, item_id: str) -> list[ProviderAccount]:
+        return self.accounts.get(item_id, [])
+
+    def list_transactions(self, account_id: str, since: dt.date) -> list[ProviderTransaction]:
+        self.since[account_id] = since
+        return [t for t in self.txs.get(account_id, []) if t.date >= since]
+
+
+@pytest.fixture
+def adm(db_url: str, migrated: list[str]) -> Iterator[psycopg.Connection]:
+    """Banco limpo, pool do job como `finapp_sync` e uma conexão de superusuário para conferir."""
+    with psycopg.connect(db_url, autocommit=True) as c:
+        c.execute("truncate users, sync_runs cascade")
+        init_pool(db_url, local_role="finapp_sync", min_size=1, max_size=2)
+        yield c  # o pytest retoma o gerador mesmo se o teste falhar
+        close_pool()
+
+
+def _user(adm: psycopg.Connection, *items: str) -> list[uuid.UUID]:
+    """Um usuário com uma conexão por item, na ordem dada (`institution` ordena)."""
+    u = uuid.uuid4()
+    adm.execute("insert into users (id, email) values (%s, %s)", (u, f"{u.hex}@example.com"))
+    sql = "insert into connections (user_id, provider_item_id, institution, status)"
+    sql += " values (%s, %s, %s, 'ok') returning id"
+    return [_one(adm, sql, u, it, str(n)) for n, it in enumerate(items)]
+
+
+def _one(adm: psycopg.Connection, sql: str, *args: object) -> Any:
+    row = adm.execute(sql, args or None).fetchone()
+    return row[0] if row and len(row) == 1 else row
+
+
+def _conn(adm: psycopg.Connection, c: uuid.UUID) -> Any:
+    sql = "select last_success_at, provider_updated_at, last_error, error_since"
+    return _one(adm, sql + " from connections where id = %s", c)
+
+
+def test_erros_nao_bloqueiam_as_outras_conexoes(adm: psycopg.Connection) -> None:
+    ruim, boa = _user(adm, "sql", "ok")  # (8): erro de SQL na 1ª conexão do usuário
+    (fora,) = _user(adm, "fora")  # (6): o provedor falha nesta
+    p = Scripted()
+    p.fail.add("fora")
+    for item in ("sql", "ok"):
+        p.account(item, f"a-{item}")
+        p.tx(f"a-{item}", f"t-{item}", D0)
+    p.tx("a-sql", "estouro", D0, amount="1e20")  # numeric(14, 2): erro no servidor
+    s = run(p, D0, now=_now(D0))
+    assert (s.connections_ok, s.connections_error) == (1, 2)
+    for c in (ruim, fora):
+        assert _conn(adm, c)[2:] == ("falha na sincronização", _now(D0))
+    assert _conn(adm, boa) == (_now(D0), None, None, None)
+    assert _one(adm, "select array_agg(provider_tx_id) from transactions") == ["t-ok"]
+    assert _one(adm, "select count(*) from raw_records where provider_id like 'a-sql'") == 0
+    assert _one(adm, "select status from sync_runs") == "partial"
+
+
+def test_primeira_rodada_importa_com_datas_iguais_ou_nulas(adm: psycopg.Connection) -> None:
+    igual, _ = _user(adm, "igual", "nula")  # (9)
+    adm.execute("update connections set provider_updated_at = %s where id = %s", (T1, igual))
+    p = Scripted()
+    p.updated = {"igual": T1, "nula": None}
+    for item in ("igual", "nula"):
+        p.account(item, item)
+        p.tx(item, item, D0)
+    assert run(p, D0, now=_now(D0)).inserted == 2
+
+
+def test_episodios_de_erro_e_recuperacao_com_a_mesma_data(adm: psycopg.Connection) -> None:
+    (c,) = _user(adm, "i1")  # (11)
+    p = Scripted()
+    p.updated["i1"] = T1
+    p.account("i1", "chk")
+    dias = [D0 + dt.timedelta(days=n) for n in range(4)]
+    run(p, dias[0], now=_now(dias[0]))
+    p.fail.add("i1")
+    run(p, dias[1], now=_now(dias[1]))
+    assert _conn(adm, c)[3] == _now(dias[1])
+    p.fail.clear()
+    p.tx("chk", "novo", dias[2])
+    assert run(p, dias[2], now=_now(dias[2])).inserted == 1  # mesma data do item: importa
+    assert _conn(adm, c) == (_now(dias[2]), T1, None, None)
+    p.fail.add("i1")
+    run(p, dias[3], now=_now(dias[3]))
+    assert _conn(adm, c)[3] == _now(dias[3])  # outro episódio
+
+
+def test_recadastro_e_nova_data_so_gravada_no_sucesso(adm: psycopg.Connection) -> None:
+    (c,) = _user(adm, "i1")
+    u = _one(adm, "select user_id from connections where id = %s", c)
+    p = Scripted()
+    p.updated["i1"] = T1
+    p.account("i1", "chk")
+    run(p, D0, now=_now(D0))
+    with user_session(u) as s:
+        connections.upsert_connection(s, "i1", "B", "ok")
+    p.updated["i1"] = T2
+    p.tx("chk", "novo", D0)
+    p.tx("chk", "estouro", D0, amount="1e20")
+    run(p, D0, now=_now(D0))
+    assert _conn(adm, c)[1] == T1  # a rodada falhou: a data não avança
+    p.txs["chk"].pop()
+    assert run(p, D0, now=_now(D0)).inserted == 1
+    assert _conn(adm, c)[1] == T2
+
+
+def test_cartao_sem_saldo_e_conta_corrente(adm: psycopg.Connection) -> None:
+    _user(adm, "i1")
+    p = Scripted()
+    p.account("i1", "card", "credit_card", balance=None)
+    p.account("i1", "chk", balance="10")
+    p.account("i1", "inv", "investment")
+    assert run(p, D0, now=_now(D0)).connections_ok == 1
+    sql = "select array_agg((provider_account_id, balance)::text order by 1) from accounts"
+    assert _one(adm, sql) == ["(card,)", "(chk,10.00)"]
+    p.accounts["i1"][0] = p.accounts["i1"][0].model_copy(update={"balance": Decimal("5")})
+    run(p, D0, now=_now(D0))
+    assert _one(adm, sql) == ["(card,5.00)", "(chk,10.00)"]
