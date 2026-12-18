@@ -51,7 +51,9 @@ def repos(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         return True
 
     monkeypatch.setattr(alerts.connections, "list_connections", lambda conn: est.cons)
-    monkeypatch.setattr(alerts.users, "get_current", lambda conn: SimpleNamespace(email="u@x.com"))
+    monkeypatch.setattr(
+        alerts.users, "get_current", lambda conn: SimpleNamespace(email="u@example.com")
+    )
     monkeypatch.setattr(alerts.alerts, "record_alert", record)
     return est
 
@@ -65,7 +67,7 @@ def test_um_email_por_episodio_com_instituicao_e_data(repos: SimpleNamespace) ->
     assert alerts.connection_errors(FakeConn(), None, sender) == 0
     assert len(enviados) == 1
     to, _, text = enviados[0]
-    assert to == "u@x.com"
+    assert to == "u@example.com"
     assert "Banco Azul" in text
     assert "01/03/2024" in text
     assert repos.chaves[0] == ("connection_error", f"{c.id}:{SINCE.isoformat()}")
@@ -88,7 +90,7 @@ def test_falha_do_remetente_desfaz_so_aquela_reserva(repos: SimpleNamespace) -> 
 def test_default_sender_fora_de_prod_so_registra(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("FINAPP_DB_URL", "postgresql://x")
     monkeypatch.setenv("FINAPP_ENV", "dev")
-    alerts.default_sender()("a@b.com", "s", "t")  # não levanta nem envia
+    alerts.default_sender()("a@example.com", "s", "t")  # não levanta nem envia
 
 
 def test_default_sender_em_prod_sem_chave_falha_so_no_envio(
@@ -97,28 +99,27 @@ def test_default_sender_em_prod_sem_chave_falha_so_no_envio(
     monkeypatch.setenv("FINAPP_DB_URL", "postgresql://x")
     monkeypatch.setenv("FINAPP_ENV", "prod")
     monkeypatch.delenv("FINAPP_RESEND_API_KEY", raising=False)
-    monkeypatch.delenv("FINAPP_SECRETS_DIR", raising=False)
     sender = alerts.default_sender()  # criar não falha: a rodada não depende do e-mail
     with pytest.raises(RuntimeError):
-        sender("a@b.com", "s", "t")
+        sender("a@example.com", "s", "t")
 
 
 @respx.mock
 def test_resend_envia_post_com_chave() -> None:
     rota = respx.post(resend.URL).mock(return_value=httpx.Response(200, json={"id": "1"}))
-    resend.send("k", "a@b.com", "Assunto", "Texto")
+    resend.send("k", "a@example.com", "Assunto", "Texto")
     req = rota.calls[0].request
     assert req.headers["authorization"] == "Bearer k"
-    assert b'"a@b.com"' in req.content
+    assert b'"a@example.com"' in req.content
 
 
 @respx.mock
 def test_resend_falha_sem_vazar_detalhes() -> None:
-    respx.post(resend.URL).mock(return_value=httpx.Response(422, text="a@b.com invalido"))
+    respx.post(resend.URL).mock(return_value=httpx.Response(422, text="a@example.com invalido"))
     with pytest.raises(RuntimeError) as e:
-        resend.send("k", "a@b.com", "s", "t")
-    assert "a@b.com" not in str(e.value)
-    respx.post(resend.URL).mock(side_effect=httpx.ConnectError("a@b.com"))
+        resend.send("k", "a@example.com", "s", "t")
+    assert "a@example.com" not in str(e.value)
+    respx.post(resend.URL).mock(side_effect=httpx.ConnectError("a@example.com"))
     with pytest.raises(RuntimeError) as e2:
-        resend.send("k", "a@b.com", "s", "t")
-    assert "a@b.com" not in str(e2.value)
+        resend.send("k", "a@example.com", "s", "t")
+    assert "a@example.com" not in str(e2.value)

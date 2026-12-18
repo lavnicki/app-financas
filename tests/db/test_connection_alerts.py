@@ -54,8 +54,6 @@ def _rodar(u: uuid.UUID, sender: Coletor) -> int:
 
 
 class Provedor:
-    """Item com uma conta; `fail` faz o provedor falhar."""
-
     fail = False
 
     def get_item(self, item_id: str) -> ProviderItem:
@@ -134,7 +132,6 @@ def test_prod_sem_chave_nao_impede_a_sincronizacao(
 ) -> None:
     monkeypatch.setenv("FINAPP_ENV", "prod")
     monkeypatch.delenv("FINAPP_RESEND_API_KEY", raising=False)
-    monkeypatch.delenv("FINAPP_SECRETS_DIR", raising=False)
     monkeypatch.setenv("FINAPP_DB_URL", "postgresql://x")
     _u, (c,) = _user(adm, "Banco A")
     p = Provedor()
