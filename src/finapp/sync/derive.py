@@ -13,6 +13,7 @@ from finapp.db.repos.transactions import Transaction
 from finapp.rules.categorize import PROTECTED, CategoryState, decide
 from finapp.rules.installments import competence_month, purchase_key
 from finapp.sync import seed
+from finapp.sync.purchases import Purchases
 
 
 def _key(tx: Transaction, norm: str | None) -> str | None:
@@ -28,6 +29,7 @@ class Deriver:
     def __init__(self, conn: Any, today: date) -> None:
         self.conn, self.month, self.seed = conn, today.replace(day=1), seed.load(conn)
         self.pend: dict[UUID, tuple[bool, date]] = {}  # (updated, competência efetiva anterior)
+        self.compras = Purchases(conn)  # A-T13c: o estado anterior das parcelas
 
     def transaction(self, tx_id: UUID, due: date | None, updated: bool) -> None:
         """Grava os derivados; a categoria só é decidida em `flush`, com a competência final."""
@@ -49,19 +51,29 @@ class Deriver:
             comp, origem = tx.competence_month, tx.category_source
             mudou = (updated or comp != anterior) and comp is not None and comp >= self.month
             if origem not in PROTECTED and (tx.category_id is None or mudou):
-                try:
-                    self._grava(tx)
-                except LookupError:  # junção ou arquivamento depois da leitura: relê e decide
-                    self.seed = seed.load(self.conn)
-                    self._grava(tx)
+                self._decide(tx)
         self.pend.clear()
+        for tx_id in self.compras.flush():  # liberadas: sem categoria ou do mês corrente em diante
+            tx = transactions.get_transaction(self.conn, tx_id)
+            assert tx is not None
+            comp = tx.competence_month or tx.date.replace(day=1)
+            if tx.removed_at is None and (tx.category_id is None or comp >= self.month):
+                self._decide(tx)
 
     def bill(self, antes: Bill | None, b: Bill) -> None:
         """Datas novas (inclusive a 1ª chegada da reservada): refaz as vinculadas, mesmo fora da
         janela."""
         if antes is not None and (antes.close_date, antes.due_date) != (b.close_date, b.due_date):
             for tx in transactions.list_by_bill(self.conn, b.account_id, b.id):
+                self.compras.note(tx.id, tx)
                 self.transaction(tx.id, b.due_date, updated=False)
+
+    def _decide(self, tx: Transaction) -> None:
+        try:
+            self._grava(tx)
+        except LookupError:  # junção ou arquivamento depois da leitura: relê e decide
+            self.seed = seed.load(self.conn)
+            self._grava(tx)
 
     def _grava(self, tx: Transaction) -> None:
         s, atual = self.seed, CategoryState(tx.category_id, tx.category_source)
