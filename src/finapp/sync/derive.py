@@ -38,7 +38,7 @@ class Deriver:
         norm = seed.normalize(tx.description)
         comp = competence_month("credit_card" if due else "checking", tx.date, due, None)
         transactions.set_derived(self.conn, tx.id, norm, comp, _key(tx, norm))
-        efetiva = tx.competence_month or tx.date.replace(day=1)  # nula: o mês da data (A-T13b2)
+        efetiva = self.compras.comp.get(tx.id, tx.competence_month or tx.date.replace(day=1))
         antes = self.pend.get(tx.id, (False, efetiva))
         self.pend[tx.id] = (antes[0] or updated, antes[1])
 

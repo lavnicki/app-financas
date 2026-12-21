@@ -4,7 +4,7 @@ para que a ordem do lote não mude o resultado. Quem escolhe a categoria é o re
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
@@ -24,11 +24,14 @@ class Purchases:
     def __init__(self, conn: Any) -> None:
         self.conn = conn
         self.antes: dict[UUID, State] = {}
+        self.comp: dict[UUID, date] = {}  # competência efetiva anterior (#222)
 
     def note(self, tx_id: UUID, antes: Transaction | None) -> None:
         """Estado lido antes de `upsert_transaction`/`mark_removed`/`set_derived` (`None`: nova);
         vale a 1ª leitura da rodada da conta."""
         self.antes.setdefault(tx_id, state(antes))
+        if antes is not None:  # nula: o mês da data anterior à gravação (A-T13b2)
+            self.comp.setdefault(tx_id, antes.competence_month or antes.date.replace(day=1))
 
     def flush(self) -> set[UUID]:
         """Desvincula as que saíram da chave anterior e reconcilia cada chave (anterior e nova) uma
@@ -46,4 +49,5 @@ class Purchases:
         for chave in sorted(chaves):
             liberadas.update(purchases.reconcile_purchase(self.conn, chave).released)
         self.antes.clear()
+        self.comp.clear()
         return liberadas
