@@ -276,6 +276,7 @@ def test_correcao_espera_a_rodada(adm: psycopg.Connection, abrir: Abrir, p: Plug
     """A rodada aplica a regra Mercado a uma compra nova do mês, sem commit; a A-T18 corrige
     outra compra do estabelecimento para Restaurante, espera a trava e depois leva a nova."""
     p.tx("jan", JAN)
+    p.tx("jan_auto", JAN + dt.timedelta(days=1))  # janeiro, categoria automática
     p.tx("ref", FEV1)
     _sync(adm, p)
     with abrir() as c:
@@ -283,6 +284,8 @@ def test_correcao_espera_a_rodada(adm: psycopg.Connection, abrir: Abrir, p: Plug
         c.commit()
     jan = _tx(adm, "jan")
     assert jan[1:3] == ("Mercado", "user")
+    jan_auto = _tx(adm, "jan_auto")  # categoria e origem antes da disputa
+    assert jan_auto[2] not in ("user", "installment", "rule")
     p.tx("nova", FEV3)
     rodada = Rodada(adm, p, pausa=True)
     with abrir() as usuario:
@@ -296,10 +299,13 @@ def test_correcao_espera_a_rodada(adm: psycopg.Connection, abrir: Abrir, p: Plug
         finally:
             rodada.fim()
         corrigir.fim()
+        # A rodada confirmou com a regra Mercado; a correção ainda não é visível.
+        assert _tx(adm, "nova")[1:3] == ("Mercado", "rule")
         usuario.commit()
     for i in range(2):  # logo depois dos dois commits e na reimportação
         if i:
             _sync(adm, p)
         assert _tx(adm, "jan") == jan  # o mês anterior não muda
+        assert _tx(adm, "jan_auto") == jan_auto
         assert _tx(adm, "ref")[1:3] == ("Restaurante", "user")
         assert _tx(adm, "nova")[1:3] == ("Restaurante", "rule")
