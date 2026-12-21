@@ -213,10 +213,16 @@ def _sync_transactions(ctx: Ctx, c: Connection, account_id: UUID, provider_accou
         fatura = accounts.ensure_bill(conn, account_id, tx.bill_id) if tx.bill_id else None
         campos = tx.model_dump(include=_TX_FIELDS)
         txin = TxIn(**campos, provider_tx_id=tx.id, provider_category=tx.category, bill_id=fatura)
+        antes = transactions.get_by_provider_id(conn, account_id, tx.id)  # A-T13c: estado anterior
         r = transactions.upsert_transaction(conn, account_id, txin)
+        ctx.derive.compras.note(r.id, antes)
         vistos.add(tx.id)
         venc = vencimentos.get(fatura) if fatura else None
         ctx.derive.transaction(r.id, venc, r.outcome == "updated")
         setattr(stats, r.outcome, getattr(stats, r.outcome) + 1)
     sumidos = transactions.active_provider_ids(conn, account_id, since) - vistos
+    for pid in sumidos:
+        sumido = transactions.get_by_provider_id(conn, account_id, pid)
+        assert sumido is not None
+        ctx.derive.compras.note(sumido.id, sumido)
     stats.removed += transactions.mark_removed(conn, account_id, sumidos)
