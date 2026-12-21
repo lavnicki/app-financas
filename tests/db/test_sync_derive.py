@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import uuid
 from collections.abc import Iterator
 from decimal import Decimal
@@ -266,20 +267,37 @@ def test_fatura_sem_transacoes_refaz_compra_fora_da_janela(
         assert _cat(adm, "c") == (cid, "Restaurante", "rule", dt.date(2025, 2, 1))
 
 
+def _fake_fevereiro(dir: Path) -> FakeProvider:
+    """Fixtures sintéticas: o item e o cartão das fixtures, com uma só compra de fevereiro."""
+    (dir / "item.json").write_text((FIXTURES / "item.json").read_text(encoding="utf-8"))
+    contas = json.loads((FIXTURES / "accounts.json").read_text(encoding="utf-8"))["results"]
+    cartao = [c for c in contas if c["id"] == "acc-exemplo-cartao"]
+    compra = {"id": "tx-fev", "accountId": "acc-exemplo-cartao", "date": "2025-02-05T12:00:00.000Z",
+              "description": "COMPRA EXEMPLO", "amount": 10.0, "amountInAccountCurrency": None,
+              "currencyCode": "BRL", "category": "Food and drinks", "status": "POSTED",
+              "type": "DEBIT", "creditCardMetadata": None}  # fmt: skip
+    for nome, res in [("accounts", cartao), ("transactions_card", [compra]),
+                      ("transactions_checking", []), ("bills", []), ("loans", [])]:  # fmt: skip
+        (dir / f"{nome}.json").write_text(json.dumps({"results": res}), encoding="utf-8")
+    return FakeProvider(dir)
+
+
 def test_competencia_nula_preenchida_no_mesmo_mes_nao_muda(
-    adm: psycopg.Connection, user: uuid.UUID
+    adm: psycopg.Connection, user: uuid.UUID, tmp_path: Path
 ) -> None:
-    p = Prov()
+    adm.execute("update connections set provider_item_id = 'item-exemplo-1'")
+    fake = _fake_fevereiro(tmp_path)
     with user_session(user) as conn:
         minha = categories.create_category(conn, "Minha").id
         categories.upsert_provider_map(conn, "Food and drinks", minha)
-    p.tx("m", FEV, cat="Food and drinks")
-    _sync(p, FEV)
-    mid = _cat(adm, "m")[0]
-    assert _cat(adm, "m")[1:3] == ("Minha", "map")
+    sql = "select id, category_id, category_source, competence_month from transactions"
+    sql += " where provider_tx_id = 'tx-fev'"
+    _sync(fake, FEV)
+    mid, cat, origem, _ = adm.execute(sql).fetchone()  # type: ignore[misc]
+    assert (cat, origem) == (minha, "map")
     adm.execute("update transactions set competence_month = null where id = %s", (mid,))
     with user_session(user) as conn:
         categories.archive_category(conn, minha)
     adm.execute("update connections set provider_updated_at = null, last_success_at = null")
-    _sync(p, FEV)  # reimportada inalterada: a competência efetiva já era fevereiro
-    assert _cat(adm, "m") == (mid, "Minha", "map", dt.date(2025, 2, 1))
+    _sync(fake, FEV)  # reimportada inalterada: a competência efetiva já era fevereiro
+    assert adm.execute(sql).fetchone() == (mid, minha, "map", dt.date(2025, 2, 1))
