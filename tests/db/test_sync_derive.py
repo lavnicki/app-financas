@@ -77,7 +77,7 @@ def user(adm: psycopg.Connection) -> uuid.UUID:
     sql = "insert into connections (user_id, provider_item_id, status) values (%s, 'i1', 'ok')"
     adm.execute(sql, (u,))
     with user_session(u) as conn:
-        categories.ensure_defaults(conn, seed.default_categories())
+        seed.load(conn)
     return u
 
 
@@ -97,27 +97,27 @@ def _cat(adm: psycopg.Connection, tx: str | uuid.UUID) -> tuple[Any, ...]:
     return tuple(row)
 
 
-def _regra(u: uuid.UUID, norm: str, cat: uuid.UUID, hoje: dt.date, tx: uuid.UUID | None) -> None:
-    """Como a A-T18: grava a regra e a reaplica do mês de `hoje` em diante."""
+def _regra(adm: psycopg.Connection, u: uuid.UUID, hoje: dt.date, ref: str | None = None) -> None:
+    """Como a A-T18: corrige `ref` (se houver), grava a regra de REST e a reaplica desde `hoje`."""
+    cat, tx = _ids(adm)["Restaurante"], _cat(adm, ref)[0] if ref else None
     with user_session(u) as conn:
+        if tx is not None:
+            purchases.correct_category(conn, tx, cat)
         categories.lock_categorization(conn)
-        rules.upsert_rule(conn, norm, cat, tx)
-        txs = transactions.list_by_merchant_from(conn, norm, hoje)
-        for i in reapply(RuleUpsert(norm, cat), txs, hoje):
+        rules.upsert_rule(conn, REST, cat, tx)
+        txs = transactions.list_by_merchant_from(conn, REST, hoje)
+        for i in reapply(RuleUpsert(REST, cat), txs, hoje):
             transactions.set_category(conn, i, cat, "rule")
-
-
-def _corrige(adm: psycopg.Connection, u: uuid.UUID, prov: str, nome: str, hoje: dt.date) -> None:
-    tx = _cat(adm, prov)[0]
-    with user_session(u) as conn:
-        purchases.correct_category(conn, tx, _ids(adm)[nome])
-    _regra(u, REST, _ids(adm)[nome], hoje, tx)
 
 
 def test_edicao_manual_sobrevive_e_derivados(adm: psycopg.Connection, user: uuid.UUID) -> None:
     adm.execute("update connections set provider_item_id = 'item-exemplo-1'")
     fake, hoje = FakeProvider(FIXTURES), dt.date(2026, 10, 31)
     _sync(fake, hoje)
+    chaves = "select array_agg(distinct purchase_key) from transactions where installment_no > 0"
+    k = adm.execute(chaves).fetchone()[0]  # type: ignore[index]
+    assert len(k) == 1  # 3/12 e 4/12: uma compra
+    assert len(k[0]) == 32
     vazios = "select count(*) from transactions where category_id is null or merchant_norm is null"
     assert adm.execute(vazios).fetchone() == (0,)
     alvo = adm.execute("select id from transactions order by id limit 1").fetchone()[0]  # type: ignore[index]
@@ -126,6 +126,7 @@ def test_edicao_manual_sobrevive_e_derivados(adm: psycopg.Connection, user: uuid
     adm.execute("update connections set provider_updated_at = null")
     _sync(fake, hoje)  # (5)
     assert _cat(adm, alvo)[1:3] == ("Lazer", "user")
+    assert adm.execute(chaves).fetchone() == (k,)  # a chave é estável na reimportação
 
 
 def test_categorias_padrao_mapa_e_regras_pelo_id(adm: psycopg.Connection, user: uuid.UUID) -> None:
@@ -181,15 +182,14 @@ def test_janeiro_correcao_antes_ou_depois_da_efetivacao(
     adm.execute("update transactions set category_source = 'installment', category_id = %s"
                 " where provider_tx_id = 'inst'", (_ids(adm)["Lazer"],))  # fmt: skip
     pid, qid = _cat(adm, "p")[0], _cat(adm, "q")[0]
-    assert _cat(adm, "q")[1:3] == ("Outros", "default")
     if antes:
-        _corrige(adm, user, "ref", "Restaurante", hoje)
+        _regra(adm, user, hoje, "ref")
     p.tx("p", dt.date(2025, 1, 8), desc=REST, bill="fev")
     p.tx("inst", dt.date(2025, 1, 6), desc=REST, bill="fev")
     p.tx("q", dt.date(2025, 1, 9), desc=REST)
     _sync(p, hoje)
     if not antes:
-        _corrige(adm, user, "ref", "Restaurante", hoje)
+        _regra(adm, user, hoje, "ref")
     for d in (hoje, dt.date(2025, 2, 3)):
         _sync(p, d)
         assert _cat(adm, "p") == (pid, "Restaurante", "rule", dt.date(2025, 2, 1))
@@ -212,7 +212,7 @@ def test_fevereiro_pendente_de_janeiro_vai_para_fevereiro(
     pid = _cat(adm, "p")[0]
     assert _cat(adm, "p")[1:] == ("Outros", "default", dt.date(2025, 1, 1))
     if antes:
-        _corrige(adm, user, "ref", "Restaurante", FEV)
+        _regra(adm, user, FEV, "ref")
     if so_vencimento:
         p.bill("jan", dt.date(2025, 2, 25))
     else:
@@ -220,10 +220,23 @@ def test_fevereiro_pendente_de_janeiro_vai_para_fevereiro(
     _sync(p, FEV)
     assert _cat(adm, "p")[3] == dt.date(2025, 2, 1)  # já nesta rodada
     if not antes:
-        _corrige(adm, user, "ref", "Restaurante", FEV)
+        _regra(adm, user, FEV, "ref")
     for d in (FEV, FEV + dt.timedelta(days=1)):
         _sync(p, d)
         assert _cat(adm, "p") == (pid, "Restaurante", "rule", dt.date(2025, 2, 1))
+
+
+def test_fatura_volta_ao_mes_anterior(adm: psycopg.Connection, user: uuid.UUID) -> None:
+    p = Prov()
+    p.bill("f", dt.date(2025, 2, 25))
+    p.tx("p", dt.date(2025, 1, 20), status="pending", bill="f")
+    _sync(p, FEV)
+    _regra(adm, user, FEV)
+    p.tx("p", dt.date(2025, 1, 20), desc=REST, bill="f")  # efetivada e, na mesma resposta,
+    p.bill("f", dt.date(2025, 1, 25))  # a fatura volta para janeiro: a categoria fica
+    for d in (FEV, FEV + dt.timedelta(days=1)):
+        _sync(p, d)
+        assert _cat(adm, "p")[1:] == ("Outros", "default", dt.date(2025, 1, 1))
 
 
 @pytest.mark.parametrize(("reservada", "antes"), [(False, True), (False, False), (True, True)])
@@ -240,10 +253,10 @@ def test_fatura_sem_transacoes_refaz_compra_fora_da_janela(
     p.txs.clear()  # fora da janela: o provedor só devolve a fatura, com vencimento em fevereiro
     p.bill("f", dt.date(2025, 2, 25))
     if antes:
-        _regra(user, REST, _ids(adm)["Restaurante"], FEV, None)
+        _regra(adm, user, FEV)
     _sync(p, FEV)
     if not antes:
-        _regra(user, REST, _ids(adm)["Restaurante"], FEV, None)
+        _regra(adm, user, FEV)
     for d in (FEV, FEV + dt.timedelta(days=1)):
         _sync(p, d)
         assert _cat(adm, "c") == (cid, "Restaurante", "rule", dt.date(2025, 2, 1))

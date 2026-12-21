@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import calendar
 import logging
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -89,6 +89,7 @@ class Ctx:
     today: date
     now: datetime
     stats: RunStats
+    derive: Deriver = field(init=False)  # A-T13b: um por conexão
 
 
 def run(
@@ -153,7 +154,7 @@ def _sync_connection(ctx: Ctx, c: Connection) -> bool:
     if should_skip(c, item):
         ctx.stats.connections_skipped += 1
         return True
-    derivar = Deriver(ctx.conn, ctx.today)  # A-T13b: categorias padrão e configuração
+    ctx.derive = Deriver(ctx.conn, ctx.today)  # categorias padrão e configuração
     recebidas: set[str] = set()
     locais: dict[str, UUID] = {}
     for acc in ctx.provider.list_accounts(c.provider_item_id):
@@ -161,9 +162,10 @@ def _sync_connection(ctx: Ctx, c: Connection) -> bool:
         kind = IMPORTED_KINDS.get(acc.kind)
         if kind is not None:
             account_id = locais[acc.id] = _sync_account(ctx, c, acc, kind)
-            _sync_transactions(ctx, c, account_id, acc.id, kind, derivar)
+            _sync_transactions(ctx, c, account_id, acc.id)
             if kind == "credit_card":
-                _sync_bills(ctx, c, account_id, acc.id, derivar)
+                _sync_bills(ctx, c, account_id, acc.id)
+            ctx.derive.flush()  # categoria com a competência final (depois das faturas)
     emprestimos: set[str] = set()
     for loan in ctx.provider.list_loans(c.provider_item_id):
         _, conta = etapas.sync_loan(ctx.conn, c.id, loan, locais)
@@ -187,24 +189,15 @@ def _sync_account(ctx: Ctx, c: Connection, acc: ProviderAccount, kind: AccountKi
     return local.id
 
 
-def _sync_bills(
-    ctx: Ctx, c: Connection, account_id: UUID, provider_account_id: str, derivar: Deriver
-) -> None:
+def _sync_bills(ctx: Ctx, c: Connection, account_id: UUID, provider_account_id: str) -> None:
     """Uma chamada de `sync_bill` por fatura; com datas novas, refaz as transações vinculadas."""
     locais = {b.provider_bill_id: b for b in accounts.list_bills(ctx.conn, account_id)}
     for bill in ctx.provider.list_bills(provider_account_id):
         gravada = etapas.sync_bill(ctx.conn, c.id, account_id, bill)
-        derivar.bill("credit_card", locais.get(bill.id), gravada)
+        ctx.derive.bill(locais.get(bill.id), gravada)
 
 
-def _sync_transactions(
-    ctx: Ctx,
-    c: Connection,
-    account_id: UUID,
-    provider_account_id: str,
-    kind: AccountKind,
-    derivar: Deriver,
-) -> None:
+def _sync_transactions(ctx: Ctx, c: Connection, account_id: UUID, provider_account_id: str) -> None:
     """Grava o bruto, depois a transação; as ativas da janela que não vieram viram estorno (R4)."""
     conn, stats = ctx.conn, ctx.stats
     since = account_since(
@@ -223,7 +216,7 @@ def _sync_transactions(
         r = transactions.upsert_transaction(conn, account_id, txin)
         vistos.add(tx.id)
         venc = vencimentos.get(fatura) if fatura else None
-        derivar.transaction(r.id, kind, venc, r.outcome == "updated")
+        ctx.derive.transaction(r.id, venc, r.outcome == "updated")
         setattr(stats, r.outcome, getattr(stats, r.outcome) + 1)
     sumidos = transactions.active_provider_ids(conn, account_id, since) - vistos
     stats.removed += transactions.mark_removed(conn, account_id, sumidos)

@@ -4,11 +4,11 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Any, Literal
+from typing import Any
 from uuid import UUID
 
 from finapp.db.repos import transactions
-from finapp.db.repos.accounts import AccountKind, Bill
+from finapp.db.repos.accounts import Bill
 from finapp.db.repos.transactions import Transaction
 from finapp.rules.categorize import PROTECTED, CategoryState, decide
 from finapp.rules.installments import competence_month, purchase_key
@@ -27,38 +27,45 @@ class Deriver:
 
     def __init__(self, conn: Any, today: date) -> None:
         self.conn, self.month, self.seed = conn, today.replace(day=1), seed.load(conn)
+        self.pend: dict[UUID, tuple[bool, date | None]] = {}  # (updated, competência anterior)
 
-    def transaction(self, tx_id: UUID, kind: AccountKind, due: date | None, updated: bool) -> None:
-        """Decide a sem categoria e a automática `updated` ou com competência nova, do mês corrente
-        em diante; fora disso, a categoria gravada fica (o histórico não muda)."""
+    def transaction(self, tx_id: UUID, due: date | None, updated: bool) -> None:
+        """Grava os derivados; a categoria só é decidida em `flush`, com a competência final."""
         tx = transactions.get_transaction(self.conn, tx_id)
         assert tx is not None
         norm = seed.normalize(tx.description)
-        tipo: Literal["checking", "credit_card"] = (
-            "credit_card" if kind == "credit_card" else "checking"
-        )
-        comp = competence_month(tipo, tx.date, due, None)
+        # Sem dia de fechamento gravado, o cartão sem fatura cai no mês da compra, como a conta.
+        comp = competence_month("credit_card" if due else "checking", tx.date, due, None)
         transactions.set_derived(self.conn, tx.id, norm, comp, _key(tx, norm))
-        if tx.category_source in PROTECTED:
-            return
-        mudou = updated or comp != tx.competence_month
-        if tx.category_source is None or (mudou and comp >= self.month):
-            try:
-                self._grava(tx, norm)
-            except LookupError:  # junção ou arquivamento depois da leitura: relê e decide de novo
-                self.seed = seed.load(self.conn)
-                self._grava(tx, norm)
+        antes = self.pend.get(tx.id, (False, tx.competence_month))
+        self.pend[tx.id] = (antes[0] or updated, antes[1])
 
-    def bill(self, kind: AccountKind, antes: Bill | None, b: Bill) -> None:
+    def flush(self) -> None:
+        """Depois das faturas da conta: decide a sem categoria e a automática `updated` ou com
+        competência nova, do mês corrente em diante; fora disso, a categoria fica (histórico)."""
+        for tx_id, (updated, anterior) in self.pend.items():
+            tx = transactions.get_transaction(self.conn, tx_id)
+            assert tx is not None
+            comp, origem = tx.competence_month, tx.category_source
+            mudou = (updated or comp != anterior) and comp is not None and comp >= self.month
+            if origem is None or (origem not in PROTECTED and mudou):
+                try:
+                    self._grava(tx)
+                except LookupError:  # junção ou arquivamento depois da leitura: relê e decide
+                    self.seed = seed.load(self.conn)
+                    self._grava(tx)
+        self.pend.clear()
+
+    def bill(self, antes: Bill | None, b: Bill) -> None:
         """Datas novas (inclusive a 1ª chegada da reservada): refaz as vinculadas, mesmo fora da
         janela."""
         if antes is not None and (antes.close_date, antes.due_date) != (b.close_date, b.due_date):
             for tx in transactions.list_by_bill(self.conn, b.account_id, b.id):
-                self.transaction(tx.id, kind, b.due_date, updated=False)
+                self.transaction(tx.id, b.due_date, updated=False)
 
-    def _grava(self, tx: Transaction, norm: str | None) -> None:
+    def _grava(self, tx: Transaction) -> None:
         s, atual = self.seed, CategoryState(tx.category_id, tx.category_source)
         args = (s.rules, s.user_map, s.global_map, s.fallback)
-        d = decide(atual, norm or "", tx.provider_category, *args)
+        d = decide(atual, tx.merchant_norm or "", tx.provider_category, *args)
         if (d.category_id, d.source) != (atual.category_id, atual.source):
             transactions.set_category(self.conn, tx.id, d.category_id, d.source)

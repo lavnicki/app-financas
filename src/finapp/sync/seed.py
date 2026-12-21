@@ -22,10 +22,6 @@ def _yaml(nome: str) -> Any:
     return yaml.safe_load((CONFIG / nome).read_text(encoding="utf-8"))
 
 
-def default_categories() -> dict[str, str]:
-    return {str(k): str(v) for k, v in _yaml("default_categories.yaml").items()}
-
-
 def normalize(description: str | None) -> str | None:
     prefixos = [str(p) for p in _yaml("merchant_prefixes.yaml")]
     return None if description is None else merchant.normalize(description, prefixos)
@@ -41,7 +37,8 @@ class Seed:
 
 def load(conn: Any) -> Seed:
     """Garante as categorias padrão (1ª conexão) e lê regras, mapas e o fallback ativos."""
-    categories.ensure_defaults(conn, default_categories())
+    padrao = {str(k): str(v) for k, v in _yaml("default_categories.yaml").items()}
+    categories.ensure_defaults(conn, padrao)
     ids = categories.default_ids(conn)
     mapa = _yaml("provider_category_map.yaml").items()
     return Seed(
