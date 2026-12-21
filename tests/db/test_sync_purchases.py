@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import uuid
 from collections.abc import Iterator
-from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import psycopg
@@ -13,44 +14,59 @@ import pytest
 
 from finapp.db import close_pool, init_pool, user_session
 from finapp.db.repos import categories, purchases, rules, transactions
-from finapp.providers.base import ProviderAccount, ProviderBill, ProviderItem, ProviderTransaction
+from finapp.providers.fake import FakeProvider
 from finapp.rules.categorize import RuleUpsert, reapply
 from finapp.sync import seed
 from finapp.sync.runner import run
 
 HOJE = dt.date(2025, 2, 5)
 LOJA = "LOJA"
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "pluggy"
+CARTAO = "acc-exemplo-cartao"
 
 
-class Prov:  # um cartão (`card`) com lançamentos e faturas mutáveis
-    def __init__(self) -> None:
-        self.txs: dict[str, ProviderTransaction] = {}
-        self.bills: dict[str, ProviderBill] = {}
+class Prov:
+    """Fixtures sintéticas no formato da Pluggy, regravadas em `dir` antes de cada rodada e lidas
+    pelo `FakeProvider`: o item e o cartão das fixtures, com lançamentos e faturas mutáveis."""
+
+    def __init__(self, dir: Path) -> None:
+        self.dir = dir
+        self.txs: dict[str, Any] = {}
+        self.bills: dict[str, Any] = {}
+        self.contas = [c for c in _json("accounts.json") if c["id"] == CARTAO]
 
     def tx(self, id: str, d: dt.date, no: int | None = None, total: int = 3,
-           status: Any = "posted", cat: str | None = None, bill: str | None = None,
-           amount: str = "-10") -> None:  # fmt: skip
-        self.txs[id] = ProviderTransaction(
-            id=id, account_id="card", date=d, amount=Decimal(amount), description=LOJA,
-            category=cat, status=status, installment_no=no,
-            installment_total=total if no else None, bill_id=bill, raw={"id": id},
-        )  # fmt: skip
+           status: str = "POSTED", cat: str | None = None, bill: str | None = None,
+           amount: float = 10.0) -> None:  # fmt: skip
+        meta: dict[str, Any] = {"billId": bill} if bill else {}
+        if no is not None:
+            meta |= {"installmentNumber": no, "totalInstallments": total}
+        self.txs[id] = {"id": id, "accountId": CARTAO, "date": f"{d}T12:00:00.000Z",
+                        "description": LOJA, "amount": amount, "amountInAccountCurrency": None,
+                        "currencyCode": "BRL", "category": cat, "status": status,
+                        "type": "DEBIT", "creditCardMetadata": meta or None}  # fmt: skip
 
-    def get_item(self, item_id: str) -> ProviderItem:
-        return ProviderItem(id=item_id, institution="B", status="ok", updated_at=None)
+    def bill(self, id: str, due: dt.date) -> None:
+        self.bills[id] = {"id": id, "dueDate": f"{due}T00:00:00.000Z", "totalAmount": 10.0,
+                          "totalAmountCurrencyCode": "BRL"}  # fmt: skip
 
-    def list_bills(self, account_id: str) -> list[ProviderBill]:
-        return list(self.bills.values())
+    def provider(self) -> FakeProvider:
+        (self.dir / "item.json").write_text((FIXTURES / "item.json").read_text(encoding="utf-8"))
+        for nome, res in [("accounts", self.contas), ("transactions_card", list(self.txs.values())),
+                          ("transactions_checking", []), ("bills", list(self.bills.values())),
+                          ("loans", [])]:  # fmt: skip
+            (self.dir / f"{nome}.json").write_text(json.dumps({"results": res}), encoding="utf-8")
+        return FakeProvider(self.dir)
 
-    def list_loans(self, item_id: str) -> list[Any]:
-        return []
 
-    def list_accounts(self, item_id: str) -> list[ProviderAccount]:
-        return [ProviderAccount(id="card", item_id=item_id, kind="credit_card", name="c",
-                                balance=None, credit_limit=None, raw={})]  # fmt: skip
+def _json(nome: str) -> list[Any]:
+    resultados: list[Any] = json.loads((FIXTURES / nome).read_text(encoding="utf-8"))["results"]
+    return resultados
 
-    def list_transactions(self, account_id: str, since: dt.date) -> list[ProviderTransaction]:
-        return [t for t in self.txs.values() if t.date >= since]
+
+@pytest.fixture
+def p(tmp_path: Path) -> Prov:
+    return Prov(tmp_path)
 
 
 @pytest.fixture
@@ -66,7 +82,8 @@ def adm(db_url: str, migrated: list[str]) -> Iterator[psycopg.Connection]:
 def user(adm: psycopg.Connection) -> uuid.UUID:
     u = uuid.uuid4()
     adm.execute("insert into users (id, email) values (%s, %s)", (u, f"{u.hex}@example.com"))
-    sql = "insert into connections (user_id, provider_item_id, status) values (%s, 'i1', 'ok')"
+    sql = "insert into connections (user_id, provider_item_id, status)"
+    sql += " values (%s, 'item-exemplo-1', 'ok')"
     adm.execute(sql, (u,))
     with user_session(u) as conn:
         seed.load(conn)
@@ -76,7 +93,7 @@ def user(adm: psycopg.Connection) -> uuid.UUID:
 def _sync(adm: psycopg.Connection, p: Prov) -> None:
     """Uma rodada com a janela de 12 meses (sem sucesso anterior): estornos em qualquer data."""
     adm.execute("update connections set provider_updated_at = null, last_success_at = null")
-    stats = run(p, HOJE, now=dt.datetime.combine(HOJE, dt.time(12), dt.UTC))
+    stats = run(p.provider(), HOJE, now=dt.datetime.combine(HOJE, dt.time(12), dt.UTC))
     assert stats.connections_error == 0
 
 
@@ -111,8 +128,9 @@ def _regra(adm: psycopg.Connection, u: uuid.UUID, ptx: str) -> None:
             transactions.set_category(conn, i, cat, "rule")
 
 
-def test_estorno_da_unica_editada_e_reativacao(adm: psycopg.Connection, user: uuid.UUID) -> None:
-    p = Prov()
+def test_estorno_da_unica_editada_e_reativacao(
+    adm: psycopg.Connection, user: uuid.UUID, p: Prov
+) -> None:
     p.tx("a1", dt.date(2025, 1, 3), no=1, total=2)
     p.tx("a2", dt.date(2025, 2, 3), no=2, total=2)
     p.tx("ref", dt.date(2025, 2, 1))  # outra compra do estabelecimento
@@ -134,11 +152,10 @@ def test_estorno_da_unica_editada_e_reativacao(adm: psycopg.Connection, user: uu
 
 @pytest.mark.parametrize("editada", ["b1", "b2"])
 def test_pendente_efetivada_entra_na_compra(
-    adm: psycopg.Connection, user: uuid.UUID, editada: str
+    adm: psycopg.Connection, user: uuid.UUID, p: Prov, editada: str
 ) -> None:
-    p = Prov()
     p.tx("b1", dt.date(2025, 1, 3), no=1, total=2)
-    p.tx("b2", dt.date(2025, 2, 3), status="pending")  # sem os dados da parcela, sem chave
+    p.tx("b2", dt.date(2025, 2, 3), status="PENDING")  # sem os dados da parcela, sem chave
     _sync(adm, p)
     ids = {t: _tx(adm, t)[0] for t in ("b1", "b2")}
     _corrige(adm, user, editada, "Saúde")
@@ -156,9 +173,8 @@ def test_pendente_efetivada_entra_na_compra(
 
 
 def test_duas_correcoes_e_a_terceira_importada_depois(
-    adm: psycopg.Connection, user: uuid.UUID
+    adm: psycopg.Connection, user: uuid.UUID, p: Prov
 ) -> None:
-    p = Prov()
     p.tx("c1", dt.date(2024, 12, 3), no=1)
     p.tx("c2", dt.date(2025, 1, 3), no=2)
     _sync(adm, p)
@@ -174,11 +190,10 @@ def test_duas_correcoes_e_a_terceira_importada_depois(
 
 @pytest.mark.parametrize("ordem", [("d1", "d2"), ("d2", "d1")])
 def test_duas_editadas_formam_o_grupo(
-    adm: psycopg.Connection, user: uuid.UUID, ordem: tuple[str, str]
+    adm: psycopg.Connection, user: uuid.UUID, p: Prov, ordem: tuple[str, str]
 ) -> None:
-    p = Prov()
     p.tx("d1", dt.date(2025, 1, 3), no=1, total=2)
-    p.tx("d2", dt.date(2025, 2, 3), status="pending")
+    p.tx("d2", dt.date(2025, 2, 3), status="PENDING")
     _sync(adm, p)
     escolha = {"d1": "Mercado", "d2": "Saúde"}
     for t in ordem:
@@ -193,13 +208,9 @@ def test_duas_editadas_formam_o_grupo(
 
 @pytest.mark.parametrize("antes", [True, False])
 def test_liberada_da_proxima_fatura_recebe_a_regra(
-    adm: psycopg.Connection, user: uuid.UUID, antes: bool
+    adm: psycopg.Connection, user: uuid.UUID, p: Prov, antes: bool
 ) -> None:
-    p = Prov()
-    p.bills["mar"] = ProviderBill(
-        id="mar", account_id="card", close_date=dt.date(2025, 3, 1), due_date=dt.date(2025, 3, 10),
-        total=Decimal("10"), raw={"id": "mar"},
-    )  # fmt: skip
+    p.bill("mar", dt.date(2025, 3, 10))
     p.tx("e1", dt.date(2025, 1, 3), no=1, total=2, cat="Groceries")
     p.tx("e2", dt.date(2025, 2, 3), no=2, total=2, cat="Groceries", bill="mar")
     p.tx("ref", dt.date(2025, 2, 1))
@@ -209,11 +220,13 @@ def test_liberada_da_proxima_fatura_recebe_a_regra(
     assert _tx(adm, "e2")[1:3] == ("Saúde", "installment")
     if antes:
         _regra(adm, user, "ref")
-    p.tx("e1", dt.date(2025, 1, 3), no=1, total=2, cat="Groceries", amount="-11")  # nova chave
+    p.tx("e1", dt.date(2025, 1, 3), no=1, total=2, cat="Groceries", amount=11.0)  # nova chave
     _sync(adm, p)
+    assert _tx(adm, "e2")[1:3] == (("Restaurante", "rule") if antes else ("Mercado", "map"))
     if not antes:
         _regra(adm, user, "ref")
-    for _ in range(2):
-        _sync(adm, p)
+    for i in range(3):  # logo depois da rodada (ou da reaplicação) e nas reimportações
+        if i:
+            _sync(adm, p)
         assert _tx(adm, "e2")[1:3] == ("Restaurante", "rule")
         assert _tx(adm, "e1")[1:3] == ("Saúde", "user")
