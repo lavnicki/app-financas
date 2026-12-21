@@ -27,7 +27,7 @@ class Deriver:
 
     def __init__(self, conn: Any, today: date) -> None:
         self.conn, self.month, self.seed = conn, today.replace(day=1), seed.load(conn)
-        self.pend: dict[UUID, tuple[bool, date | None]] = {}  # (updated, competência anterior)
+        self.pend: dict[UUID, tuple[bool, date]] = {}  # (updated, competência efetiva anterior)
 
     def transaction(self, tx_id: UUID, due: date | None, updated: bool) -> None:
         """Grava os derivados; a categoria só é decidida em `flush`, com a competência final."""
@@ -36,7 +36,8 @@ class Deriver:
         norm = seed.normalize(tx.description)
         comp = competence_month("credit_card" if due else "checking", tx.date, due, None)
         transactions.set_derived(self.conn, tx.id, norm, comp, _key(tx, norm))
-        antes = self.pend.get(tx.id, (False, tx.competence_month))
+        efetiva = tx.competence_month or tx.date.replace(day=1)  # nula: o mês da data (A-T13b2)
+        antes = self.pend.get(tx.id, (False, efetiva))
         self.pend[tx.id] = (antes[0] or updated, antes[1])
 
     def flush(self) -> None:

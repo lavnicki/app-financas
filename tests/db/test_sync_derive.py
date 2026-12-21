@@ -38,9 +38,9 @@ class Prov:  # um cartão (`card`) com lançamentos e faturas mutáveis
             bill_id=bill, raw={"id": id},
         )  # fmt: skip
 
-    def bill(self, id: str, due: dt.date) -> None:
+    def bill(self, id: str, due: dt.date, close: dt.date | None = None) -> None:
         self.bills[id] = ProviderBill(
-            id=id, account_id="card", close_date=due - dt.timedelta(days=10), due_date=due,
+            id=id, account_id="card", close_date=close or due - dt.timedelta(days=10), due_date=due,
             total=Decimal("10"), raw={"id": id},
         )  # fmt: skip
 
@@ -82,7 +82,9 @@ def user(adm: psycopg.Connection) -> uuid.UUID:
 
 
 def _sync(p: Any, hoje: dt.date) -> None:
-    run(p, hoje, now=dt.datetime.combine(hoje, dt.time(12), dt.UTC))
+    """Uma rodada esperada: uma conexão com erro a desfaz e deixaria o estado da anterior."""
+    stats = run(p, hoje, now=dt.datetime.combine(hoje, dt.time(12), dt.UTC))
+    assert stats.connections_error == 0
 
 
 def _ids(adm: psycopg.Connection) -> dict[str, uuid.UUID]:
@@ -215,8 +217,8 @@ def test_fevereiro_pendente_de_janeiro_vai_para_fevereiro(
     assert _cat(adm, "p")[1:] == ("Outros", "default", dt.date(2025, 1, 1))
     if antes:
         _regra(adm, user, FEV, "ref")
-    if so_vencimento:
-        p.bill("jan", dt.date(2025, 2, 25))
+    if so_vencimento:  # o fechamento fica: só o vencimento muda
+        p.bill("jan", dt.date(2025, 2, 25), close=dt.date(2025, 1, 15))
     else:
         p.tx("p", dt.date(2025, 1, 12), desc=REST, bill="fev")
     _sync(p, FEV)
@@ -262,3 +264,22 @@ def test_fatura_sem_transacoes_refaz_compra_fora_da_janela(
     for d in (FEV, FEV + dt.timedelta(days=1)):
         _sync(p, d)
         assert _cat(adm, "c") == (cid, "Restaurante", "rule", dt.date(2025, 2, 1))
+
+
+def test_competencia_nula_preenchida_no_mesmo_mes_nao_muda(
+    adm: psycopg.Connection, user: uuid.UUID
+) -> None:
+    p = Prov()
+    with user_session(user) as conn:
+        minha = categories.create_category(conn, "Minha").id
+        categories.upsert_provider_map(conn, "Food and drinks", minha)
+    p.tx("m", FEV, cat="Food and drinks")
+    _sync(p, FEV)
+    mid = _cat(adm, "m")[0]
+    assert _cat(adm, "m")[1:3] == ("Minha", "map")
+    adm.execute("update transactions set competence_month = null where id = %s", (mid,))
+    with user_session(user) as conn:
+        categories.archive_category(conn, minha)
+    adm.execute("update connections set provider_updated_at = null, last_success_at = null")
+    _sync(p, FEV)  # reimportada inalterada: a competência efetiva já era fevereiro
+    assert _cat(adm, "m") == (mid, "Minha", "map", dt.date(2025, 2, 1))
