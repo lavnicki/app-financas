@@ -118,7 +118,7 @@ class Rodada(Em):
     def fim(self) -> RunStats:
         self.p.segue.set()
         stats: RunStats = super().fim()
-        assert stats.connections_error == 0
+        assert (stats.connections_error, stats.connections_ok) == (0, 1)
         return stats
 
 
@@ -207,24 +207,32 @@ def _a_t18(conn: psycopg.Connection, tx_id: uuid.UUID, cat: uuid.UUID) -> None:
 
 
 def test_rodada_espera_a_primeira_correcao(
-    adm: psycopg.Connection, abrir: Abrir, p: Pluggy
+    adm: psycopg.Connection, abrir: Abrir, p: Pluggy, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A 1ª correção de janeiro aberta quando a rodada começa: a rodada espera e só depois do
     commit insere fevereiro da mesma compra, que herda a categoria corrigida."""
     p.tx("jan", JAN, no=1)
     _sync(adm, p)
     p.tx("fev", FEV3, no=2)
+    inseriu_fev, upsert = threading.Event(), transactions.upsert_transaction
+
+    def observa(conn: Any, conta: uuid.UUID, tx: transactions.TxIn) -> Any:
+        if tx.provider_tx_id == "fev":  # a rodada chegou à inserção de fevereiro
+            inseriu_fev.set()
+        return upsert(conn, conta, tx)
+
+    monkeypatch.setattr(transactions, "upsert_transaction", observa)  # o que a rodada chama
     with abrir() as usuario:
         _a_t18(usuario, *_ids(adm, "jan", "Saúde"))
         rodada = Rodada(adm, p)
         try:
             _bloqueada(adm, ESPERA_POR, usuario.info.backend_pid, rodada)
-            sql = "select count(*) from transactions where provider_tx_id = 'fev'"
-            assert adm.execute(sql).fetchone() == (0,)  # a rodada ainda não inseriu fevereiro
+            assert not inseriu_fev.is_set()  # a rodada espera antes de inserir fevereiro
             usuario.commit()
         finally:
             usuario.rollback()
             rodada.fim()
+    assert inseriu_fev.is_set()
     jan = _tx(adm, "jan")
     assert jan[1:3] == ("Saúde", "user")
     for i in range(2):  # logo depois dos dois commits e na reimportação
