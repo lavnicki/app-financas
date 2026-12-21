@@ -1,4 +1,4 @@
-"""Uma rodada de sincronização (design, "Rodada de sincronização", passos 1 a 3 e 6; ADR-04).
+"""Uma rodada de sincronização (design, "Rodada de sincronização", passos 1 a 4 e 6; ADR-04).
 
 Cada usuário em `user_session` (com a trava de categorização), cada conexão num savepoint.
 Ponto de extensão: as etapas novas entram em `_sync_connection` (A-T13a2, em `sync/accounts.py`;
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import calendar
 import logging
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -24,6 +24,7 @@ from finapp.notify.alerts import Sender
 from finapp.providers.base import DataProvider, ProviderAccount, ProviderItem
 from finapp.sync import accounts as etapas
 from finapp.sync import internal
+from finapp.sync.derive import Deriver
 
 _log = logging.getLogger("finapp.sync.runner")
 
@@ -88,6 +89,7 @@ class Ctx:
     today: date
     now: datetime
     stats: RunStats
+    derive: Deriver = field(init=False)  # A-T13b: um por conexão
 
 
 def run(
@@ -152,6 +154,7 @@ def _sync_connection(ctx: Ctx, c: Connection) -> bool:
     if should_skip(c, item):
         ctx.stats.connections_skipped += 1
         return True
+    ctx.derive = Deriver(ctx.conn, ctx.today)  # categorias padrão e configuração
     recebidas: set[str] = set()
     locais: dict[str, UUID] = {}
     for acc in ctx.provider.list_accounts(c.provider_item_id):
@@ -162,6 +165,7 @@ def _sync_connection(ctx: Ctx, c: Connection) -> bool:
             _sync_transactions(ctx, c, account_id, acc.id)
             if kind == "credit_card":
                 _sync_bills(ctx, c, account_id, acc.id)
+            ctx.derive.flush()  # categoria com a competência final (depois das faturas)
     emprestimos: set[str] = set()
     for loan in ctx.provider.list_loans(c.provider_item_id):
         _, conta = etapas.sync_loan(ctx.conn, c.id, loan, locais)
@@ -186,9 +190,11 @@ def _sync_account(ctx: Ctx, c: Connection, acc: ProviderAccount, kind: AccountKi
 
 
 def _sync_bills(ctx: Ctx, c: Connection, account_id: UUID, provider_account_id: str) -> None:
-    """Uma chamada de `sync_bill` por fatura, para a A-T13b agir antes e depois de cada uma."""
+    """Uma chamada de `sync_bill` por fatura; com datas novas, refaz as transações vinculadas."""
+    locais = {b.provider_bill_id: b for b in accounts.list_bills(ctx.conn, account_id)}
     for bill in ctx.provider.list_bills(provider_account_id):
-        etapas.sync_bill(ctx.conn, c.id, account_id, bill)
+        gravada = etapas.sync_bill(ctx.conn, c.id, account_id, bill)
+        ctx.derive.bill(locais.get(bill.id), gravada)
 
 
 def _sync_transactions(ctx: Ctx, c: Connection, account_id: UUID, provider_account_id: str) -> None:
@@ -200,6 +206,7 @@ def _sync_transactions(ctx: Ctx, c: Connection, account_id: UUID, provider_accou
         c.last_success_at,
         transactions.oldest_active_pending_date(conn, account_id),
     )
+    vencimentos = {b.id: b.due_date for b in accounts.list_bills(conn, account_id)}
     vistos: set[str] = set()
     for tx in ctx.provider.list_transactions(provider_account_id, since):
         raw.upsert_raw(conn, c.id, "transaction", tx.id, tx.raw)
@@ -208,6 +215,8 @@ def _sync_transactions(ctx: Ctx, c: Connection, account_id: UUID, provider_accou
         txin = TxIn(**campos, provider_tx_id=tx.id, provider_category=tx.category, bill_id=fatura)
         r = transactions.upsert_transaction(conn, account_id, txin)
         vistos.add(tx.id)
+        venc = vencimentos.get(fatura) if fatura else None
+        ctx.derive.transaction(r.id, venc, r.outcome == "updated")
         setattr(stats, r.outcome, getattr(stats, r.outcome) + 1)
     sumidos = transactions.active_provider_ids(conn, account_id, since) - vistos
     stats.removed += transactions.mark_removed(conn, account_id, sumidos)
