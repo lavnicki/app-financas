@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from finapp.rules import internal
 from finapp.rules.report import MonthReport, ReportBill, ReportTx, month_report, payment_ids
@@ -88,6 +88,21 @@ def test_taxa_de_correcao_direta_e_herdada() -> None:
     assert _taxa(herdada) == Decimal(0)
 
 
+def test_taxa_de_correcao_so_conta_o_mes_pedido() -> None:
+    dez = date(2026, 12, 1)
+    nov = [tx("-10", category_source="user")] + [tx("-10") for _ in range(4)]
+    outro = [tx("-10", date(2026, 12, 5), competence_month=dez) for _ in range(5)]
+    txs = nov + outro  # as dez juntas: cada mês só olha as suas cinco
+    assert month_report(MES, txs, []).correction_rate == Decimal("0.2")
+    assert month_report(dez, txs, []).correction_rate == Decimal(0)
+
+
+def test_debito_do_mes_anterior_nao_entra_no_extrato() -> None:
+    b = fatura("100")
+    txs = [tx("-100", bill_id=b.id), debito("-70", date(2026, 10, 31))]
+    assert rel(txs, [b]).m2.statement_side == Decimal(100)
+
+
 def test_correcao_em_transacao_que_virou_interna_nao_conta() -> None:
     txs = [tx("-10", category_source="user", internal_kind="transfer")]
     txs += [tx("-10") for _ in range(5)]
@@ -151,6 +166,14 @@ def test_m2_categoria_fecha_a_fatura_certa_e_o_outro_debito_paga_a_outra() -> No
     ]  # fmt: skip
     r = rel(txs, [a, b])
     assert (r.m2.statement_side, r.m2.diff) == (Decimal(300), Decimal(200))
+
+
+def test_categoria_prefere_a_fatura_de_valor_igual_mesmo_com_id_maior() -> None:
+    menor = ReportBill(UUID(int=1), VENC, Decimal(100))  # ganharia o desempate só pelo id
+    igual = ReportBill(UUID(int=2), VENC, Decimal(200))
+    cat, comum = debito("-200", provider_category=CAT), debito("-100")
+    # a categoria fecha a fatura de 200; a de 100 fica livre e o débito de 100 a paga
+    assert payment_ids([cat, comum], [menor, igual]) == {cat.id, comum.id}
 
 
 def test_um_debito_paga_so_uma_fatura() -> None:
