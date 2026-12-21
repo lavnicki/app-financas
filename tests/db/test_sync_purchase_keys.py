@@ -138,7 +138,9 @@ def test_efetivadas_em_rodadas_distintas(
     auto = _txs(adm, "a3", "b1")
     _corrige(adm, user, "a1", "Mercado")
     _corrige(adm, user, "b2", "Saúde")
-    editadas = _txs(adm, "a1", "b2")
+    seq = {t: _tx(adm, t)[2] for t in ("a1", "b2")}  # capturadas só para conferir a ordem
+    assert seq["a1"] < seq["b2"]
+    editadas = {"a1": ("Mercado", "user", seq["a1"]), "b2": ("Saúde", "user", seq["b2"])}
     for t in (primeira, "b1" if primeira == "b2" else "b2"):
         p.tx(t, JAN if t == "b1" else FEV, no=int(t[1]))
         _sync(adm, p)
@@ -230,6 +232,8 @@ def test_colisao_com_estorno_e_reativacao(
             p.txs["a2"] = a2
         _sync(adm, p)
         assert _txs(adm, "a1", "b2") == esperado
+        sql = "select removed_at is null from transactions where provider_tx_id = 'a2'"
+        assert adm.execute(sql).fetchone() == (i >= 2,)  # estornada nas duas primeiras
 
 
 def _inicio(adm: psycopg.Connection, u: uuid.UUID, p: Pluggy) -> None:
