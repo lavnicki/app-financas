@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import uuid
 from collections.abc import Iterator
 from decimal import Decimal
@@ -38,9 +39,9 @@ class Prov:  # um cartão (`card`) com lançamentos e faturas mutáveis
             bill_id=bill, raw={"id": id},
         )  # fmt: skip
 
-    def bill(self, id: str, due: dt.date) -> None:
+    def bill(self, id: str, due: dt.date, close: dt.date | None = None) -> None:
         self.bills[id] = ProviderBill(
-            id=id, account_id="card", close_date=due - dt.timedelta(days=10), due_date=due,
+            id=id, account_id="card", close_date=close or due - dt.timedelta(days=10), due_date=due,
             total=Decimal("10"), raw={"id": id},
         )  # fmt: skip
 
@@ -82,7 +83,9 @@ def user(adm: psycopg.Connection) -> uuid.UUID:
 
 
 def _sync(p: Any, hoje: dt.date) -> None:
-    run(p, hoje, now=dt.datetime.combine(hoje, dt.time(12), dt.UTC))
+    """Uma rodada esperada: uma conexão com erro a desfaz e deixaria o estado da anterior."""
+    stats = run(p, hoje, now=dt.datetime.combine(hoje, dt.time(12), dt.UTC))
+    assert stats.connections_error == 0
 
 
 def _ids(adm: psycopg.Connection) -> dict[str, uuid.UUID]:
@@ -215,8 +218,8 @@ def test_fevereiro_pendente_de_janeiro_vai_para_fevereiro(
     assert _cat(adm, "p")[1:] == ("Outros", "default", dt.date(2025, 1, 1))
     if antes:
         _regra(adm, user, FEV, "ref")
-    if so_vencimento:
-        p.bill("jan", dt.date(2025, 2, 25))
+    if so_vencimento:  # o fechamento fica: só o vencimento muda
+        p.bill("jan", dt.date(2025, 2, 25), close=dt.date(2025, 1, 15))
     else:
         p.tx("p", dt.date(2025, 1, 12), desc=REST, bill="fev")
     _sync(p, FEV)
@@ -262,3 +265,39 @@ def test_fatura_sem_transacoes_refaz_compra_fora_da_janela(
     for d in (FEV, FEV + dt.timedelta(days=1)):
         _sync(p, d)
         assert _cat(adm, "c") == (cid, "Restaurante", "rule", dt.date(2025, 2, 1))
+
+
+def _fake_fevereiro(dir: Path) -> FakeProvider:
+    """Fixtures sintéticas: o item e o cartão das fixtures, com uma só compra de fevereiro."""
+    (dir / "item.json").write_text((FIXTURES / "item.json").read_text(encoding="utf-8"))
+    contas = json.loads((FIXTURES / "accounts.json").read_text(encoding="utf-8"))["results"]
+    cartao = [c for c in contas if c["id"] == "acc-exemplo-cartao"]
+    compra = {"id": "tx-fev", "accountId": "acc-exemplo-cartao", "date": "2025-02-05T12:00:00.000Z",
+              "description": "COMPRA EXEMPLO", "amount": 10.0, "amountInAccountCurrency": None,
+              "currencyCode": "BRL", "category": "Food and drinks", "status": "POSTED",
+              "type": "DEBIT", "creditCardMetadata": None}  # fmt: skip
+    for nome, res in [("accounts", cartao), ("transactions_card", [compra]),
+                      ("transactions_checking", []), ("bills", []), ("loans", [])]:  # fmt: skip
+        (dir / f"{nome}.json").write_text(json.dumps({"results": res}), encoding="utf-8")
+    return FakeProvider(dir)
+
+
+def test_competencia_nula_preenchida_no_mesmo_mes_nao_muda(
+    adm: psycopg.Connection, user: uuid.UUID, tmp_path: Path
+) -> None:
+    adm.execute("update connections set provider_item_id = 'item-exemplo-1'")
+    fake = _fake_fevereiro(tmp_path)
+    with user_session(user) as conn:
+        minha = categories.create_category(conn, "Minha").id
+        categories.upsert_provider_map(conn, "Food and drinks", minha)
+    sql = "select id, category_id, category_source, competence_month from transactions"
+    sql += " where provider_tx_id = 'tx-fev'"
+    _sync(fake, FEV)
+    mid, cat, origem, _ = adm.execute(sql).fetchone()  # type: ignore[misc]
+    assert (cat, origem) == (minha, "map")
+    adm.execute("update transactions set competence_month = null where id = %s", (mid,))
+    with user_session(user) as conn:
+        categories.archive_category(conn, minha)
+    adm.execute("update connections set provider_updated_at = null, last_success_at = null")
+    _sync(fake, FEV)  # reimportada inalterada: a competência efetiva já era fevereiro
+    assert adm.execute(sql).fetchone() == (mid, minha, "map", dt.date(2025, 2, 1))
