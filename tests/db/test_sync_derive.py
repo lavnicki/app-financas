@@ -116,15 +116,17 @@ def test_edicao_manual_sobrevive_e_derivados(adm: psycopg.Connection, user: uuid
     _sync(fake, hoje)
     chaves = "select array_agg(distinct purchase_key) from transactions where installment_no > 0"
     k = adm.execute(chaves).fetchone()[0]  # type: ignore[index]
-    assert len(k) == 1  # 3/12 e 4/12: uma compra
-    assert len(k[0]) == 32
+    assert [len(x) for x in k] == [32]  # 3/12 e 4/12: uma compra, uma chave
     vazios = "select count(*) from transactions where category_id is null or merchant_norm is null"
     assert adm.execute(vazios).fetchone() == (0,)
     alvo = adm.execute("select id from transactions order by id limit 1").fetchone()[0]  # type: ignore[index]
     with user_session(user) as conn:
         purchases.correct_category(conn, alvo, _ids(adm)["Lazer"])
-    adm.execute("update connections set provider_updated_at = null")
-    _sync(fake, hoje)  # (5)
+    sql = "update transactions set category_id = null where category_source = 'map'"
+    assert adm.execute(sql + " and competence_month < '2026-10-01'").rowcount > 0  # FK
+    adm.execute("update connections set provider_updated_at = null, last_success_at = null")
+    _sync(fake, hoje)  # (5); 12 meses: a histórica inalterada sem categoria volta a ter uma
+    assert adm.execute(vazios).fetchone() == (0,)
     assert _cat(adm, alvo)[1:3] == ("Lazer", "user")
     assert adm.execute(chaves).fetchone() == (k,)  # a chave é estável na reimportação
 

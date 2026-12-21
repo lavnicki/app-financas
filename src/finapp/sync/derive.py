@@ -34,21 +34,20 @@ class Deriver:
         tx = transactions.get_transaction(self.conn, tx_id)
         assert tx is not None
         norm = seed.normalize(tx.description)
-        # Sem dia de fechamento gravado, o cartão sem fatura cai no mês da compra, como a conta.
         comp = competence_month("credit_card" if due else "checking", tx.date, due, None)
         transactions.set_derived(self.conn, tx.id, norm, comp, _key(tx, norm))
         antes = self.pend.get(tx.id, (False, tx.competence_month))
         self.pend[tx.id] = (antes[0] or updated, antes[1])
 
     def flush(self) -> None:
-        """Depois das faturas da conta: decide a sem categoria e a automática `updated` ou com
-        competência nova, do mês corrente em diante; fora disso, a categoria fica (histórico)."""
+        """Depois das faturas da conta, fora as protegidas: decide a sem categoria (qualquer mês) e
+        a `updated` ou com competência nova, do mês corrente em diante; senão a categoria fica."""
         for tx_id, (updated, anterior) in self.pend.items():
             tx = transactions.get_transaction(self.conn, tx_id)
             assert tx is not None
             comp, origem = tx.competence_month, tx.category_source
             mudou = (updated or comp != anterior) and comp is not None and comp >= self.month
-            if origem is None or (origem not in PROTECTED and mudou):
+            if origem not in PROTECTED and (tx.category_id is None or mudou):
                 try:
                     self._grava(tx)
                 except LookupError:  # junção ou arquivamento depois da leitura: relê e decide
