@@ -64,11 +64,9 @@ def test_dump_do_papel_de_backup_restaura_as_linhas_dos_dois_usuarios(
     migrated: list[str],
     tmp_path: Path,
 ) -> None:
-    ids = {}
     with psycopg.connect(db_url, autocommit=True) as c:
         for n in ("a", "b"):
             uid = uuid.uuid4()
-            ids[n] = uid
             c.execute("insert into users (id, email) values (%s, %s)", (uid, f"{n}@exemplo.test"))
             c.execute(
                 "insert into connections (user_id, provider_item_id, status) values (%s, %s, 'ok')",

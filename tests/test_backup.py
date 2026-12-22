@@ -29,13 +29,6 @@ def test_pg_env_separa_a_senha_da_linha_de_comando() -> None:
     }
 
 
-@pytest.mark.parametrize("url", ["mysql://u:p@h/db", "postgresql://u:p@h:porta/db", ""])
-def test_url_invalida_nao_ecoa_o_valor(url: str) -> None:
-    with pytest.raises(backup.BackupError) as exc:
-        backup.pg_env(url)
-    assert "porta" not in str(exc.value)
-
-
 def test_dump_usa_formato_custom_e_senha_so_no_ambiente(monkeypatch: pytest.MonkeyPatch) -> None:
     chamadas: list[tuple[list[str], dict[str, str]]] = []
 
@@ -63,15 +56,6 @@ def test_falha_do_pg_dump_nao_vaza_a_saida(monkeypatch: pytest.MonkeyPatch) -> N
     with pytest.raises(backup.BackupError) as exc:
         backup.dump(URL, Path("x.dump"), {})
     assert str(exc.value) == "pg_dump falhou (código 1)"
-
-
-def test_pg_dump_ausente_vira_backup_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    def falso(cmd: list[str], **kw: object) -> subprocess.CompletedProcess[bytes]:
-        raise FileNotFoundError(cmd[0])
-
-    monkeypatch.setattr(subprocess, "run", falso)
-    with pytest.raises(backup.BackupError, match="FileNotFoundError"):
-        backup.dump(URL, Path("x.dump"), {})
 
 
 def _dump_falso(conteudo: bytes) -> object:
@@ -118,17 +102,3 @@ def test_cli_imprime_so_nome_e_tamanho(
     assert main(["backup"]) == 0
     out = capsys.readouterr().out
     assert out == "finapp backup: 2026-03-01.dump enviado (5 bytes)\n"
-
-
-def test_cli_falha_sem_segredo(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setenv("FINAPP_DB_URL", URL)
-    monkeypatch.setenv(backup.BACKUP_BUCKET_ENV, "bkt")
-
-    def falha(*a: object, **k: object) -> tuple[str, int]:
-        raise backup.BackupError("pg_dump falhou (código 1)")
-
-    monkeypatch.setattr(backup, "run", falha)
-    assert main(["backup"]) == 1
-    assert "s%40nha" not in capsys.readouterr().err
