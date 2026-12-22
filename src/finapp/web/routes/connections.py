@@ -8,10 +8,8 @@ from __future__ import annotations
 import secrets
 from collections.abc import Iterator
 from typing import Annotated, Any
-from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 from finapp.config import Settings
@@ -19,9 +17,11 @@ from finapp.db.repos import connections
 from finapp.providers.base import DataProvider
 from finapp.providers.pluggy import PluggyError, PluggyProvider
 from finapp.web.deps import CurrentUser, app_settings, current_user, db_session, templates
+from finapp.web.forms import form_reader
 
 router = APIRouter()
 Conn = Annotated[Any, Depends(db_session)]
+_form = form_reader(10)
 User = Annotated[CurrentUser, Depends(current_user)]
 _GENERICO = {
     400: "Requisição inválida.",
@@ -78,9 +78,10 @@ def _cadastrar(conn: Any, user: CurrentUser, provider: DataProvider, item_id: st
 
 
 @router.post("/conexoes")
-async def cadastrar(request: Request, user: User, conn: Conn, provider: Provider) -> Response:
-    dados = parse_qs((await request.body()).decode("utf-8", "replace"), max_num_fields=10)
-    item_id = dados.get("itemId", [""])[0].strip()
+def cadastrar(
+    user: User, conn: Conn, provider: Provider, form: Annotated[dict[str, str], Depends(_form)]
+) -> Response:
+    item_id = form.get("itemId", "").strip()
     if not item_id or len(item_id) > 200:
         return _erro(400)
-    return await run_in_threadpool(_cadastrar, conn, user, provider, item_id)
+    return _cadastrar(conn, user, provider, item_id)

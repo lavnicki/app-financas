@@ -7,7 +7,6 @@ O corpo dos formulários (urlencoded) é lido à mão: `Form`/`request.form()` e
 from __future__ import annotations
 
 from typing import Annotated, Any
-from urllib.parse import parse_qs
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -16,9 +15,11 @@ from fastapi.responses import RedirectResponse
 from finapp.db import DatabaseError
 from finapp.db.repos import categories
 from finapp.web.deps import db_session, templates
+from finapp.web.forms import _form
 
 router = APIRouter()
 Conn = Annotated[Any, Depends(db_session)]
+Form = Annotated[dict[str, str], Depends(_form)]
 MAX_NAME = 80
 _FALHAS = {
     "vazio": (422, "Informe um nome."),
@@ -28,11 +29,6 @@ _FALHAS = {
     "invalida": (422, "Escolha uma categoria de destino ativa e diferente da origem."),
     "fallback": (409, "Essa categoria é o destino padrão: junte-a em outra em vez de arquivar."),
 }
-
-
-async def _form(request: Request) -> dict[str, str]:
-    dados = parse_qs((await request.body()).decode("utf-8", "replace"), max_num_fields=20)
-    return {k: v[0] for k, v in dados.items()}
 
 
 def _pagina(request: Request, conn: Any, falha: str | None = None) -> Response:
@@ -70,16 +66,16 @@ def listar(request: Request, conn: Conn) -> Response:
 
 
 @router.post("/categorias")
-async def criar(request: Request, conn: Conn) -> Response:
-    nome, falha = _nome((await _form(request)).get("name"))
+def criar(request: Request, conn: Conn, form: Form) -> Response:
+    nome, falha = _nome(form.get("name"))
     if falha:
         return _pagina(request, conn, falha)
     return _tentar(conn, request, lambda: categories.create_category(conn, nome))
 
 
 @router.post("/categorias/{id}/renomear")
-async def renomear(id: UUID, request: Request, conn: Conn) -> Response:
-    nome, falha = _nome((await _form(request)).get("name"))
+def renomear(id: UUID, request: Request, conn: Conn, form: Form) -> Response:
+    nome, falha = _nome(form.get("name"))
     if falha:
         return _pagina(request, conn, falha)
     return _tentar(conn, request, lambda: categories.rename_category(conn, id, nome))
@@ -91,9 +87,9 @@ def arquivar(id: UUID, request: Request, conn: Conn) -> Response:
 
 
 @router.post("/categorias/{id}/juntar")
-async def juntar(id: UUID, request: Request, conn: Conn) -> Response:
+def juntar(id: UUID, request: Request, conn: Conn, form: Form) -> Response:
     try:
-        destino = UUID((await _form(request)).get("destino", ""))
+        destino = UUID(form.get("destino", ""))
     except ValueError:
         return _pagina(request, conn, "invalida")
     return _tentar(conn, request, lambda: categories.merge_categories(conn, id, destino))
