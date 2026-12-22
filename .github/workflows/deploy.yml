@@ -150,7 +150,9 @@ jobs:
         run: |
           gcloud run services update-traffic finapp-web --region "$REGION" --to-latest --quiet > /dev/null 2>&1
           echo "traffic: finapp-web at 100% on ${SHA::7}"
-      - name: Point the sync job at the new image
+      - name: Point the sync and backup jobs at the new image
         run: |
           gcloud run jobs update finapp-sync --region "$REGION" --image "$IMAGE_DIGEST" --quiet > /dev/null
           echo "sync: job updated to ${SHA::7}"
+          gcloud run jobs update finapp-backup --region "$REGION" --image "$IMAGE_DIGEST" --quiet > /dev/null
+          echo "backup: job updated to ${SHA::7}"

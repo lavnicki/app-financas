@@ -39,6 +39,9 @@ A A-T23 foi dividida em três PRs para caber no limite de 400 linhas (G4):
   (schema `public`) e grava `AAAA-MM-DD.dump` no bucket `<projeto>-finapp-backups` (privado; a SA
   `finapp-backup` só cria objetos; dumps com mais de 57 dias são apagados: ficam 8 semanais, até 9 por um dia).
   A SA lê só `db-url-backup`. A imagem do job é atualizada pelo `deploy.yml` como as demais.
+  Sem permissão de sobrescrever (proteção contra adulteração), uma segunda execução manual no mesmo
+  dia falha com 403: apague o dump do dia antes, com a conta do dono. Nenhum alerta do Monitoring
+  cobre o backup (NF23: custo por condição); confira as execuções do job no console.
 - Monitoring (NF21): e-mail ao dono se o `finapp-sync` falhar ou não tiver sucesso em 26 h (uma
   condição só: o Monitoring cobra por condição, conferir os preços, NF23). Budget: veja abaixo.
 

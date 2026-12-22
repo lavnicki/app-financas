@@ -14,7 +14,7 @@ por `workflow_dispatch`, no environment `prod` (aprovação do dono). Até o boo
    (audience = OAuth client do IAP, secret `IAP_CLIENT_ID`). Se falhar, o job sai com 1 e o tráfego
    **não** se move (a revisão canário fica sem tráfego).
 6. `update-traffic --to-latest` leva 100% para a nova revisão.
-7. `finapp-sync` aponta para o mesmo digest.
+7. `finapp-sync` e `finapp-backup` apontam para o mesmo digest.
 
 ## Configuração
 
@@ -35,4 +35,4 @@ gcloud run services update-traffic finapp-web --region us-east1 --to-revisions="
 ```
 
 Depois, corrija e faça um novo deploy (a próxima rodada com `--to-latest` volta ao fluxo normal). Se o
-`finapp-sync` também precisar voltar: `gcloud run jobs update finapp-sync --region us-east1 --image <digest anterior>`.
+`finapp-sync` ou o `finapp-backup` também precisarem voltar: `gcloud run jobs update <job> --region us-east1 --image "${DIGEST_ANTERIOR}"`.
