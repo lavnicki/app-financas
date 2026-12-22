@@ -34,11 +34,29 @@ A A-T23 foi dividida em três PRs para caber no limite de 400 linhas (G4):
   são do CI (A-T24); o Terraform os ignora. `iap_members` → `roles/iap.httpsResourceAccessor`; o
   `ci-deployer` também passa no IAP, só para o smoke test de `/healthz` e `/readyz`.
 - Scheduler (`scheduler.tf`): `finapp-sync` às 06h, 11h, 16h e 21h (`America/Sao_Paulo`).
+- Monitoring (`monitoring.tf`, NF21): canal de e-mail do dono (`alert_email`) e um alerta, com uma
+  condição só (o Cloud Monitoring cobra por condição; conferir a tabela de preços vigente, NF23):
+  execução do `finapp-sync` com falha na última hora **ou** nenhuma com sucesso em 26 h.
+- Budget (`budget.tf`, NF23): US$ 1/mês só deste projeto (a conta de faturamento precisa ser em USD),
+  com e-mail em 50%, 90%, 100% e na previsão de 100%. Veja "Budget" abaixo.
 
 ## Variáveis
 
 Veja `terraform.tfvars.example`. O `terraform.tfvars` real nunca é versionado: localmente fica só na
-máquina do dono; no CI os valores vêm de secrets do GitHub (`TF_VAR_*`).
+máquina do dono; no CI os valores vêm de secrets do GitHub, passados como `TF_VAR_*` só aos passos
+do Terraform no `infra.yml`:
+
+| Secret do repositório | Uso |
+|---|---|
+| `GCP_WIF_PROVIDER` | output `workload_identity_provider` |
+| `TF_PLAN_SA`, `TF_APPLY_SA` | e-mails das SAs `tf-plan` e `tf-apply` (output `service_accounts`) |
+| `GCP_PROJECT_ID`, `TF_STATE_BUCKET` | `project_id`; `state_bucket_name` e o bucket do backend |
+| `TF_IAP_MEMBERS` | `iap_members` em HCL/JSON, ex.: `["dono@exemplo.test"]` |
+| `TF_ALERT_EMAIL` | `alert_email` |
+| `TF_BILLING_ACCOUNT_ID` | `billing_account_id` (opcional; vazio = sem budget pelo Terraform) |
+
+Os ids do GitHub vêm do contexto do Actions. Secrets do repositório, não do environment: o plan
+dos PRs também os usa.
 
 ## Bootstrap (A-T25, feito pelo dono)
 
@@ -60,11 +78,29 @@ máquina do dono; no CI os valores vêm de secrets do GitHub (`TF_VAR_*`).
      `roles/iam.workloadIdentityPoolAdmin`, `roles/iam.roleViewer`, `roles/browser`,
      `roles/serviceusage.serviceUsageAdmin`, `roles/storage.admin`,
      `roles/artifactregistry.admin`, `roles/run.admin`, `roles/cloudscheduler.admin`,
-     `roles/iap.admin` e `projects/$P/roles/finappSecretsAdmin`. Sem Owner, Editor nem
+     `roles/iap.admin`, `roles/monitoring.alertPolicyEditor`,
+     `roles/monitoring.notificationChannelEditor` e `projects/$P/roles/finappSecretsAdmin`. Sem Owner, Editor nem
      `roles/secretmanager.admin`. Mudar a lista ou o papel customizado é tarefa local do dono.
 5. Restaurar o bloco e migrar o state para o bucket criado:
    `terraform init -migrate-state -backend-config="bucket=<state-bucket>"`.
-6. Daí em diante, plan no PR e apply na `main` pelo `infra.yml` (A-T23c).
+6. Criar os secrets do GitHub (tabela acima). Daí em diante, plan no PR e apply na `main` pelo
+   `infra.yml`.
+
+`infra.yml`: em PR do próprio repositório, plan com o `tf-plan` e comentário com o resumo de
+`scripts/plan_summary.py` (endereço e ação, nunca valores; chave de `for_each` com e-mail sai como
+`<redacted>`); a saída do Terraform nunca é impressa. Na `main`, o `apply` espera a aprovação do
+dono no environment `prod`, refaz o plan com o `tf-apply` e o aplica.
+
+## Budget
+
+O budget vive na conta de faturamento, fora dos papéis de projeto: o `tf-apply` não o cria só com
+o bootstrap. **Padrão:** `TF_BILLING_ACCOUNT_ID` vazio (o recurso não é criado) e o dono o cria uma
+vez: `gcloud billing budgets create --billing-account=<conta> --display-name=finapp
+  --budget-amount=1USD --filter-projects=projects/<projeto> --threshold-rule=percent=0.5
+  --threshold-rule=percent=0.9 --threshold-rule=percent=1.0
+  --threshold-rule=percent=1.0,basis=forecasted-spend`. **Pelo Terraform:** o dono concede, na
+conta, `roles/billing.costsManager` ao `tf-apply` e `roles/billing.viewer` ao `tf-plan` (valem para
+todos os budgets da conta, por isso não é o padrão) e preenche `TF_BILLING_ACCOUNT_ID`.
 
 ## Verificação local (sem credenciais)
 

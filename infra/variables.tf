@@ -41,3 +41,19 @@ variable "iap_members" {
     error_message = "iap_members holds plain email addresses (no user: prefix)."
   }
 }
+
+variable "alert_email" {
+  description = "Owner email for the sync and budget alerts (NF21, NF23); a GitHub secret, never committed."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[^@:\\s]+@[^@:\\s]+$", var.alert_email))
+    error_message = "alert_email is a plain email address."
+  }
+}
+
+variable "billing_account_id" {
+  description = "Billing account of the project (XXXXXX-XXXXXX-XXXXXX). Empty: no budget from Terraform (README)."
+  type        = string
+  default     = ""
+}

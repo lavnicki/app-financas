@@ -1,0 +1,110 @@
+name: infra
+
+# Terraform of the Google Cloud side (ADR-10, ADR-11); fmt/validate run in ci.yml (job `terraform`).
+# Plan on same-repo PRs with the read-only tf-plan; apply on main in the `prod` environment (owner
+# approval) with tf-apply, whose WIF binding only accepts prod jobs from main (wif.tf). Terraform
+# output is never printed: only addresses and actions (infra/scripts/plan_summary.py).
+on:
+  pull_request:
+    paths: ["infra/**", ".github/workflows/infra.yml"]
+  push:
+    branches: [main]
+    paths: ["infra/**", ".github/workflows/infra.yml"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: infra
+  cancel-in-progress: false
+
+env:
+  TF_IN_AUTOMATION: "1"
+  TF_INPUT: "0"
+
+jobs:
+  plan:
+    # Fork PRs get no OIDC token and no secrets: they only have the ci.yml checks.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    steps:
+      - &checkout
+        uses: actions/checkout@v4
+      - &setup
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+          terraform_wrapper: false
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.TF_PLAN_SA }}
+      - &plan
+        name: Plan (output suppressed)
+        # Only this step sees the values, from GitHub secrets (infra/README.md, "Variáveis").
+        env:
+          TF_STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+          TF_VAR_project_id: ${{ secrets.GCP_PROJECT_ID }}
+          TF_VAR_state_bucket_name: ${{ secrets.TF_STATE_BUCKET }}
+          TF_VAR_github_repository: ${{ github.repository }}
+          TF_VAR_github_repository_id: ${{ github.repository_id }}
+          TF_VAR_github_owner_id: ${{ github.repository_owner_id }}
+          TF_VAR_iap_members: ${{ secrets.TF_IAP_MEMBERS }}
+          TF_VAR_alert_email: ${{ secrets.TF_ALERT_EMAIL }}
+          TF_VAR_billing_account_id: ${{ secrets.TF_BILLING_ACCOUNT_ID }}
+        run: |
+          set -o pipefail
+          if ! terraform -chdir=infra init -backend-config="bucket=$TF_STATE_BUCKET" > /dev/null 2>&1; then
+            echo "init failed: run it locally"; exit 1
+          fi
+          if ! terraform -chdir=infra plan -out=tfplan -no-color -lock-timeout=60s > /dev/null 2>&1; then
+            echo "plan failed: run it locally"; exit 1
+          fi
+          terraform -chdir=infra show -json tfplan | python3 infra/scripts/plan_summary.py | tee plan.txt
+          { echo '### Terraform plan'; echo '```'; cat plan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Comment on the PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          { echo '<!-- infra-plan -->'; echo '### Terraform plan'; echo; echo '```'; cat plan.txt
+            echo '```'; echo; echo "Commit ${HEAD_SHA::7}. Addresses and actions only, never values."
+          } > body.md
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+            --jq '.[] | select(.body | startswith("<!-- infra-plan -->")) | .id' | head -n1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@body.md > /dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@body.md > /dev/null
+          fi
+
+  apply:
+    # Only main; the prod environment waits for the owner's approval before the job starts.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: prod
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - *checkout
+      - *setup
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.TF_APPLY_SA }}
+      - *plan
+      - name: Apply this plan (output suppressed)
+        run: |
+          if terraform -chdir=infra apply -no-color -lock-timeout=60s tfplan > /dev/null 2>&1; then
+            echo "apply: succeeded"
+          else
+            echo "apply: failed, run it locally"; exit 1
+          fi

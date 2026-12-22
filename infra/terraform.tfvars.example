@@ -6,3 +6,5 @@ github_repository    = "<owner>/<repo>"
 github_repository_id = "<numeric repository id>"
 github_owner_id      = "<numeric owner id>"
 iap_members          = ["<owner-google-account>", "<guest-google-account>"]
+alert_email          = "dono@example.com"
+billing_account_id   = "" # optional; empty = budget created by hand (README)
