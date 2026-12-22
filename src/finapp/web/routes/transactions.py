@@ -85,8 +85,8 @@ def corrigir(
 
 @router.post("/tx/{id}/interna/desfazer", response_class=HTMLResponse)
 def desfazer(id: UUID, request: Request, conn: Conn) -> Response:
-    tx = _achar(conn, id)
-    for lado in (id, tx.internal_pair_id):
-        if lado is not None:
-            transactions.set_internal(conn, lado, None, "user", None)
-    return _linha(request, conn, _achar(conn, id))
+    with conn.transaction():
+        if not transactions.undo_internal(conn, id):  # o RLS esconde a de outro usuário
+            raise HTTPException(404, "transação não encontrada")
+    # Os dois lados do par mudam e a lista (revisão, totais) fica velha: o HTMX recarrega a página.
+    return Response(status_code=200, headers={"HX-Refresh": "true"})

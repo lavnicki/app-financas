@@ -156,6 +156,25 @@ def set_internal(
     return cur.rowcount == 1
 
 
+def undo_internal(conn: Connection[Any], tx_id: UUID) -> bool:
+    """Desfaz a marca interna da transação e a do outro lado do par (decisão do usuário).
+
+    Toma a trava do usuário antes de ler o par (a mesma de `lock_categorization`): dois pedidos
+    para lados opostos do mesmo par não travam as linhas em ordem inversa (deadlock); o segundo
+    espera, relê o par já desfeito e só toca a própria linha. `False` se não é do usuário."""
+    conn.execute(
+        "select pg_advisory_xact_lock(hashtextextended(current_setting('app.user_id'), 0))"
+    )
+    row = conn.execute(
+        "select internal_pair_id from transactions where id = %s", (tx_id,)
+    ).fetchone()
+    if row is None:
+        return False
+    for lado in sorted({tx_id, *([row[0]] if row[0] else [])}):  # ordem estável
+        set_internal(conn, lado, None, "user", None)
+    return True
+
+
 def get_transaction(conn: Connection[Any], id: UUID) -> Transaction | None:
     with conn.cursor(row_factory=class_row(Transaction)) as cur:
         return cur.execute("select * from transactions where id = %s", (id,)).fetchone()

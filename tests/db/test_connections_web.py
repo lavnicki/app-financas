@@ -43,9 +43,12 @@ def _como(user: uuid.UUID, provedor: Any) -> TestClient:
     return TestClient(main.app)
 
 
-def _contagem(db_url: str) -> int:
+def _contagem(db_url: str, user: uuid.UUID = USER_A) -> int:
+    """Conexões do usuário (não de todos: o banco é por módulo)."""
     with psycopg.connect(db_url) as c:
-        return c.execute("select count(*) from connections").fetchone()[0]  # type: ignore[index,no-any-return]
+        linha = c.execute("select count(*) from connections where user_id = %s", (user,)).fetchone()
+    assert linha
+    return int(linha[0])
 
 
 class ProvedorDeTeste:

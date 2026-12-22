@@ -97,3 +97,4 @@ def test_token_no_json_e_fora_dos_logs(
     assert r.status_code == 200
     assert r.json() == {"token": TOKEN}
     assert TOKEN not in caplog.text
+    assert TOKEN not in str(r.headers)  # o token só vai no corpo JSON, nunca em cabeçalho
