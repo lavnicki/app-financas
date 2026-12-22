@@ -12,7 +12,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from finapp.db import DatabaseError
 from finapp.db.repos import categories as repo
 from finapp.web import deps
 from finapp.web.routes import categories as rota
@@ -37,7 +36,7 @@ class Banco:
 
     def add(self, nome: str, id: UUID | None = None) -> repo.Category:
         if any(c.name.lower() == nome.lower() for c in self.cats.values()):
-            raise DatabaseError()
+            raise repo.DuplicateName(nome)
         c = repo.Category(
             id=id or uuid4(), user_id=uuid4(), name=nome, is_default=False,
             default_key=None, merged_into=None, archived_at=None,
@@ -59,20 +58,22 @@ class Banco:
         if id not in self.cats:
             return False
         if any(c.name.lower() == name.lower() and c.id != id for c in self.cats.values()):
-            raise DatabaseError()
+            raise repo.DuplicateName(name)
         self.cats[id] = self.cats[id].model_copy(update={"name": name})
         return True
 
     def archive_category(self, conn: Any, id: UUID) -> bool:
+        if id not in self.cats:
+            return False  # como o repositório real
         if id == FALLBACK:
-            raise ValueError("fallback")
+            raise repo.FallbackArchiveError("fallback")
         self.cats[id] = self.cats[id].model_copy(update={"archived_at": datetime.now()})
         return True
 
     def merge_categories(self, conn: Any, origem: UUID, destino: UUID) -> None:
         self.chamadas.append(("juntar", (origem, destino)))
         if origem == destino or not self.ativas(origem, destino):
-            raise LookupError("inválida")
+            raise repo.InvalidMergeError("inválida")
         self.cats[origem] = self.cats[origem].model_copy(
             update={"archived_at": datetime.now(), "merged_into": destino}
         )
@@ -156,3 +157,34 @@ def test_juntar_invalido(client: TestClient, banco: Banco, destino: str) -> None
     r = _post(client, f"/categorias/{banco.mercado}/juntar", destino=valor)
     assert r.status_code == 422
     assert banco.cats[banco.mercado].archived_at is None
+
+
+def test_arquivar_inexistente_e_404(client: TestClient) -> None:
+    assert _post(client, f"/categorias/{uuid4()}/arquivar").status_code == 404
+
+
+def test_juntar_origem_inexistente_e_422(client: TestClient, banco: Banco) -> None:
+    r = _post(client, f"/categorias/{uuid4()}/juntar", destino=str(banco.comida))
+    assert r.status_code == 422
+    assert banco.cats[banco.comida].archived_at is None
+
+
+def test_bug_do_repositorio_nao_vira_erro_de_negocio(
+    client: TestClient, banco: Banco, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """KeyError/ValueError de bug não são 409/422 (só as exceções próprias são capturadas)."""
+    for exc in (KeyError("x"), ValueError("ciclo em merged_into")):
+
+        def quebra(conn: Any, id: UUID, e: Exception = exc) -> bool:
+            raise e
+
+        monkeypatch.setattr(repo, "archive_category", quebra)
+        with pytest.raises(type(exc)):
+            _post(client, f"/categorias/{banco.comida}/arquivar")
+
+
+def test_pagina_pede_confirmacao_ao_arquivar_e_juntar(client: TestClient) -> None:
+    html = client.get("/categorias").text
+    assert html.count('hx-confirm="Arquivar ') == 3
+    assert html.count('hx-confirm="Juntar ') == 3
+    assert "onclick" not in html

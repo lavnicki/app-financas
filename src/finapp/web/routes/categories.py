@@ -12,7 +12,6 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import RedirectResponse
 
-from finapp.db import DatabaseError
 from finapp.db.repos import categories
 from finapp.web.deps import db_session, templates
 from finapp.web.forms import _form
@@ -51,11 +50,11 @@ def _tentar(conn: Any, request: Request, acao: Any) -> Response:
     try:
         with conn.transaction():
             achou = acao()
-    except DatabaseError:  # nome repetido (índice único) numa corrida
+    except categories.DuplicateName:  # nome repetido (índice único), também numa corrida
         return _pagina(request, conn, "duplicado")
-    except LookupError:
+    except categories.InvalidMergeError:
         return _pagina(request, conn, "invalida")
-    except ValueError:
+    except categories.FallbackArchiveError:
         return _pagina(request, conn, "fallback")
     return _ok() if achou is not False else _pagina(request, conn, "inexistente")
 
