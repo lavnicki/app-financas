@@ -1,4 +1,4 @@
-# fabrica: v0.2.0 (copiado de templates/policy.toml)
+# fabrica: v0.2.2 (copiado de templates/policy.toml da v0.2.0; sem mudança de conteúdo até a v0.2.2)
 # Política lida pelo `fabrica merge-check` (FR12), sempre na branch padrão.
 # Muda só por decisão do dono, no mesmo PR que o `.fabrica/levels.md`.
 # Formato estrito: só estas chaves; `level` igual a "Nível atual" do levels.md.
