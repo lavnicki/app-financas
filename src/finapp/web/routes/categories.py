@@ -20,6 +20,7 @@ router = APIRouter()
 Conn = Annotated[Any, Depends(db_session)]
 Form = Annotated[dict[str, str], Depends(_form)]
 MAX_NAME = 80
+ERRO_HTML = "X-Finapp-Erro-Html"  # lido por static/erros.js
 _FALHAS = {
     "vazio": (422, "Informe um nome."),
     "longo": (422, f"O nome pode ter no máximo {MAX_NAME} caracteres."),
@@ -38,7 +39,10 @@ def _pagina(request: Request, conn: Any, falha: str | None = None) -> Response:
         "erro": erro,
         "fallback_key": categories.FALLBACK_KEY,
     }
-    return templates.TemplateResponse(request, "categories.html", ctx, status_code=status)
+    resposta = templates.TemplateResponse(request, "categories.html", ctx, status_code=status)
+    if erro:  # só a página de erro desta tela: o `erros.js` troca o corpo por ela
+        resposta.headers[ERRO_HTML] = "1"
+    return resposta
 
 
 def _nome(valor: str | None) -> tuple[str, str | None]:
