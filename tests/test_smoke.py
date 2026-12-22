@@ -71,7 +71,16 @@ def test_get_settings_le_arquivos_montados(monkeypatch: pytest.MonkeyPatch, tmp_
 
 
 def test_cli_subcomandos_registrados() -> None:
-    assert set(COMMANDS) == {"migrate", "sync", "dev", "user", "report", "dump-shape", "serve"}
+    assert set(COMMANDS) == {
+        "migrate",
+        "sync",
+        "dev",
+        "user",
+        "report",
+        "dump-shape",
+        "serve",
+        "backup",
+    }
 
 
 def test_serve_sobe_uvicorn_na_porta_8080(monkeypatch: pytest.MonkeyPatch) -> None:
