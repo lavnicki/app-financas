@@ -1,0 +1,105 @@
+name: infra
+
+# Plan on same-repo PRs (tf-plan), apply on main in `prod` (tf-apply; ADR-10). fmt/validate: ci.yml.
+# Terraform output is never printed, only infra/scripts/plan_summary.py.
+on:
+  pull_request:
+    paths: ["infra/**", ".github/workflows/infra.yml"]
+  push:
+    branches: [main]
+    paths: ["infra/**", ".github/workflows/infra.yml"]
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  TF_IN_AUTOMATION: "1"
+  TF_INPUT: "0"
+
+jobs:
+  plan:
+    # Not on forks (no OIDC). Both jobs skip until the bootstrap creates vars.GCP_WIF_PROVIDER.
+    if: >-
+      vars.GCP_WIF_PROVIDER != '' && github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The owner approves each run: the PR's own workflow, Terraform and script reach the state.
+    environment: plan
+    concurrency: infra-plan-${{ github.event.pull_request.number }} # never displaces infra-apply
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    steps:
+      - &checkout
+        uses: actions/checkout@v4
+      - &setup
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+          terraform_wrapper: false
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.TF_PLAN_SA }}
+      - &plan
+        name: Plan (output suppressed)
+        env:
+          TF_STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+          TF_VAR_project_id: ${{ secrets.GCP_PROJECT_ID }}
+          TF_VAR_state_bucket_name: ${{ secrets.TF_STATE_BUCKET }}
+          TF_VAR_github_repository: ${{ github.repository }}
+          TF_VAR_github_repository_id: ${{ github.repository_id }}
+          TF_VAR_github_owner_id: ${{ github.repository_owner_id }}
+          TF_VAR_iap_members: ${{ secrets.TF_IAP_MEMBERS }}
+          TF_VAR_alert_email: ${{ secrets.TF_ALERT_EMAIL }}
+          TF_VAR_billing_account_id: ${{ secrets.TF_BILLING_ACCOUNT_ID }}
+        run: |
+          set -o pipefail
+          if ! terraform -chdir=infra init -backend-config="bucket=$TF_STATE_BUCKET" > /dev/null 2>&1; then
+            echo "init failed: run it locally"; exit 1
+          fi
+          if ! terraform -chdir=infra plan -out=tfplan -no-color -lock-timeout=60s > /dev/null 2>&1; then
+            echo "plan failed: run it locally"; exit 1
+          fi
+          if ! terraform -chdir=infra show -json tfplan 2> /dev/null \
+            | python3 infra/scripts/plan_summary.py > plan.txt 2> /dev/null; then
+            echo "plan summary failed: run it locally"; exit 1
+          fi
+          cat plan.txt
+          { echo '### Terraform plan'; echo '```'; cat plan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Comment on the PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          { echo '### Terraform plan'; echo '```'; cat plan.txt; echo '```'
+            echo "Commit ${HEAD_SHA::7}. Addresses and actions only, never values."; } > body.md
+          gh pr comment "$PR" -R "$GITHUB_REPOSITORY" -F body.md --edit-last --create-if-none > /dev/null
+
+  apply:
+    if: vars.GCP_WIF_PROVIDER != '' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency: infra-apply
+    environment: prod
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - *checkout
+      - *setup
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.TF_APPLY_SA }}
+      - *plan
+      - name: Apply this plan (output suppressed)
+        run: |
+          if terraform -chdir=infra apply -no-color -lock-timeout=60s tfplan > /dev/null 2>&1; then
+            echo "apply: succeeded"
+          else
+            echo "apply: failed, run it locally"; exit 1
+          fi

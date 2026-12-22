@@ -21,8 +21,8 @@ A A-T23 foi dividida em três PRs para caber no limite de 400 linhas (G4):
 - Service accounts: `finapp-web`, `finapp-sync`, `finapp-migrate`, `scheduler-invoker`,
   `ci-deployer`, `tf-plan`, `tf-apply`.
 - Workload Identity Federation para o GitHub Actions, presa aos ids numéricos do repositório e do
-  dono. Apply e deploy só de jobs no environment `prod` (aprovação do dono); plan de qualquer job do
-  repositório (PRs do próprio repositório).
+  dono. Apply e deploy só de jobs no environment `prod`, plan só no environment `plan` (os dois com
+  aprovação do dono).
 - IAM (`iam.tf`): `tf-plan` lê o state e só grava/apaga o `.tflock`; `ci-deployer` empurra a
   imagem, faz deploy e age como as SAs de runtime; papel `finappSecretsAdmin` (secrets e o IAM
   deles, sem ler valores). Os papéis de projeto do `tf-plan`/`tf-apply` vêm do bootstrap (passo 4).
@@ -34,18 +34,33 @@ A A-T23 foi dividida em três PRs para caber no limite de 400 linhas (G4):
   são do CI (A-T24); o Terraform os ignora. `iap_members` → `roles/iap.httpsResourceAccessor`; o
   `ci-deployer` também passa no IAP, só para o smoke test de `/healthz` e `/readyz`.
 - Scheduler (`scheduler.tf`): `finapp-sync` às 06h, 11h, 16h e 21h (`America/Sao_Paulo`).
+- Monitoring (NF21): e-mail ao dono se o `finapp-sync` falhar ou não tiver sucesso em 26 h (uma
+  condição só: o Monitoring cobra por condição, conferir os preços, NF23). Budget: veja abaixo.
 
 ## Variáveis
 
 Veja `terraform.tfvars.example`. O `terraform.tfvars` real nunca é versionado: localmente fica só na
-máquina do dono; no CI os valores vêm de secrets do GitHub (`TF_VAR_*`).
+máquina do dono; no CI vêm de variáveis e secrets do GitHub (secrets como `TF_VAR_*`, só no plan):
+
+| Variável do repositório (não é segredo) | Uso |
+|---|---|
+| `GCP_WIF_PROVIDER` | output `workload_identity_provider`; enquanto não existe, `plan` e `apply` são pulados |
+| `TF_PLAN_SA`, `TF_APPLY_SA` | e-mails das SAs `tf-plan` e `tf-apply` (output `service_accounts`) |
+
+| Secret (nos environments `plan` e `prod`) | Uso |
+|---|---|
+| `GCP_PROJECT_ID`, `TF_STATE_BUCKET` | `project_id`; `state_bucket_name` e o bucket do backend |
+| `TF_IAP_MEMBERS` | `iap_members` em HCL/JSON, ex.: `["dono@exemplo.test"]` |
+| `TF_ALERT_EMAIL` | `alert_email` |
+| `TF_BILLING_ACCOUNT_ID` | `billing_account_id` (opcional; vazio = sem budget pelo Terraform) |
 
 ## Bootstrap (A-T25, feito pelo dono)
 
 1. Criar o projeto dedicado e vincular o billing.
 2. No GitHub, criar o environment `prod` com revisor obrigatório (o dono) e *deployment branches*
    restritas a `main`. O provider do WIF também recusa tokens do `prod` com `ref` diferente de
-   `refs/heads/main` (defesa em profundidade, ADR-10).
+   `refs/heads/main` (defesa em profundidade, ADR-10). Criar também o environment `plan` com
+   revisor obrigatório: o plan do PR roda a versão do PR com acesso ao state, só após aprovação.
 3. Primeiro apply com state local e a conta do dono: comentar o bloco `backend "gcs"`,
    `terraform init` e `terraform apply` só da base (`-target` em `google_project_service.this`,
    `google_storage_bucket.tfstate`, `google_secret_manager_secret.this`,
@@ -60,11 +75,20 @@ máquina do dono; no CI os valores vêm de secrets do GitHub (`TF_VAR_*`).
      `roles/iam.workloadIdentityPoolAdmin`, `roles/iam.roleViewer`, `roles/browser`,
      `roles/serviceusage.serviceUsageAdmin`, `roles/storage.admin`,
      `roles/artifactregistry.admin`, `roles/run.admin`, `roles/cloudscheduler.admin`,
-     `roles/iap.admin` e `projects/$P/roles/finappSecretsAdmin`. Sem Owner, Editor nem
+     `roles/iap.admin`, `roles/monitoring.alertPolicyEditor`,
+     `roles/monitoring.notificationChannelEditor` e `projects/$P/roles/finappSecretsAdmin`. Sem Owner, Editor nem
      `roles/secretmanager.admin`. Mudar a lista ou o papel customizado é tarefa local do dono.
 5. Restaurar o bloco e migrar o state para o bucket criado:
    `terraform init -migrate-state -backend-config="bucket=<state-bucket>"`.
-6. Daí em diante, plan no PR e apply na `main` pelo `infra.yml` (A-T23c).
+6. Criar os secrets e, por último, as variáveis (tabelas acima): sem `GCP_WIF_PROVIDER`, `plan` e
+   `apply` do `infra.yml` são pulados; criá-la liga o workflow (plan no PR, apply na `main`).
+
+## Budget
+
+US$ 1/mês (conta em USD), e-mail em 50/90/100% e na previsão de 100%. Vive na conta de faturamento,
+fora dos papéis do `tf-apply`. **Padrão:** `TF_BILLING_ACCOUNT_ID` vazio e o dono cria uma vez com
+`gcloud billing budgets create` (mesmos limiares, `--filter-projects=projects/<projeto>`). **Pelo
+Terraform:** `roles/billing.costsManager` (`tf-apply`) e `billing.viewer` (`tf-plan`) na conta.
 
 ## Verificação local (sem credenciais)
 

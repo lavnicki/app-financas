@@ -2,11 +2,11 @@
 # *_iam_binding resources would remove grants made by hand. Grants on the Cloud Run service and
 # jobs themselves (invoker, deployer, IAP) live in run.tf.
 
-# Plan: any job of this repository (same-repo pull requests); the identity is read-only.
+# Plan: only jobs in the plan environment (owner approval per run); the identity is read-only.
 resource "google_service_account_iam_member" "tf_plan_from_repo" {
   service_account_id = google_service_account.this["tf-plan"].name
   role               = "roles/iam.workloadIdentityUser"
-  member             = local.any_job
+  member             = local.subject_plan
 }
 
 # Apply and deploy: only jobs in the prod environment, and the provider accepts those only from

@@ -29,7 +29,7 @@ resource "google_iam_workload_identity_pool_provider" "github" {
 
   # Numeric ids: a repository recreated with the same name, or a fork, does not match.
   # A token for the prod environment is only accepted from main (ADR-10): an approved prod job on
-  # another branch gets no token at all. Other jobs (PR plan) are not affected.
+  # another branch gets no token at all. Jobs in the plan environment (PRs) are not affected.
   attribute_condition = join(" && ", [
     "assertion.repository_id == \"${var.github_repository_id}\"",
     "assertion.repository_owner_id == \"${var.github_owner_id}\"",
@@ -46,6 +46,6 @@ locals {
   sub_prefix = "repo:${var.github_repository}"
   # Only jobs in the prod environment (owner approval): terraform apply and deploy (ADR-10).
   subject_prod = "${local.subject_url}/${local.sub_prefix}:environment:prod"
-  # Any job of this repository (same-repo pull requests): terraform plan.
-  any_job = "principalSet://iam.googleapis.com/${local.pool}/attribute.repository/${var.github_repository}"
+  # Only jobs in the plan environment (owner approves each PR run): terraform plan (ADR-10).
+  subject_plan = "${local.subject_url}/${local.sub_prefix}:environment:plan"
 }

@@ -171,7 +171,7 @@ resource "google_cloud_run_v2_service_iam_member" "iap_invoker" {
 # CI deployer for the canary smoke test (A-T24): with no user row it only reaches /healthz, /readyz.
 resource "google_iap_web_cloud_run_service_iam_member" "members" {
   for_each = merge(
-    { for e in var.iap_members : e => "user:${e}" },
+    { for e in toset(var.iap_members) : e => "user:${e}" },
     { "ci-deployer" = google_service_account.this["ci-deployer"].member },
   )
 
