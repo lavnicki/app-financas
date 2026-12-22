@@ -175,4 +175,7 @@ def test_rodada_vincula_antes_da_correcao(abrir: Abrir, esperando: Esperando) ->
     esperado = [(saude, "installment"), (saude, "user")]
     with abrir() as c:
         assert _vigente(c, jan, fev) == esperado  # antes de reconciliar de novo
+        efetivada = txs.get_transaction(c, fev)
+        assert efetivada is not None
+        assert (efetivada.status, efetivada.installment_no) == ("posted", 2)
         _reimporta(c, conta, esperado, (jan, "jan", 1), (fev, "fev", 2))

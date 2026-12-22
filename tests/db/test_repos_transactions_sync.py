@@ -81,6 +81,10 @@ def test_list_active_from(conn: psycopg.Connection, conta: uuid.UUID, as_app: As
     assert [t.id for t in got] == [dia.id, outra_tx.id]
     as_app(B)
     assert txs.list_active_from(conn, date(2026, 1, 1)) == []
+    do_b = txs.upsert_transaction(conn, _conta(conn, "item-b"), _tx("b1", date=date(2026, 11, 20)))
+    assert [t.id for t in txs.list_active_from(conn, date(2026, 1, 1))] == [do_b.id]
+    as_app(A)  # A não vê a de B
+    assert do_b.id not in {t.id for t in txs.list_active_from(conn, date(2026, 1, 1))}
 
 
 def test_auto_internal_ids(conn: psycopg.Connection, conta: uuid.UUID) -> None:
@@ -91,5 +95,8 @@ def test_auto_internal_ids(conn: psycopg.Connection, conta: uuid.UUID) -> None:
     assert txs.set_internal(conn, auto, "transfer", "auto", usuario)
     assert txs.set_internal(conn, estornada, "bill_payment", "auto", None)
     assert txs.set_internal(conn, usuario, "transfer", "user", None)
+    limpa = txs.upsert_transaction(conn, conta, _tx("l")).id
+    assert txs.set_internal(conn, limpa, "transfer", "auto", None)
+    assert txs.set_internal(conn, limpa, None, "auto", None)  # origem `auto` com a marca limpa
     txs.mark_removed(conn, conta, {"e"})
     assert txs.auto_internal_ids(conn) == {auto, estornada}

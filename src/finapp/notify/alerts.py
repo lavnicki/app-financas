@@ -67,20 +67,21 @@ def connection_errors(conn: Any, user_id: Any, sender: Sender) -> int:
 
     `user_id` é só informativo: a sessão (`app.user_id`) é quem isola os dados (RLS).
     """
-    em_erro = [c for c in connections.list_connections(conn) if c.error_since is not None]
+    em_erro = [
+        (c, c.error_since) for c in connections.list_connections(conn) if c.error_since is not None
+    ]
     if not em_erro:
         return 0
     user = users.get_current(conn)
     if user is None:
         return 0
     enviados = 0
-    for c in em_erro:
-        assert c.error_since is not None
-        chave = f"{c.id}:{c.error_since.isoformat()}"
+    for c, desde in em_erro:
+        chave = f"{c.id}:{desde.isoformat()}"
         try:
             with conn.transaction():  # savepoint: a falha desfaz só esta reserva
                 if alerts.record_alert(conn, "connection_error", chave):
-                    text = _render(c.institution, c.error_since, c.last_error)
+                    text = _render(c.institution, desde, c.last_error)
                     sender(user.email, SUBJECT_CONNECTION_ERROR, text)
                     enviados += 1
         except Exception:
