@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+import urllib.error
 from datetime import date
 from pathlib import Path
 
@@ -102,3 +103,43 @@ def test_cli_imprime_so_nome_e_tamanho(
     assert main(["backup"]) == 0
     out = capsys.readouterr().out
     assert out == "finapp backup: 2026-03-01.dump enviado (5 bytes)\n"
+
+
+class _Resp:
+    def __init__(self, corpo: bytes) -> None:
+        self._corpo = corpo
+
+    def __enter__(self) -> _Resp:
+        return self
+
+    def __exit__(self, *_a: object) -> None:
+        return None
+
+    def read(self, *_a: object) -> bytes:
+        return self._corpo
+
+
+@pytest.mark.parametrize(
+    ("efeito", "tipo"),
+    [
+        (OSError("segredo-x"), "OSError"),
+        (urllib.error.URLError("segredo-x"), "URLError"),
+        (ValueError("segredo-x"), "ValueError"),
+        (b"{}", "KeyError"),
+        (b"nao-json", "JSONDecodeError"),
+    ],
+)
+def test_falha_do_metadata_server_vira_backup_error(
+    monkeypatch: pytest.MonkeyPatch, efeito: object, tipo: str
+) -> None:
+    def falha(*_a: object, **_k: object) -> _Resp:
+        if isinstance(efeito, bytes):
+            return _Resp(efeito)
+        assert isinstance(efeito, Exception)
+        raise efeito
+
+    monkeypatch.setattr("urllib.request.urlopen", falha)
+    with pytest.raises(backup.BackupError) as info:
+        backup._metadata_token()
+    assert str(info.value) == f"token da SA indisponível ({tipo})"
+    assert "segredo-x" not in str(info.value)
