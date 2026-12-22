@@ -168,6 +168,24 @@ def test_parcela_que_sai_da_compra(conn: psycopg.Connection, conta: uuid.UUID) -
     assert _linha(conn, a3)[:2] + _linha(conn, a3)[4:] == (None, None, None, None)
 
 
+def test_installment_sai_com_anterior_ativa_e_sem_anterior(
+    conn: psycopg.Connection, conta: uuid.UUID
+) -> None:
+    mercado, outros = _cats(conn, "Mercado", "Outros")
+    a1, a2 = _parcela(conn, conta, "a1", "k", 1), _parcela(conn, conta, "a2", "k", 2)
+    a3 = _parcela(conn, conta, "a3", "k", 3)  # sem categoria anterior
+    assert txs.set_category(conn, a2, outros, "map")
+    assert purchases.correct_category(conn, a1, mercado)
+    assert _linha(conn, a2)[:2] == (mercado, "installment")
+    assert _linha(conn, a2)[4:] == (outros, "map")
+    assert _linha(conn, a3)[:2] == (mercado, "installment")
+    assert _linha(conn, a3)[4:] == (None, None)
+    assert purchases.detach_from_purchase(conn, a2)  # anterior ativa: volta a ela
+    assert _linha(conn, a2)[:2] + _linha(conn, a2)[4:] == (outros, "map", None, None)
+    assert purchases.detach_from_purchase(conn, a3)  # sem anterior: fica sem nada
+    assert _linha(conn, a3)[:2] + _linha(conn, a3)[4:] == (None, None, None, None)
+
+
 def test_vinculos_com_categoria_de_outro_usuario(conn: psycopg.Connection, as_app: AsApp) -> None:
     conn.execute("insert into users (id, email) values (%s, 'a@example.com')", (A,))
     conn.execute("insert into users (id, email) values (%s, 'b@example.com')", (B,))

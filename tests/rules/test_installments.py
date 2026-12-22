@@ -238,3 +238,13 @@ def test_project_future_chave_ambigua_com_competencias_diferentes() -> None:
             date(2026, 4, 1): Decimal("-200"),
             date(2026, 5, 1): Decimal("0"),
         }
+
+
+def test_project_future_desempata_pela_maior_competencia_de_n() -> None:
+    """Duas 2/3 da mesma chave em março e abril: a base é abril, então 0 em abril e 200 em maio."""
+    refs = [_ref("x", date(2026, 3, 1), 2, 3), _ref("x", date(2026, 4, 1), 2, 3)]
+    for ordem in _todas_as_ordens(refs):
+        assert project_future(ordem, date(2026, 4, 1), 2) == {
+            date(2026, 4, 1): Decimal("0"),
+            date(2026, 5, 1): Decimal("-200"),
+        }
