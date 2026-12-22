@@ -1,0 +1,145 @@
+name: deploy
+
+# Deploy to Cloud Run (ADR-12, F-ADR-05): migration -> canary (no traffic) -> smoke -> traffic -> sync job.
+# Runs after the ci workflow succeeds on main, or by hand; both only if quality and db are green
+# on the same SHA. Skipped until the bootstrap (A-T25) creates vars.GCP_WIF_PROVIDER.
+# Never prints tokens or secrets; the image is always referenced by digest.
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  REGION: us-east1
+  REPO: finapp
+  IMAGE: finapp
+
+jobs:
+  gate:
+    if: >-
+      vars.GCP_WIF_PROVIDER != '' && (github.event_name == 'workflow_dispatch'
+      || (github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      checks: read
+      contents: read
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+    steps:
+      - id: sha
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+      - name: quality and db green on this SHA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.sha.outputs.sha }}
+        run: |
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?per_page=100" --paginate \
+            --jq '.check_runs[] | select(.app.slug == "github-actions") | [.name, .status, .conclusion] | @tsv')
+          for job in quality db; do
+            # latest run of the job on that SHA: the last line for the name
+            line=$(printf '%s\n' "$runs" | awk -F'\t' -v j="$job" '$1 == j' | tail -n 1)
+            if [ "$(printf '%s' "$line" | cut -f2,3)" != "$(printf 'completed\tsuccess')" ]; then
+              echo "gate: job $job is not green on ${SHA::7}; no deploy"; exit 1
+            fi
+          done
+          echo "gate: quality and db green on ${SHA::7}"
+
+  deploy:
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: prod
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PROJECT: ${{ secrets.GCP_PROJECT_ID }}
+      SHA: ${{ needs.gate.outputs.sha }}
+    steps:
+      - name: Mask project id
+        run: echo "::add-mask::$PROJECT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+          persist-credentials: false
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.CI_DEPLOYER_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Build and push the image
+        run: |
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet > /dev/null 2>&1
+          image="${REGION}-docker.pkg.dev/${PROJECT}/${REPO}/${IMAGE}:${SHA}"
+          docker build -t "$image" .
+          docker push "$image" > /dev/null
+          digest=$(docker inspect --format='{{index .RepoDigests 0}}' "$image")
+          echo "IMAGE_DIGEST=$digest" >> "$GITHUB_ENV"
+          echo "build: pushed ${SHA::7}"
+      - name: Migrate
+        run: |
+          gcloud run jobs update finapp-migrate --region "$REGION" --image "$IMAGE_DIGEST" --quiet > /dev/null
+          if ! gcloud run jobs execute finapp-migrate --region "$REGION" --wait --quiet > /dev/null; then
+            echo "migrate: failed; no deploy (see the job logs in Cloud Run)"; exit 1
+          fi
+          echo "migrate: ok"
+      - name: Deploy the canary (no traffic)
+        run: |
+          gcloud run deploy finapp-web --region "$REGION" --image "$IMAGE_DIGEST" \
+            --no-traffic --tag canary --quiet > /dev/null 2>&1
+          url=$(gcloud run services describe finapp-web --region "$REGION" --format=json \
+            | python3 -c 'import json,sys; print(next(t["url"] for t in json.load(sys.stdin)["status"]["traffic"] if t.get("tag") == "canary"))')
+          echo "::add-mask::$url"
+          echo "CANARY_URL=$url" >> "$GITHUB_ENV"
+          echo "canary: deployed, no traffic"
+      # ID token of ci-deployer for IAP: audience is the OAuth client of the IAP.
+      - id: idtoken
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.CI_DEPLOYER_SA }}
+          token_format: id_token
+          id_token_audience: ${{ secrets.IAP_CLIENT_ID }}
+          id_token_include_email: true
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Smoke test the canary
+        env:
+          TOKEN: ${{ steps.idtoken.outputs.id_token }}
+        run: |
+          echo "::add-mask::$TOKEN"
+          for path in /healthz /readyz; do
+            ok=0
+            for _ in 1 2 3 4 5 6; do
+              if printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" \
+                | curl -fsS -o /dev/null --max-time 20 -K - "${CANARY_URL}${path}" > /dev/null 2>&1; then
+                ok=1; break
+              fi
+              sleep 10
+            done
+            if [ "$ok" != 1 ]; then
+              echo "smoke: $path failed on the canary; traffic not moved"; exit 1
+            fi
+            echo "smoke: $path ok"
+          done
+      - name: Move traffic to the new revision
+        run: |
+          gcloud run services update-traffic finapp-web --region "$REGION" --to-latest --quiet > /dev/null 2>&1
+          echo "traffic: finapp-web at 100% on ${SHA::7}"
+      - name: Point the sync job at the new image
+        run: |
+          gcloud run jobs update finapp-sync --region "$REGION" --image "$IMAGE_DIGEST" --quiet > /dev/null
+          echo "sync: job updated to ${SHA::7}"
