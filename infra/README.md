@@ -32,11 +32,14 @@ máquina do dono; no CI os valores vêm de secrets do GitHub (`TF_VAR_*`).
 ## Bootstrap (A-T25, feito pelo dono)
 
 1. Criar o projeto dedicado e vincular o billing.
-2. Primeiro apply com state local e a conta do dono: comentar o bloco `backend "gcs"`,
+2. No GitHub, criar o environment `prod` com revisor obrigatório (o dono) e *deployment branches*
+   restritas a `main`. O provider do WIF também recusa tokens do `prod` com `ref` diferente de
+   `refs/heads/main` (defesa em profundidade, ADR-10).
+3. Primeiro apply com state local e a conta do dono: comentar o bloco `backend "gcs"`,
    `terraform init`, `terraform apply`.
-3. Restaurar o bloco e migrar o state para o bucket criado:
+4. Restaurar o bloco e migrar o state para o bucket criado:
    `terraform init -migrate-state -backend-config="bucket=<state-bucket>"`.
-4. Daí em diante, plan no PR e apply na `main` pelo `infra.yml` (A-T23c).
+5. Daí em diante, plan no PR e apply na `main` pelo `infra.yml` (A-T23c).
 
 ## Verificação local (sem credenciais)
 

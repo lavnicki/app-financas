@@ -28,7 +28,13 @@ resource "google_iam_workload_identity_pool_provider" "github" {
   }
 
   # Numeric ids: a repository recreated with the same name, or a fork, does not match.
-  attribute_condition = "assertion.repository_id == \"${var.github_repository_id}\" && assertion.repository_owner_id == \"${var.github_owner_id}\""
+  # A token for the prod environment is only accepted from main (ADR-10): an approved prod job on
+  # another branch gets no token at all. Other jobs (PR plan) are not affected.
+  attribute_condition = join(" && ", [
+    "assertion.repository_id == \"${var.github_repository_id}\"",
+    "assertion.repository_owner_id == \"${var.github_owner_id}\"",
+    "(!assertion.sub.endsWith(\":environment:prod\") || assertion.ref == \"refs/heads/main\")",
+  ])
 }
 
 # Principals used by iam.tf (A-T23b).
