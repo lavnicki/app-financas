@@ -56,6 +56,8 @@ def test_dev_em_banco_vazio_semeia_e_nao_duplica(
     assert min(contagens["accounts"], contagens["transactions"]) > 0
     assert cli._dev_setup(db_url) == user_id  # 2ª execução
     assert {t: _count(db_url, t) for t in contagens} == contagens
+    meses = _count(db_url, "(select distinct date_trunc('month', date) from transactions) m")
+    assert meses >= 2
     assert papeis == ["finapp_sync", "finapp_sync"]
 
 
