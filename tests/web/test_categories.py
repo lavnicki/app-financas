@@ -39,7 +39,7 @@ class Banco:
             raise repo.DuplicateName(nome)
         c = repo.Category(
             id=id or uuid4(), user_id=uuid4(), name=nome, is_default=False,
-            default_key=None, merged_into=None, archived_at=None,
+            default_key="outros" if id == FALLBACK else None, merged_into=None, archived_at=None,
         )  # fmt: skip
         self.cats[c.id] = c
         return c
@@ -134,6 +134,12 @@ def test_renomear(client: TestClient, banco: Banco) -> None:
     assert _post(client, f"/categorias/{uuid4()}/renomear", name="Novo").status_code == 404
 
 
+def test_fallback_sem_botao_arquivar(client: TestClient, banco: Banco) -> None:
+    html = client.get("/categorias").text  # o 409 seria invisível com hx-boost (htmx 2)
+    assert f"/categorias/{banco.mercado}/arquivar" in html
+    assert f"/categorias/{FALLBACK}/arquivar" not in html
+
+
 def test_arquivar_e_fallback(client: TestClient, banco: Banco) -> None:
     assert _post(client, f"/categorias/{banco.comida}/arquivar").status_code == 303
     assert banco.cats[banco.comida].archived_at is not None
@@ -185,6 +191,6 @@ def test_bug_do_repositorio_nao_vira_erro_de_negocio(
 
 def test_pagina_pede_confirmacao_ao_arquivar_e_juntar(client: TestClient) -> None:
     html = client.get("/categorias").text
-    assert html.count('hx-confirm="Arquivar ') == 3
+    assert html.count('hx-confirm="Arquivar ') == 2  # o fallback não tem botão
     assert html.count('hx-confirm="Juntar ') == 3
     assert "onclick" not in html

@@ -5,7 +5,8 @@ from __future__ import annotations
 import threading
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from typing import Any
 
 import psycopg
 import pytest
@@ -17,11 +18,11 @@ D = uuid.UUID("00000000-0000-4000-8000-0000000000d7")
 
 
 @pytest.fixture
-def abrir(db_url: str, migrated: list[str]) -> Iterator[object]:
+def abrir(db_url: str, migrated: list[str]) -> Iterator[Callable[[], psycopg.Connection[Any]]]:
     with psycopg.connect(db_url, autocommit=True) as su:
         su.execute("insert into users (id, email) values (%s, 'd@example.com')", (D,))
 
-    def _abrir() -> psycopg.Connection:
+    def _abrir() -> psycopg.Connection[Any]:
         c = psycopg.connect(db_url)
         c.execute("set role finapp_app")
         c.execute("select set_config('app.user_id', %s, false)", (str(D),))
@@ -32,9 +33,10 @@ def abrir(db_url: str, migrated: list[str]) -> Iterator[object]:
         su.execute("delete from users where id = %s", (D,))
 
 
-def test_lados_opostos_serializam_pela_trava_do_usuario(db_url: str, abrir: object) -> None:
-    abrir_ = abrir  # type: ignore[assignment]
-    c1, c2 = abrir_(), abrir_()  # type: ignore[operator]
+def test_lados_opostos_serializam_pela_trava_do_usuario(
+    db_url: str, abrir: Callable[[], psycopg.Connection[Any]]
+) -> None:
+    c1, c2 = abrir(), abrir()
     try:
         item = connections.upsert_connection(c1, "item-d", None, "UPDATED")
         conta = accounts.upsert_account(c1, item.id, "acc", "checking", None, None, None, None).id

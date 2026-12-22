@@ -84,9 +84,18 @@ def test_outras_paginas_mantem_a_csp(client: TestClient) -> None:
 
 def test_item_id_vazio_da_400_generico(client: TestClient) -> None:
     for corpo in ("itemId=", "itemId=" + "x" * 201, ""):
-        r = client.post("/conexoes", content=corpo)
+        r = client.post(
+            "/conexoes",
+            content=corpo,
+            headers={"content-type": "application/x-www-form-urlencoded"},
+        )
         assert r.status_code == 400
         assert "x" * 20 not in r.text
+
+
+def test_item_id_sem_content_type_urlencoded_da_415(client: TestClient) -> None:
+    r = client.post("/conexoes", content="itemId=abc", headers={"content-type": "text/plain"})
+    assert r.status_code == 415
 
 
 def test_token_no_json_e_fora_dos_logs(
