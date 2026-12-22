@@ -42,7 +42,8 @@ Seguir o `infra/README.md`, "Bootstrap", passos 3 a 5:
 - [ ] 4.1 Projeto na região `us-east-1`. **Desligar a Data API.** Anotar o major do Postgres:
       se não for 17, ajustar o `PG_MAJOR` (`docs/backup.md`, "Versão do pg_dump").
 - [ ] 4.2 Conferir que o SHA da `main` a usar tem os jobs `quality` e `db` do CI verdes.
-- [ ] 4.3 No próprio terminal, com a URL do administrador (`postgres`) em `FINAPP_DB_URL` e a senha
+- [ ] 4.3 No próprio terminal, com a URL do administrador (`postgres`) pelo **session pooler**
+      (porta 5432 do pooler; a conexão direta do plano free é só IPv6) em `FINAPP_DB_URL` e a senha
       escolhida para o app em `FINAPP_APP_DB_PASSWORD`: `finapp migrate`. Isso cria os papéis
       (`finapp_app`, `finapp_migrator`, `finapp_sync`), as tabelas e o RLS.
 - [ ] 4.4 Senhas do `finapp_migrator` e do `finapp_sync` com `\password <papel>` no `psql`.
@@ -69,22 +70,31 @@ Seguir o `infra/README.md`, "Bootstrap", passos 3 a 5:
 Criar por último: a variável `GCP_WIF_PROVIDER` liga o `infra.yml` e o `deploy.yml`.
 
 - [ ] 7.1 Secrets nos environments `plan` e `prod`: `GCP_PROJECT_ID`, `TF_STATE_BUCKET`,
-      `TF_IAP_MEMBERS`, `TF_ALERT_EMAIL` e `TF_BILLING_ACCOUNT_ID` (vazio no padrão).
+      `TF_IAP_MEMBERS` e `TF_ALERT_EMAIL`. `TF_BILLING_ACCOUNT_ID` só se o budget for pelo
+      Terraform: no padrão, não criar (o GitHub não aceita secret vazio; ausente já vale vazio).
 - [ ] 7.2 Secret `IAP_CLIENT_ID` no environment `prod` (o client do passo 1.3).
 - [ ] 7.3 Variáveis do repositório: `TF_PLAN_SA`, `TF_APPLY_SA`, `CI_DEPLOYER_SA` (outputs
       `service_accounts`) e, por fim, `GCP_WIF_PROVIDER` (output `workload_identity_provider`).
+- [ ] 7.4 Rodar o `infra` por `workflow_dispatch` na `main` e aprovar no `prod`: o apply pelo
+      GitHub deve terminar sem mudanças (confirma o WIF e os papéis do `tf-apply`).
 
 ## 8. Primeiro deploy e o dono como usuário
 
 - [ ] 8.1 Rodar o `deploy` por `workflow_dispatch` na `main` e aprovar no environment `prod`
       (migração, canário, smoke em `/healthz` e `/readyz`, tráfego e jobs).
-- [ ] 8.2 `finapp user invite <e-mail do dono> --owner` como Cloud Run Job avulso com a
-      `db-url-migrator` (A-T30).
+- [ ] 8.2 O dono como usuário (A-T30), numa execução avulsa do job `finapp-migrate`, que já roda
+      com a `db-url-migrator` (o entrypoint da imagem é `finapp`; `--args` troca o `migrate`
+      só nesta execução): `gcloud run jobs execute finapp-migrate --region us-east1 --wait
+      --args=user,invite,<e-mail do dono>,--owner`. Depois, o e-mail entra em `iap_members`
+      (`TF_IAP_MEMBERS`) e nos *test users* do OAuth, como o comando lembra.
 
 ## 9. Verificação (critério de pronto da A-T25)
 
 - [ ] 9.1 Pelo celular, abrir o app, passar pelo IAP e ver a tela Início vazia.
-- [ ] 9.2 `/readyz` responde 200.
+- [ ] 9.2 `/readyz` responde 200: o smoke do `deploy` (8.1) já confere `/healthz` e `/readyz` na
+      revisão nova; para conferir depois, `curl` com o token de
+      `gcloud auth print-identity-token --audiences=<client id do IAP>` (sem token, o IAP devolve
+      302 ou 401).
 - [ ] 9.3 Executar o job `finapp-sync` uma vez: termina com sucesso, sem conexões.
 - [ ] 9.4 Executar o job `finapp-backup` uma vez e conferir o dump no bucket. Validar a
       restauração no Supabase num projeto descartável (`docs/backup.md`, issue #258).
