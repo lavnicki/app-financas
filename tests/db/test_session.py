@@ -17,9 +17,9 @@ A = uuid.UUID("00000000-0000-4000-8000-00000000000a")
 B = uuid.UUID("00000000-0000-4000-8000-00000000000b")
 
 
-@pytest.fixture(scope="module", autouse=True)
-def pool_do_app(db_url: str, migrated: list[str]) -> Iterator[None]:
-    """Dois usuários com uma conexão cada; pool de UMA conexão logada num papel temporário.
+@pytest.fixture(scope="module")
+def conninfo_do_app(db_url: str, migrated: list[str]) -> Iterator[str]:
+    """Dois usuários com uma conexão cada; papel temporário de login para o pool.
 
     O papel é membro de `finapp_app` e `NOBYPASSRLS`: enxerga o banco como o app. Os papéis
     compartilhados da instância (`finapp_app` inclusive) não são alterados.
@@ -39,13 +39,21 @@ def pool_do_app(db_url: str, migrated: list[str]) -> Iterator[None]:
             )
         )
     partes = conninfo_to_dict(db_url) | {"user": papel, "password": senha}
-    init_pool(make_conninfo(**partes), min_size=1, max_size=1)
+    try:
+        yield make_conninfo(**partes)
+    finally:
+        with psycopg.connect(db_url, autocommit=True) as c:
+            c.execute(sql.SQL("drop role {}").format(sql.Identifier(papel)))
+
+
+@pytest.fixture(autouse=True)
+def pool_do_app(conninfo_do_app: str) -> Iterator[None]:
+    """Pool de UMA conexão por teste: quem troca ou fecha o pool não afeta os demais."""
+    init_pool(conninfo_do_app, min_size=1, max_size=1)
     try:
         yield
     finally:
         close_pool()
-        with psycopg.connect(db_url, autocommit=True) as c:
-            c.execute(sql.SQL("drop role {}").format(sql.Identifier(papel)))
 
 
 def _itens(conn: psycopg.Connection) -> list[str]:
@@ -170,6 +178,10 @@ def test_local_role_aplica_papel_e_rls(db_url: str) -> None:
         with user_session(A) as conn:
             assert conn.execute("select current_user").fetchone() == ("finapp_app",)
             assert _itens(conn) == ["item-a"]
+        # `system_session` também cai no papel do app: sem privilégio administrativo do Compose.
+        with system_session() as conn:
+            assert conn.execute("select current_user").fetchone() == ("finapp_app",)
+            assert conn.execute("select count(*) from connections").fetchone() == (0,)
         with pytest.raises(ValueError, match="local_role"):
             init_pool(db_url, local_role="postgres")  # type: ignore[arg-type]
     finally:

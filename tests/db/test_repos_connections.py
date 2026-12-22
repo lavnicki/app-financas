@@ -28,10 +28,11 @@ def dois_usuarios(conn: psycopg.Connection) -> None:
 def test_upsert_da_conexao_nao_duplica(conn: psycopg.Connection, as_app: AsApp) -> None:
     as_app(A)
     c1 = connections.upsert_connection(conn, "item-1", "Banco X", "UPDATED")
-    assert connections.mark_success(conn, c1.id, T0, T0)
+    sucesso, do_provedor = T0 + timedelta(hours=1), T0 - timedelta(days=1)
+    assert connections.mark_success(conn, c1.id, sucesso, do_provedor)
     # Recadastrar não adianta a data importada (senão a próxima rodada pularia o item).
     c2 = connections.upsert_connection(conn, "item-1", "Banco Y", "OUTDATED")
-    assert (c2.id, c2.provider_updated_at) == (c1.id, T0)
+    assert (c2.id, c2.provider_updated_at, c2.last_success_at) == (c1.id, do_provedor, sucesso)
     assert (c2.user_id, c2.institution, c2.status) == (A, "Banco Y", "OUTDATED")
     assert [c.id for c in connections.list_connections(conn)] == [c1.id]
     # Outro usuário pode ter o mesmo item: a chave é (usuário, item).
@@ -84,11 +85,22 @@ def test_upsert_da_camada_bruta(conn: psycopg.Connection, as_app: AsApp) -> None
     as_app(A)
     c = connections.upsert_connection(conn, "item-r", None, "UPDATED")
     raw.upsert_raw(conn, c.id, "transaction", "tx-1", {"amount": "-10.00"})
+    inicial = conn.execute("select id, fetched_at from raw_records").fetchall()
+    assert len(inicial) == 1
+    id0 = inicial[0][0]
+    passado = T0 - timedelta(days=30)
+    conn.execute("update raw_records set fetched_at = %s where id = %s", (passado, id0))
     raw.upsert_raw(conn, c.id, "transaction", "tx-1", {"amount": "-12.00"})
-    rows = conn.execute("select user_id, payload from raw_records").fetchall()
-    assert rows == [(A, {"amount": "-12.00"})]
+    rows = conn.execute("select id, user_id, payload, fetched_at from raw_records").fetchall()
+    assert [(r[0], r[1], r[2]) for r in rows] == [(id0, A, {"amount": "-12.00"})]
+    assert rows[0][3] > passado
     as_app(B)
     assert conn.execute("select count(*) from raw_records").fetchone() == (0,)
     # B não grava na conexão de A (a FK composta exige o mesmo usuário).
-    with pytest.raises(psycopg.errors.ForeignKeyViolation):
+    with pytest.raises(psycopg.errors.ForeignKeyViolation), conn.transaction():
         raw.upsert_raw(conn, c.id, "transaction", "tx-2", {})
+    # B também não regrava o `tx-1` de A pelo `on conflict do update`: o RLS rejeita.
+    with pytest.raises(psycopg.errors.Error), conn.transaction():
+        raw.upsert_raw(conn, c.id, "transaction", "tx-1", {"amount": "-99.00"})
+    as_app(A)
+    assert conn.execute("select payload from raw_records").fetchall() == [({"amount": "-12.00"},)]
