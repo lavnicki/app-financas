@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from finapp import __version__
 from finapp.cli import COMMANDS, main
-from finapp.config import Settings, get_settings
+from finapp.config import REPO_CONFIG_DIR, Settings, config_dir, get_settings
 
 
 def _limpa_ambiente(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -34,7 +34,7 @@ def test_settings_defaults_com_db_url(monkeypatch: pytest.MonkeyPatch) -> None:
     _limpa_ambiente(monkeypatch)
     monkeypatch.setenv("FINAPP_DB_URL", "postgresql://finapp:finapp@localhost:5433/finapp")
     settings = Settings()
-    assert settings.env == "dev"
+    assert settings.env == "prod"  # fail-closed (#133): `dev` só se definido
     assert settings.pluggy_client_id is None
     assert settings.pluggy_client_secret is None
     assert settings.resend_api_key is None
@@ -183,3 +183,28 @@ def test_report_imprime_m1_m2_e_so_a_fatura_divergente(
     assert "diff R$ -265,44" in saida
     assert f"NF10: fatura {falta} diverge em R$ 265,44" in saida
     assert str(ok) not in saida
+
+
+def test_config_dir_padrao_e_o_do_repositorio(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("FINAPP_CONFIG_DIR", raising=False)
+    assert config_dir() == REPO_CONFIG_DIR
+    assert (config_dir() / "default_categories.yaml").is_file()
+
+
+def test_config_dir_do_ambiente(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Na imagem o pacote fica em site-packages: deps e seed leem os YAML de `FINAPP_CONFIG_DIR`."""
+    from finapp.sync import seed
+    from finapp.web import deps
+
+    (tmp_path / "default_categories.yaml").write_text("x: Xis\n", encoding="utf-8")
+    (tmp_path / "merchant_prefixes.yaml").write_text("- 'PG *'\n", encoding="utf-8")
+    monkeypatch.setenv("FINAPP_CONFIG_DIR", str(tmp_path))
+    deps.default_categories.cache_clear()
+    seed._yaml.cache_clear()
+    try:
+        assert config_dir() == tmp_path
+        assert deps.default_categories() == {"x": "Xis"}
+        assert seed._yaml("merchant_prefixes.yaml") == ["PG *"]
+    finally:
+        deps.default_categories.cache_clear()
+        seed._yaml.cache_clear()

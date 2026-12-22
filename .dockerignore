@@ -1,5 +1,5 @@
 # Segredos e configuração local: nunca vão para a imagem (só o modelo .env.example).
-.env*
+**/.env*
 !.env.example
 
 # Dados reais e exportações do formato do provedor.

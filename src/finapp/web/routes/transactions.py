@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from datetime import date
 from typing import Annotated, Any
-from urllib.parse import parse_qs
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -18,6 +17,7 @@ from finapp.db.repos import categories, purchases, rules, transactions
 from finapp.db.repos.transactions import Transaction
 from finapp.rules.categorize import reapply, rule_from_correction
 from finapp.web.deps import db_session, templates
+from finapp.web.forms import _form
 
 router = APIRouter()
 Conn = Annotated[Any, Depends(db_session)]
@@ -49,12 +49,6 @@ def ver(id: UUID, request: Request, conn: Conn) -> Response:
 @router.get("/tx/{id}/categoria", response_class=HTMLResponse)
 def editar(id: UUID, request: Request, conn: Conn) -> Response:
     return _linha(request, conn, _achar(conn, id), editar=True)
-
-
-async def _form(request: Request) -> dict[str, str]:
-    """Dependência assíncrona: a rota fica `def` (repositório síncrono) e só recebe o dict."""
-    dados = parse_qs((await request.body()).decode("utf-8", "replace"), max_num_fields=20)
-    return {k: v[0] for k, v in dados.items()}
 
 
 @router.post("/tx/{id}/categoria", response_class=HTMLResponse)

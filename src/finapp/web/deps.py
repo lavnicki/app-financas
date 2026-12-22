@@ -14,13 +14,12 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
-from finapp.config import Settings, get_settings
+from finapp.config import Settings, config_dir, get_settings
 from finapp.db import system_session, user_session
 from finapp.db.repos import categories, users
 from finapp.web.auth import AuthError, request_email
 
 WEB_DIR = Path(__file__).resolve().parent
-DEFAULT_CATEGORIES = WEB_DIR.parents[2] / "config" / "default_categories.yaml"
 # Autoescape sempre ligado (ADR-08): dado do usuário nunca entra como HTML.
 _env = jinja2.Environment(loader=jinja2.FileSystemLoader(WEB_DIR / "templates"), autoescape=True)
 templates = Jinja2Templates(env=_env)
@@ -38,7 +37,7 @@ def app_settings() -> Settings:
 @cache
 def default_categories() -> dict[str, str]:
     """Chave → nome, de `config/default_categories.yaml` (A-T12)."""
-    dados = yaml.safe_load(DEFAULT_CATEGORIES.read_text(encoding="utf-8"))
+    dados = yaml.safe_load((config_dir() / "default_categories.yaml").read_text(encoding="utf-8"))
     return {str(chave): str(nome) for chave, nome in dados.items()}
 
 
