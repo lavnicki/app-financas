@@ -126,8 +126,8 @@ def _report(args: argparse.Namespace) -> int:
 
     from finapp.db import close_pool, init_pool, system_session, user_session
     from finapp.db.repos import users as users_repo
+    from finapp.web.format import brl
     from finapp.web.routes.report import build_report
-    from finapp.web.routes.spending import _brl
 
     try:
         month = date(int(args.month[:4]), int(args.month[5:7]), 1)
@@ -157,11 +157,11 @@ def _report(args: argparse.Namespace) -> int:
     taxa = "sem dados" if rep.correction_rate is None else f"{rep.correction_rate * 100:.0f}%"
     print(f"M1 (correção, meta <= 10%): {taxa}")
     m2 = rep.m2
-    app, extratos, diff = (_brl(v) for v in (m2.app_side, m2.statement_side, m2.diff))
+    app, extratos, diff = (brl(v) for v in (m2.app_side, m2.statement_side, m2.diff))
     print(f"M2 (app {app} x extratos {extratos}, meta diff 0): diff {diff}")
     for c in rep.reconciliation:
         if c.diff != 0:
-            print(f"NF10: fatura {c.bill_id} diverge em {_brl(c.diff)}")
+            print(f"NF10: fatura {c.bill_id} diverge em {brl(c.diff)}")
     return 0
 
 

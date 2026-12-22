@@ -14,13 +14,11 @@ from finapp.db.repos import accounts, transactions
 from finapp.db.repos.transactions import Transaction
 from finapp.rules.report import MonthReport, ReportBill, ReportTx, month_report
 from finapp.web.deps import db_session, templates
-from finapp.web.routes.spending import _brl, _mes
+from finapp.web.format import mes_de
 
 router = APIRouter()
 MES_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 META_M1 = 10  # % de transações corrigidas, no máximo
-
-templates.env.filters["brl"] = _brl  # o mesmo formato da tela Gastos
 
 
 def _meses_ao_redor(mes: date) -> list[date]:
@@ -37,7 +35,8 @@ def build_report(conn: Any, month: date) -> MonthReport:
         if a.kind == "credit_card"
         for b in accounts.list_bills(conn, a.id)
     ]
-    # `list_month` já cobre o mês e os vizinhos; as linhas das faturas vêm por `bill_id`.
+    # o laço sobre `_meses_ao_redor` traz o mês e os dois vizinhos;
+    # as linhas das faturas vêm por `bill_id`.
     por_id: dict[UUID, Transaction] = {}
     for m in _meses_ao_redor(month):
         por_id.update({t.id: t for t in transactions.list_month(conn, m)})
@@ -72,7 +71,7 @@ def relatorio(
 ) -> Response:
     if mes is not None and not MES_RE.fullmatch(mes):
         raise HTTPException(status_code=400, detail="mês inválido (use AAAA-MM)")
-    month = _mes(mes)
+    month = mes_de(mes)
     rep = build_report(conn, month)
     taxa = None if rep.correction_rate is None else rep.correction_rate * 100
     ctx = {
