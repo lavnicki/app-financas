@@ -286,3 +286,18 @@ def test_internal_so_roda_com_alguma_conexao_bem_sucedida(
     p.fail.clear()
     run(p, D0, now=_now(D0))
     assert chamadas == [1]
+
+
+def test_internal_nao_roda_quando_todas_as_conexoes_foram_puladas(
+    adm: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _user(adm, "i1")
+    p = Scripted()
+    p.updated["i1"] = T1
+    p.account("i1", "chk")
+    chamadas: list[int] = []
+    monkeypatch.setattr(runner.internal, "sync_internal", lambda conn: chamadas.append(1))
+    run(p, D0, now=_now(D0))
+    assert chamadas == [1]  # a 1ª rodada importa
+    assert run(p, D0, now=_now(D0)).connections_skipped == 1
+    assert chamadas == [1]  # a 2ª só pulou: nada mudou

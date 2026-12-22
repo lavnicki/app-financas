@@ -110,7 +110,6 @@ def run(
         run_id = sync_runs.start_run(conn)
         user_ids = users.sync_user_ids(conn)
     _log.info("rodada iniciada", extra={"event": "sync.start", "run_id": run_id})
-    antes = replace(stats)
     try:
         for user_id in user_ids:
             antes = replace(stats)  # um erro fora do savepoint desfaz a transação do usuário
@@ -144,7 +143,7 @@ def _restore(stats: RunStats, antes: RunStats) -> None:
 
 
 def _sync_user(ctx: Ctx, only: UUID | None) -> None:
-    sucessos = 0
+    ok_antes = ctx.stats.connections_ok
     for c in connections.list_connections(ctx.conn):
         if only is not None and c.id != only:
             continue
@@ -157,11 +156,9 @@ def _sync_user(ctx: Ctx, only: UUID | None) -> None:
             _log.warning("conexão falhou", extra={"event": "sync.connection", "status": "error"})
             ok = False
             connections.mark_error(ctx.conn, c.id, ERROR_SYNC, ctx.now)
-        if ok:
-            sucessos += 1
-        else:
+        if not ok:
             ctx.stats.connections_error += 1
-    if sucessos:  # sem sucesso nada mudou: evita ler o histórico inteiro à toa
+    if ctx.stats.connections_ok > ok_antes:  # só pulou ou falhou: nada mudou, evita ler tudo
         internal.sync_internal(ctx.conn)  # A-T13i: com tudo de todas as conexões já gravado
 
 
