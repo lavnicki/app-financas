@@ -17,9 +17,9 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 import finapp.web.main as main
 from finapp.config import Settings
-from finapp.db import close_pool, init_pool, user_session
+from finapp.db import close_pool, init_pool, system_session, user_session
 from finapp.db.migrate import MIGRATIONS_DIR, apply
-from finapp.db.repos import accounts, connections
+from finapp.db.repos import accounts, connections, users
 from finapp.web import deps
 from finapp.web.routes import home
 
@@ -58,7 +58,8 @@ class Mundo:
         self.user = uuid.uuid4()
         with psycopg.connect(url, autocommit=True) as c:
             c.execute(
-                "insert into users (id, email) values (%s, %s)", (self.user, f"{self.user}@x.org")
+                "insert into users (id, email) values (%s, %s)",
+                (self.user, f"{self.user}@example.com"),
             )
         main.app.dependency_overrides[deps.app_settings] = lambda: Settings(env="test", db_url=url)  # type: ignore[arg-type]
         main.app.dependency_overrides[deps.current_user] = lambda: deps.CurrentUser(id=self.user)
@@ -74,9 +75,10 @@ class Mundo:
     def conexao(self, nome: str = "Banco Exemplo", erro: bool = False) -> uuid.UUID:
         def _f(conn: Any) -> uuid.UUID:
             c = connections.upsert_connection(conn, f"item-{uuid.uuid4()}", nome, "UPDATED")
-            connections.mark_success(conn, c.id, NOW - timedelta(hours=1), None)
-            if erro:
+            if erro:  # falhou já na 1ª sincronização: `last_success_at` nulo
                 connections.mark_error(conn, c.id, "falhou", NOW - timedelta(days=1))
+            else:
+                connections.mark_success(conn, c.id, NOW - timedelta(hours=1), None)
             return c.id
 
         return self.db(_f)  # type: ignore[no-any-return]
@@ -125,6 +127,7 @@ def test_dados_desde_diferente_por_conta(mundo: Mundo) -> None:
 
 def test_aviso_de_conexao_que_falhou_na_primeira_sincronizacao(mundo: Mundo) -> None:
     ruim = mundo.conexao("Banco Ruim", erro=True)
+    assert mundo.db(lambda c: connections.list_connections(c))[-1].last_success_at is None
     mundo.ver("Banco Ruim", "16/12/2026", 'href="/conexoes"', "inclui dado desatualizado")
     mundo.db(lambda conn: connections.mark_success(conn, ruim, NOW, None))
     mundo.ver(nao=("Banco Ruim", "desatualizado"))
@@ -187,6 +190,38 @@ def test_conta_real_presente_cujo_emprestimo_deixa_de_vir(mundo: Mundo) -> None:
 def test_cartao_deixa_de_ser_listado_e_volta(mundo: Mundo) -> None:
     mundo.conta("cartao", "credit_card", "Cartão", "200.00")
     mundo.db(lambda conn: accounts.mark_missing_accounts(conn, mundo.c, {"cc"}))
-    mundo.ver(PARCIAL, "Cartão: não listada desde", "R$ 1.000,00")
+    hoje = mundo.db(lambda c: c.execute("select (now() at time zone 'America/Sao_Paulo')::date"))
+    desde = hoje.fetchone()[0].strftime("%d/%m/%Y")  # type: ignore[index]
+    texto = mundo.ver(PARCIAL, "Cartão: não listada desde", "R$ 1.000,00")
+    assert f"não listada desde {desde}" in texto  # na conta e na lista do que falta
+    assert texto.count(f"não listada desde {desde}") >= 2
+    assert "R$ 200,00" not in texto  # o saldo antigo some da linha da conta
     mundo.conta("cartao", "credit_card", "Cartão", "200.00")
     mundo.ver("R$ 800,00", nao=(PARCIAL,))
+
+
+def test_datas_em_sao_paulo_e_dois_emprestimos_sem_valor_se_distinguem(mundo: Mundo) -> None:
+    mundo.db(
+        lambda c: c.execute(
+            "update accounts set balance_at = %s", (datetime(2026, 12, 17, 2, 30, tzinfo=UTC),)
+        )
+    )
+    mundo.ver("atualizado em 16/12/2026 23:30")  # 02:30 UTC é 23:30 de 16/12 em Brasília
+    real = mundo.conta("fin", "loan", "Financiamento", None)
+    mundo.emprestimo(real, "L1", None)
+    mundo.emprestimo(real, "L2", None)
+    mundo.ver("Financiamento (L1): valor não informado", "Financiamento (L2): valor não informado")
+
+
+def test_aviso_de_erro_usa_a_data_de_sao_paulo(mundo: Mundo) -> None:
+    def _erro(conn: Any) -> None:
+        c = connections.upsert_connection(conn, "item-tz", "Banco TZ", "UPDATED")
+        connections.mark_error(conn, c.id, "falhou", datetime(2026, 12, 17, 1, 0, tzinfo=UTC))
+
+    mundo.db(_erro)
+    mundo.ver("falhou em 16/12/2026", nao=("falhou em 17/12/2026",))
+
+
+def test_login_acha_o_convidado_sem_diferenca_de_caixa(mundo: Mundo) -> None:
+    with system_session() as conn:
+        assert users.id_by_email(conn, f"{mundo.user}@example.com".upper()) == mundo.user

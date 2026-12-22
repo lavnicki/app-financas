@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import importlib
+import logging
 import pkgutil
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, Depends, FastAPI, Request, Response
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from finapp.db import DatabaseError, close_pool, init_pool, system_session
@@ -16,8 +17,11 @@ from finapp.web import routes
 from finapp.web.csrf import csrf_middleware
 from finapp.web.deps import WEB_DIR, app_settings, current_user
 
+logger = logging.getLogger(__name__)
 SECURITY_HEADERS = {
-    "Content-Security-Policy": "default-src 'self'; base-uri 'self'; frame-ancestors 'none'",
+    "Content-Security-Policy": (
+        "default-src 'self'; img-src 'self' data:; base-uri 'self'; frame-ancestors 'none'"
+    ),  # `data:` é dos ícones do Pico.css (seta do select, marca do checkbox); sem `unsafe-*`
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "same-origin",
 }
@@ -41,7 +45,11 @@ async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
 async def _security_headers(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
-    response = await call_next(request)
+    try:
+        response = await call_next(request)
+    except Exception as exc:  # senão o 500 sairia do ServerErrorMiddleware, sem cabeçalhos
+        logger.error("erro não tratado: %s", type(exc).__name__)
+        response = PlainTextResponse("Erro interno", status_code=500)
     response.headers.update(SECURITY_HEADERS)
     if nonce := getattr(request.state, "csp_nonce", None):  # só a página do Pluggy Connect
         response.headers["Content-Security-Policy"] = _csp_conexoes(nonce)

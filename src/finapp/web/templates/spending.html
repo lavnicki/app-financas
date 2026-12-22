@@ -40,7 +40,7 @@
   <tbody>
   {% for d in deltas %}
     <tr><td>{{ nome(d.category_id) }}</td><td>{{ d.a | brl }}</td><td>{{ d.b | brl }}</td>
-      <td>{{ d.change | brl }}{% if d.pct is not none %} ({{ "%.0f"|format(d.pct) }}%){% endif %}</td></tr>
+      <td>{{ d.change | brl_sinal }}{% if d.pct is not none %} ({{ "%.0f"|format(d.pct) }}%){% endif %}</td></tr>
   {% endfor %}
   </tbody>
 </table>

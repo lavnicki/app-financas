@@ -28,12 +28,26 @@ def test_healthz_cabecalhos_e_raiz() -> None:
     assert (r.status_code, r.json()) == (200, {"status": "ok"})
     assert r.headers["content-security-policy"].startswith("default-src 'self'")
     assert "unsafe" not in r.headers["content-security-policy"]
+    assert "img-src 'self' data:" in r.headers["content-security-policy"]  # ícones do Pico.css
     assert r.headers["x-content-type-options"] == "nosniff"
     assert r.headers["referrer-policy"] == "same-origin"
     r = client.get("/", follow_redirects=False)
     assert (r.status_code, r.headers["location"]) == (303, "/inicio")
     for arquivo in ("pico-2.1.1.min.css", "htmx-2.0.11.min.js", "chart-4.6.3.umd.min.js"):
         assert client.get(f"/static/{arquivo}").status_code == 200
+
+
+def test_erro_nao_tratado_sai_como_500_generico_com_cabecalhos() -> None:
+    app = main.create_app()
+
+    @app.get("/explode")
+    def explode() -> None:
+        raise ValueError("dado sensível 123")
+
+    r = TestClient(app).get("/explode")
+    assert (r.status_code, r.text) == (500, "Erro interno")  # sem vazar a mensagem
+    assert "img-src 'self' data:" in r.headers["content-security-policy"]
+    assert r.headers["x-content-type-options"] == "nosniff"
 
 
 @pytest.mark.parametrize(

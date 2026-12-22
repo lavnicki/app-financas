@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Annotated, Any
@@ -11,6 +12,7 @@ from fastapi.responses import HTMLResponse
 
 from finapp.db.repos import accounts, connections
 from finapp.rules.networth import NetWorthItem, is_stale, net_worth
+from finapp.web import format as fmt
 from finapp.web.deps import db_session, templates
 
 router = APIRouter()
@@ -19,11 +21,6 @@ LOAN_PREFIX = "loan:"  # conta sintética criada para um empréstimo sem conta (
 
 def _now() -> datetime:
     return datetime.now(UTC)
-
-
-def brl(valor: Decimal | None) -> str:
-    texto = f"{valor:,.2f}".translate(str.maketrans(",.", ".,")) if valor is not None else None
-    return f"R$ {texto}" if texto else "não informado"
 
 
 def build_items(
@@ -42,7 +39,7 @@ def build_items(
         itens.append(
             NetWorthItem(kind=kind, amount=valor, name=nome, missing_since=ausente, **dados)
         )
-        linhas.append({"c": c, "nome": nome, "tipo": kind, "valor": valor})
+        linhas.append({"c": c, "nome": nome, "tipo": kind, "valor": valor, "ausente": ausente})
 
     for c in contas:
         nome = c.name or c.provider_account_id
@@ -51,9 +48,13 @@ def build_items(
             add(c, c.kind, c.balance, nome)
         elif real and c.missing_since is None and c.id not in com_emprestimo:
             add(c, "loan", None, nome)  # financiamento sem empréstimo: dívida desconhecida
+    por_conta = Counter(e.account_id for e in atuais)
     for e in atuais:
         if (dona := por_id.get(e.account_id)) is not None:
-            add(dona, "loan", e.outstanding, dona.name or "Financiamento")
+            nome = dona.name or dona.provider_account_id  # o mesmo fallback das contas
+            if por_conta[e.account_id] > 1:  # dois empréstimos na conta: o id os distingue
+                nome = f"{nome} ({e.provider_loan_id})"
+            add(dona, "loan", e.outstanding, nome)
     return itens, linhas
 
 
@@ -69,6 +70,8 @@ def inicio(request: Request, conn: Annotated[Any, Depends(db_session)]) -> HTMLR
     for linha in linhas:
         c = linha["c"]
         cartao = c.kind == "credit_card" and c.missing_since is None
-        linha["proxima"] = accounts.next_bill(conn, c.id, now.date()) if cartao else None
-    ctx = {"nw": nw, "stale": stale, "linhas": linhas, "com_erro": com_erro, "brl": brl}
+        linha["proxima"] = (
+            accounts.next_bill(conn, c.id, now.astimezone(fmt.FUSO).date()) if cartao else None
+        )
+    ctx = {"nw": nw, "stale": stale, "linhas": linhas, "com_erro": com_erro, "brl": fmt.brl}
     return templates.TemplateResponse(request, "home.html", ctx)
