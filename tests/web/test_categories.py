@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -198,11 +197,28 @@ def test_pagina_pede_confirmacao_ao_arquivar_e_juntar(client: TestClient) -> Non
     assert "onclick" not in html
 
 
-def test_htmx_troca_404_409_422_em_vez_de_ficar_mudo(client: TestClient) -> None:
+def test_juntar_invalido_mostra_a_mensagem_na_pagina(client: TestClient, banco: Banco) -> None:
+    """Form comum (sem hx-boost): o 422 volta como HTML com a mensagem visível."""
+    r = _post(client, f"/categorias/{banco.mercado}/juntar", destino=str(uuid4()))
+    assert r.status_code == 422
+    assert "Escolha uma categoria de destino ativa e diferente da origem." in r.text
+    assert "<h1>" in r.text  # a página inteira, não um fragmento nem JSON
+
+
+def test_arquivar_inexistente_mostra_a_mensagem_na_pagina(client: TestClient) -> None:
+    r = _post(client, f"/categorias/{uuid4()}/arquivar")
+    assert r.status_code == 404
+    assert "Categoria não encontrada." in r.text
+    assert "<h1>" in r.text
+
+
+def test_juntar_e_arquivar_sem_hx_boost_e_base_sem_response_handling(client: TestClient) -> None:
     html = client.get("/categorias").text
-    cfg = json.loads(re.search(r"name=\"htmx-config\" content='([^']+)'", html).group(1))  # type: ignore[union-attr]
-    trocam = {r["code"] for r in cfg["responseHandling"] if r["swap"]}
-    assert "404|409|422" in trocam
+    forms = re.findall(r"<form [^>]*/(?:juntar|arquivar)\"[^>]*>", html)
+    assert len(forms) == 5  # 3 Juntar + 2 Arquivar (o fallback não tem Arquivar)
+    assert all('hx-boost="false"' in f for f in forms)
+    assert 'hx-boost="true"' not in html
+    assert "responseHandling" not in html
 
 
 def test_fallback_vem_da_constante_do_repositorio(

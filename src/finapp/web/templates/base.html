@@ -4,8 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   {# A CSP bloqueia o <style> que o HTMX injetaria: o indicador vem do app.css. #}
-  {# 404/409/422 chegam como a página com a mensagem: sem isto o htmx 2 descarta a resposta (tela muda). #}
-  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "responseHandling": [{"code": "204", "swap": false}, {"code": "[23]..", "swap": true}, {"code": "404|409|422", "swap": true, "error": true}, {"code": "[45]..", "swap": false, "error": true}]}'>
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false}'>
   <title>{% block title %}finapp{% endblock %}</title>
   <link rel="stylesheet" href="/static/pico-2.1.1.min.css">
   <link rel="stylesheet" href="/static/app.css">
