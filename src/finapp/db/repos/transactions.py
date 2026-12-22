@@ -15,6 +15,8 @@ from psycopg import Connection
 from psycopg.rows import class_row
 from pydantic import BaseModel
 
+from finapp.db.repos import categories
+
 Status = Literal["pending", "posted"]
 # `installment`: herdada de outra parcela da compra (protegida, mas não é correção: M1).
 CategorySource = Literal["map", "rule", "user", "default", "installment"]
@@ -162,9 +164,7 @@ def undo_internal(conn: Connection[Any], tx_id: UUID) -> bool:
     Toma a trava do usuário antes de ler o par (a mesma de `lock_categorization`): dois pedidos
     para lados opostos do mesmo par não travam as linhas em ordem inversa (deadlock); o segundo
     espera, relê o par já desfeito e só toca a própria linha. `False` se não é do usuário."""
-    conn.execute(
-        "select pg_advisory_xact_lock(hashtextextended(current_setting('app.user_id'), 0))"
-    )
+    categories.lock_categorization(conn)
     row = conn.execute(
         "select internal_pair_id from transactions where id = %s", (tx_id,)
     ).fetchone()

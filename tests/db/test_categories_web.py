@@ -55,7 +55,9 @@ def test_nome_repetido_sem_caixa_e_409_e_a_sessao_continua(web: str) -> None:
     assert _nomes(web) == ["Hobby", "Oficina"]
     # Renomear para um nome existente também é 409 e não deixa efeito.
     with psycopg.connect(web) as c:
-        id_viagem = c.execute("select id from categories where name = 'Oficina'").fetchone()[0]  # type: ignore[index]
-    assert _post(client, f"/categorias/{id_viagem}/renomear", name="hobby").status_code == 409
-    assert _post(client, f"/categorias/{id_viagem}/renomear", name="Passeio").status_code == 303
+        id_oficina = c.execute(
+            "select id from categories where name = 'Oficina' and user_id = %s", (USER,)
+        ).fetchone()[0]  # type: ignore[index]
+    assert _post(client, f"/categorias/{id_oficina}/renomear", name="hobby").status_code == 409
+    assert _post(client, f"/categorias/{id_oficina}/renomear", name="Passeio").status_code == 303
     assert _nomes(web) == ["Hobby", "Passeio"]

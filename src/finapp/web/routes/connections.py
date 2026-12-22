@@ -21,7 +21,7 @@ from finapp.web.forms import form_reader
 
 router = APIRouter()
 Conn = Annotated[Any, Depends(db_session)]
-_form = form_reader(10)
+_form = form_reader(10, exigir_tipo=True)
 User = Annotated[CurrentUser, Depends(current_user)]
 _GENERICO = {
     400: "Requisição inválida.",

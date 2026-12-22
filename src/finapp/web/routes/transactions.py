@@ -83,8 +83,8 @@ def corrigir(
     return _linha(request, conn, _achar(conn, id))
 
 
-@router.post("/tx/{id}/interna/desfazer", response_class=HTMLResponse)
-def desfazer(id: UUID, request: Request, conn: Conn) -> Response:
+@router.post("/tx/{id}/interna/desfazer")
+def desfazer(id: UUID, conn: Conn) -> Response:
     with conn.transaction():
         if not transactions.undo_internal(conn, id):  # o RLS esconde a de outro usuário
             raise HTTPException(404, "transação não encontrada")

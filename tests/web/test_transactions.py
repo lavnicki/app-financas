@@ -211,5 +211,6 @@ def test_botoes_nas_listas_e_desfazer_par(client: TestClient, db: psycopg.Connec
                         " where id in (%s, %s)", (saida, entrada)).fetchall()  # fmt: skip
     assert linhas == [(None, "user", None)] * 2
     rev = client.get("/gastos?revisar=internas&mes=2026-12").text  # o que o refresh mostra
+    # (o banco já desfazia os dois lados; quem guarda a lista velha é só o HX-Refresh acima)
     assert "interna/desfazer" not in rev  # nem a linha clicada nem o outro lado do par
     assert 'id="total">R$ 340,00<' in client.get("/gastos?mes=2026-12").text  # o débito volta

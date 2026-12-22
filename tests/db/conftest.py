@@ -64,6 +64,8 @@ def as_app(conn: psycopg.Connection) -> Callable[[uuid.UUID | None], None]:
     """Troca a transação para o papel `finapp_app`, com `app.user_id` opcional."""
 
     def _as_app(user_id: uuid.UUID | None) -> None:
+        conn.execute("reset role")  # `as_app` pode ser chamado de novo já como `finapp_app`
+        conn.execute("set local lc_messages = 'C'")  # texto estável das mensagens de RLS
         conn.execute("set local role finapp_app")
         if user_id is not None:
             conn.execute("select set_config('app.user_id', %s, true)", [str(user_id)])

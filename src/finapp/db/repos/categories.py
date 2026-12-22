@@ -112,7 +112,7 @@ def create_category(conn: Connection[Any], name: str) -> Category:
                 (name,),
             ).fetchone()
         except UniqueViolation as exc:
-            raise DuplicateName(name) from exc
+            raise DuplicateName("nome de categoria repetido") from exc
     assert row is not None
     return row
 
@@ -121,7 +121,7 @@ def rename_category(conn: Connection[Any], id: UUID, name: str) -> bool:
     try:
         cur = conn.execute("update categories set name = %s where id = %s", (name, id))
     except UniqueViolation as exc:
-        raise DuplicateName(name) from exc
+        raise DuplicateName("nome de categoria repetido") from exc
     return cur.rowcount == 1
 
 
