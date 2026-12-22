@@ -19,6 +19,7 @@ from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict
 
 from finapp import backup
+from finapp.db.migrate import MIGRATIONS_DIR, apply
 
 SENHA = "backup-fict"  # papel só do banco descartável
 
@@ -99,11 +100,31 @@ def test_dump_do_papel_de_backup_restaura_as_linhas_dos_dois_usuarios(
         c.execute(sql.SQL("create database {}").format(sql.Identifier(alvo)))
     try:
         url_alvo = _url(db_url, dbname=alvo)
+        # Procedimento de docs/backup.md: migrate (schema, RLS, grants) e só então os dados.
         with psycopg.connect(url_alvo, autocommit=True) as c:
-            c.execute("create extension if not exists citext")
+            apply(c, MIGRATIONS_DIR, {"app_password": None})
         env = {**os.environ, **backup.pg_env(url_alvo)}
+        # Sem a schema_migrations (o migrate já a preencheu): lista do dump sem essa entrada.
+        indice = subprocess.run(
+            ["pg_restore", "--list", str(dump)], capture_output=True, text=True, check=True
+        ).stdout
+        lista = tmp_path / "lista.txt"
+        lista.write_text(
+            "\n".join(x for x in indice.splitlines() if "schema_migrations" not in x) + "\n",
+            encoding="utf-8",
+        )
         res = subprocess.run(
-            ["pg_restore", "--no-owner", "--dbname", alvo, str(dump)],
+            [
+                "pg_restore",
+                "--data-only",
+                "--disable-triggers",
+                "--no-owner",
+                "--use-list",
+                str(lista),
+                "--dbname",
+                alvo,
+                str(dump),
+            ],
             env=env,
             capture_output=True,
             check=False,
@@ -127,7 +148,11 @@ def test_dump_do_papel_de_backup_restaura_as_linhas_dos_dois_usuarios(
 
 def _so_erros_esperados(stderr: str) -> None:
     """Com rc 1, só os `SET` de parâmetros que o servidor mais antigo não conhece são aceitos."""
-    for linha in stderr.splitlines():
+    linhas = stderr.splitlines()
+    assert any('unrecognized configuration parameter "transaction_timeout"' in x for x in linhas), (
+        stderr
+    )
+    for linha in linhas:
         if "ERROR:" in linha:
             assert 'unrecognized configuration parameter "transaction_timeout"' in linha, linha
         elif "Command was:" in linha:
