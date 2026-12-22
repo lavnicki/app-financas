@@ -555,7 +555,7 @@ A-T4 → A-T30;  A-T13d + A-T15b + A-T16 + A-T30 → A-T29
 ## Contagem por tier (E1)
 - light: 3 (A-T1, A-T22, A-T31)
 - standard: 19 (A-T5, A-T6, A-T7b, A-T7c, A-T9, A-T12, A-T13q, A-T14, A-T16, A-T17, A-T18, A-T19, A-T20a, A-T20b, A-T21a, A-T21b, A-T24, A-T27, A-T29)
-- strong: 33 (A-T0, A-T2a, A-T2b, A-T2c, A-T2d, A-T3a, A-T3b, A-T3b2, A-T3c, A-T3d, A-T3e, A-T3e2, A-T3f, A-T3g, A-T3g2, A-T4, A-T10, A-T11, A-T13a, A-T13a1, A-T13a2, A-T13b, A-T13i, A-T13c, A-T13c2, A-T13d, A-T15a, A-T15b, A-T23a, A-T23b, A-T23c, A-T28c, A-T30)
+- strong: 34 (A-T0, A-T2a, A-T2b, A-T2c, A-T2d, A-T3a, A-T3b, A-T3b2, A-T3c, A-T3d, A-T3e, A-T3e2, A-T3f, A-T3g, A-T3g2, A-T4, A-T10, A-T11, A-T13a, A-T13a1, A-T13a2, A-T13b, A-T13b2, A-T13i, A-T13c, A-T13c2, A-T13d, A-T15a, A-T15b, A-T23a, A-T23b, A-T23c, A-T28c, A-T30)
 - human: 3 (A-T8 execução, A-T25, A-T26)
 
 > Nota: A-T8 tem parte de código `standard` (função `shape`) e a execução `human`.

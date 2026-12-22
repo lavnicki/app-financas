@@ -88,7 +88,7 @@ máquina do dono; no CI vêm de variáveis e secrets do GitHub (secrets como `TF
 US$ 1/mês (conta em USD), e-mail em 50/90/100% e na previsão de 100%. Vive na conta de faturamento,
 fora dos papéis do `tf-apply`. **Padrão:** `TF_BILLING_ACCOUNT_ID` vazio e o dono cria uma vez com
 `gcloud billing budgets create` (mesmos limiares, `--filter-projects=projects/<projeto>`). **Pelo
-Terraform:** `roles/billing.costsManager` (`tf-apply`) e `billing.viewer` (`tf-plan`) na conta.
+Terraform:** `roles/billing.costsManager` (`tf-apply`) e `roles/billing.viewer` (`tf-plan`) na conta.
 
 ## Verificação local (sem credenciais)
 
