@@ -20,6 +20,7 @@ from finapp.providers.base import (
     ProviderLoan,
     ProviderTransaction,
 )
+from finapp.sync import runner
 from finapp.sync.runner import run
 
 T1 = dt.datetime(2024, 2, 20, 9, tzinfo=dt.UTC)
@@ -162,15 +163,20 @@ def test_recadastro_e_nova_data_so_gravada_no_sucesso(adm: psycopg.Connection) -
     p.updated["i1"] = T1
     p.account("i1", "chk")
     run(p, D0, now=_now(D0))
+    p.tx("chk", "antigo", D0)
+    assert run(p, D0, now=_now(D0)).connections_skipped == 1  # sem recadastro, a mesma data pula
     with user_session(u) as s:
         connections.upsert_connection(s, "i1", "B", "ok")
-    p.updated["i1"] = T2
+    assert _conn(adm, c)[:2] == (_now(D0), T1)  # o recadastro não zera a data nem o sucesso
+    s2 = run(p, D0, now=_now(D0))  # mesma data T1 depois do recadastro: continua pulando
+    assert (s2.connections_skipped, s2.inserted) == (1, 0)
+    p.updated["i1"] = T2  # só uma data nova do item faz importar
     p.tx("chk", "novo", D0)
     p.tx("chk", "estouro", D0, amount="1e20")
     run(p, D0, now=_now(D0))
     assert _conn(adm, c)[1] == T1  # a rodada falhou: a data não avança
     p.txs["chk"].pop()
-    assert run(p, D0, now=_now(D0)).inserted == 1
+    assert run(p, D0, now=_now(D0)).inserted == 2  # "antigo" e "novo"
     assert _conn(adm, c)[1] == T2
 
 
@@ -181,7 +187,8 @@ def test_cartao_sem_saldo_e_conta_corrente(adm: psycopg.Connection) -> None:
     p.account("i1", "chk", balance="10")
     p.account("i1", "inv", "investment")
     assert run(p, D0, now=_now(D0)).connections_ok == 1
-    sql = "select array_agg((provider_account_id, balance)::text order by 1) from accounts"
+    sql = "select array_agg((provider_account_id, balance)::text"
+    sql += " order by provider_account_id) from accounts"
     assert _one(adm, sql) == ["(card,)", "(chk,10.00)"]
     p.accounts["i1"][0] = p.accounts["i1"][0].model_copy(update={"balance": Decimal("5")})
     run(p, D0, now=_now(D0))
@@ -213,3 +220,69 @@ def test_erro_fora_do_savepoint_fecha_a_rodada(
         run(Scripted(), D0, now=_now(D0))
     assert _one(adm, "select status from sync_runs") == "error"
     assert _one(adm, "select finished_at is not null from sync_runs") is True
+
+
+def _dois_usuarios(adm: psycopg.Connection) -> Scripted:
+    _user(adm, "i1")
+    _user(adm, "i2")
+    p = Scripted()
+    for item in ("i1", "i2"):
+        p.account(item, f"a-{item}")
+        p.tx(f"a-{item}", f"t-{item}", D0)
+    return p
+
+
+def _falha_no_segundo_usuario(monkeypatch: pytest.MonkeyPatch) -> None:
+    chamadas: list[int] = []
+
+    def alerta(*_: Any, **__: Any) -> None:  # fora do savepoint, dentro de user_session
+        chamadas.append(1)
+        if len(chamadas) == 2:
+            raise RuntimeError("original")
+
+    monkeypatch.setattr(runner.alerts, "connection_errors", alerta)
+
+
+def test_erro_fora_do_savepoint_nao_conta_o_usuario_desfeito(
+    adm: psycopg.Connection, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    p = _dois_usuarios(adm)
+    _falha_no_segundo_usuario(monkeypatch)
+    with caplog.at_level("INFO", logger="finapp.sync.runner"), pytest.raises(RuntimeError):
+        run(p, D0, now=_now(D0))
+    status, stats = adm.execute("select status, stats from sync_runs").fetchone() or ("", {})
+    assert status == "error"
+    assert (stats["users"], stats["connections_ok"], stats["inserted"]) == (1, 1, 1)
+    assert _one(adm, "select count(*) from transactions") == 1  # só o 1º usuário gravou
+    fim = [r for r in caplog.records if getattr(r, "event", "") == "sync.end"]
+    assert [getattr(r, "status", "") for r in fim] == ["error"]
+
+
+def test_falha_do_finish_run_nao_troca_a_excecao_original(
+    adm: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p = _dois_usuarios(adm)
+    _falha_no_segundo_usuario(monkeypatch)
+
+    def finish(*_: Any, **__: Any) -> None:
+        raise ConnectionError("banco fora")
+
+    monkeypatch.setattr(runner.sync_runs, "finish_run", finish)
+    with pytest.raises(RuntimeError, match="original"):
+        run(p, D0, now=_now(D0))
+
+
+def test_internal_so_roda_com_alguma_conexao_bem_sucedida(
+    adm: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _user(adm, "i1")
+    p = Scripted()
+    p.account("i1", "chk")
+    chamadas: list[int] = []
+    monkeypatch.setattr(runner.internal, "sync_internal", lambda conn: chamadas.append(1))
+    p.fail.add("i1")
+    run(p, D0, now=_now(D0))
+    assert chamadas == []  # todas as conexões falharam
+    p.fail.clear()
+    run(p, D0, now=_now(D0))
+    assert chamadas == [1]

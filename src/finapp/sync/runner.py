@@ -61,7 +61,10 @@ def account_since(
     today: date, has_any: bool, last_success_at: datetime | None, oldest_pending: date | None
 ) -> date:
     """Início da busca de uma conta (#47, #51): 12 meses sem histórico local; senão, o último
-    sucesso da conexão menos 10 dias, recuando até a pendência ativa mais antiga."""
+    sucesso da conexão menos 10 dias, recuando até a pendência ativa mais antiga.
+
+    `last_success_at` vem em UTC e `today` é a data local do chamador: perto da meia-noite o
+    início pode variar um dia em relação ao fuso local, e a sobreposição de 10 dias absorve."""
     if not has_any or last_success_at is None:
         return months_back(today, 12)
     inicio = (last_success_at - OVERLAP).date()
@@ -107,8 +110,10 @@ def run(
         run_id = sync_runs.start_run(conn)
         user_ids = users.sync_user_ids(conn)
     _log.info("rodada iniciada", extra={"event": "sync.start", "run_id": run_id})
+    antes = replace(stats)
     try:
         for user_id in user_ids:
+            antes = replace(stats)  # um erro fora do savepoint desfaz a transação do usuário
             stats.users += 1
             with user_session(user_id) as conn:
                 categories.lock_categorization(conn)
@@ -116,8 +121,15 @@ def run(
                 _sync_user(ctx, connection_id)
                 alerts.connection_errors(conn, user_id, sender)  # R5, NF20
     except BaseException:  # nunca deixa a rodada em "running"; a exceção continua subindo
-        with system_session() as conn:
-            sync_runs.finish_run(conn, run_id, "error", asdict(stats))
+        _restore(stats, antes)  # as contagens do usuário desfeito não valem
+        try:
+            with system_session() as conn:
+                sync_runs.finish_run(conn, run_id, "error", asdict(stats))
+        except Exception:  # a exceção original é a que importa; aqui só o evento, sem dados
+            _log.error("rodada não finalizada", extra={"event": "sync.finish_failed"})
+        _log.error(
+            "rodada terminada", extra={"event": "sync.end", "run_id": run_id, "status": "error"}
+        )
         raise
     status = "partial" if stats.connections_error else "ok"
     with system_session() as conn:
@@ -126,7 +138,13 @@ def run(
     return stats
 
 
+def _restore(stats: RunStats, antes: RunStats) -> None:
+    for campo, valor in asdict(antes).items():
+        setattr(stats, campo, valor)
+
+
 def _sync_user(ctx: Ctx, only: UUID | None) -> None:
+    sucessos = 0
     for c in connections.list_connections(ctx.conn):
         if only is not None and c.id != only:
             continue
@@ -135,14 +153,16 @@ def _sync_user(ctx: Ctx, only: UUID | None) -> None:
             with ctx.conn.transaction():  # savepoint: um erro desfaz só esta conexão
                 ok = _sync_connection(ctx, c)
         except Exception:  # qualquer falha da conexão vira `last_error`
-            for campo, valor in asdict(antes).items():  # o savepoint desfez as linhas contadas
-                setattr(ctx.stats, campo, valor)
+            _restore(ctx.stats, antes)  # o savepoint desfez as linhas contadas
             _log.warning("conexão falhou", extra={"event": "sync.connection", "status": "error"})
             ok = False
             connections.mark_error(ctx.conn, c.id, ERROR_SYNC, ctx.now)
-        if not ok:
+        if ok:
+            sucessos += 1
+        else:
             ctx.stats.connections_error += 1
-    internal.sync_internal(ctx.conn)  # A-T13i: com tudo de todas as conexões já gravado
+    if sucessos:  # sem sucesso nada mudou: evita ler o histórico inteiro à toa
+        internal.sync_internal(ctx.conn)  # A-T13i: com tudo de todas as conexões já gravado
 
 
 def _sync_connection(ctx: Ctx, c: Connection) -> bool:
@@ -157,6 +177,7 @@ def _sync_connection(ctx: Ctx, c: Connection) -> bool:
     ctx.derive = Deriver(ctx.conn, ctx.today)  # categorias padrão e configuração
     recebidas: set[str] = set()
     locais: dict[str, UUID] = {}
+    ignoradas: set[str] = set()  # contas de tipo não importado: o empréstimo delas vai à sintética
     for acc in ctx.provider.list_accounts(c.provider_item_id):
         recebidas.add(acc.id)
         kind = IMPORTED_KINDS.get(acc.kind)
@@ -166,9 +187,11 @@ def _sync_connection(ctx: Ctx, c: Connection) -> bool:
             if kind == "credit_card":
                 _sync_bills(ctx, c, account_id, acc.id)
             ctx.derive.flush()  # categoria com a competência final (depois das faturas)
+        else:
+            ignoradas.add(acc.id)
     emprestimos: set[str] = set()
     for loan in ctx.provider.list_loans(c.provider_item_id):
-        _, conta = etapas.sync_loan(ctx.conn, c.id, loan, locais)
+        _, conta = etapas.sync_loan(ctx.conn, c.id, loan, locais, frozenset(ignoradas))
         recebidas.add(conta)
         emprestimos.add(loan.id)
     # Só depois das listagens completas: uma falha antes daqui desfaz a conexão sem marcar nada.
