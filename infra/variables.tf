@@ -1,0 +1,33 @@
+# Identifiers come from a git-ignored terraform.tfvars (local) or TF_VAR_* secrets (CI).
+# Never commit real values (ADR-10).
+
+variable "project_id" {
+  description = "ID of the dedicated Google Cloud project (ADR-01), created by hand in the bootstrap."
+  type        = string
+}
+
+variable "region" {
+  description = "Region of every regional resource (ADR-11)."
+  type        = string
+  default     = "us-east1"
+}
+
+variable "state_bucket_name" {
+  description = "Globally unique name of the bucket that holds the Terraform state."
+  type        = string
+}
+
+variable "github_repository" {
+  description = "GitHub repository as owner/name, used in the OIDC subjects; the numeric ids pin it."
+  type        = string
+}
+
+variable "github_repository_id" {
+  description = "Numeric id of the repository (gh api repos/OWNER/REPO --jq .id)."
+  type        = string
+}
+
+variable "github_owner_id" {
+  description = "Numeric id of the repository owner (gh api repos/OWNER/REPO --jq .owner.id)."
+  type        = string
+}

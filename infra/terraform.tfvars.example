@@ -1,0 +1,7 @@
+# Copy to terraform.tfvars (never committed) and fill in. Placeholders only.
+project_id           = "<finapp-project-id>"
+region               = "us-east1"
+state_bucket_name    = "<globally-unique-state-bucket>"
+github_repository    = "<owner>/<repo>"
+github_repository_id = "<numeric repository id>"
+github_owner_id      = "<numeric owner id>"
