@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import pytest
 
@@ -49,6 +50,20 @@ def test_dev_recusa_url_remota_antes_de_tocar_no_banco(
     assert "localhost" in saida.err
     assert "segredo" not in saida.err + saida.out
     assert os.environ["FINAPP_ENV"] == "dev"  # o `dev` define o ambiente para as suas fases
+
+
+def test_dev_sem_fixtures_sai_com_1(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("FINAPP_DB_URL", "postgresql://u:p@localhost:5433/finapp")
+    monkeypatch.setenv("FINAPP_FIXTURES_DIR", str(tmp_path / "nao_existe"))
+
+    def nao_deve_chamar(*_: object, **__: object) -> None:
+        raise AssertionError("tocou no banco")
+
+    monkeypatch.setattr("finapp.cli._dev_setup", nao_deve_chamar)
+    assert main(["dev"]) == 1
+    assert "fixtures não encontradas" in capsys.readouterr().err
 
 
 def test_dev_sem_url_e_configuracao_invalida(

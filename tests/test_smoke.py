@@ -107,6 +107,7 @@ def test_sync_roda_a_rodada_com_o_provider_fake(monkeypatch: pytest.MonkeyPatch)
     from finapp.sync.runner import RunStats
 
     chamadas: list[tuple[object, ...]] = []
+    monkeypatch.setenv("FINAPP_ENV", "test")
     monkeypatch.setenv("FINAPP_DB_URL", "postgresql://u:p@localhost:1/db")
     monkeypatch.setattr("finapp.cli.init_pool", lambda url: chamadas.append(("init", url)))
     monkeypatch.setattr("finapp.cli.close_pool", lambda: chamadas.append(("close",)))
@@ -128,10 +129,38 @@ def test_sync_roda_a_rodada_com_o_provider_fake(monkeypatch: pytest.MonkeyPatch)
 def test_sync_fake_sem_fixtures_sai_com_1(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    monkeypatch.setenv("FINAPP_ENV", "test")
     monkeypatch.setenv("FINAPP_DB_URL", "postgresql://u:p@localhost:1/db")
-    monkeypatch.setattr("finapp.cli.FAKE_FIXTURES", tmp_path / "nao_existe")
+    monkeypatch.setenv("FINAPP_FIXTURES_DIR", str(tmp_path / "nao_existe"))
     assert main(["sync", "--provider", "fake"]) == 1
     assert "fixtures não encontradas" in capsys.readouterr().err
+
+
+def test_sync_fake_le_o_fixtures_dir_na_hora(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from finapp.cli import FIXTURES_ENV, _fake_fixtures
+
+    monkeypatch.setenv(FIXTURES_ENV, str(tmp_path))
+    assert _fake_fixtures() == tmp_path
+
+
+@pytest.mark.parametrize("env", ["prod", None])
+def test_sync_fake_recusa_prod(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], env: str | None
+) -> None:
+    if env is None:
+        monkeypatch.delenv("FINAPP_ENV", raising=False)  # o padrão é prod (fail-closed)
+    else:
+        monkeypatch.setenv("FINAPP_ENV", env)
+    monkeypatch.setenv("FINAPP_DB_URL", "postgresql://u:p@localhost:1/db")
+
+    def nao_deve_chamar(*_: object, **__: object) -> None:
+        raise AssertionError("abriu o pool")
+
+    monkeypatch.setattr("finapp.cli.init_pool", nao_deve_chamar)
+    assert main(["sync", "--provider", "fake"]) == 1
+    assert "recusado em prod" in capsys.readouterr().err
 
 
 def test_sync_com_erro_de_banco_sai_com_1_sem_vazar_a_url(
@@ -139,6 +168,7 @@ def test_sync_com_erro_de_banco_sai_com_1_sem_vazar_a_url(
 ) -> None:
     from finapp.db import DatabaseError
 
+    monkeypatch.setenv("FINAPP_ENV", "test")
     monkeypatch.setenv("FINAPP_DB_URL", "postgresql://u:segredo@localhost:1/db")
     monkeypatch.setattr("finapp.cli.init_pool", lambda url: None)
     fechou: list[bool] = []
