@@ -30,6 +30,8 @@ resource "google_cloud_scheduler_job" "backup" {
   schedule         = "0 3 * * 0"
   time_zone        = "America/Sao_Paulo"
   attempt_deadline = "320s"
+  # No retry_config, as in the sync job: the default is no retries (the next Sunday is the retry);
+  # the API drops an explicit 0, which would show as drift on every plan.
 
   http_target {
     http_method = "POST"

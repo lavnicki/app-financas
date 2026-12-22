@@ -16,10 +16,10 @@ A A-T23 foi dividida em três PRs para caber no limite de 400 linhas (G4):
 - Bucket do state (`prevent_destroy`, versionado, a versão ativa e mais 10 arquivadas).
 - Artifact Registry `finapp` (uma imagem para o web e os jobs).
 - Secrets, **só os containers**: `pluggy-client-id`, `pluggy-client-secret`, `db-url-app`,
-  `db-url-sync`, `db-url-migrator`, `db-url-backup`, `resend-api-key`. Os valores são colocados pelo dono, no
-  próprio terminal (`gcloud secrets versions add <id> --data-file=-`); agentes nunca os recebem.
-- Service accounts: `finapp-web`, `finapp-sync`, `finapp-migrate`, `scheduler-invoker`,
-  `ci-deployer`, `tf-plan`, `tf-apply`.
+  `db-url-sync`, `db-url-migrator`, `db-url-backup`, `resend-api-key`. Os valores são colocados
+  pelo dono, no próprio terminal (`gcloud secrets versions add <id> --data-file=-`); agentes nunca os recebem.
+- Service accounts: `finapp-web`, `finapp-sync`, `finapp-migrate`, `finapp-backup`,
+  `scheduler-invoker`, `ci-deployer`, `tf-plan`, `tf-apply`.
 - Workload Identity Federation para o GitHub Actions, presa aos ids numéricos do repositório e do
   dono. Apply e deploy só de jobs no environment `prod`, plan só no environment `plan` (os dois com
   aprovação do dono).
@@ -37,7 +37,7 @@ A A-T23 foi dividida em três PRs para caber no limite de 400 linhas (G4):
   às 03h (`America/Sao_Paulo`).
 - Backup (RK3, `backups.tf` + job `finapp-backup`): `finapp backup` roda `pg_dump --format=custom`
   (schema `public`) e grava `AAAA-MM-DD.dump` no bucket `<projeto>-finapp-backups` (privado; a SA
-  `finapp-backup` só cria objetos; dumps com mais de 57 dias são apagados, ou seja, 8 semanais).
+  `finapp-backup` só cria objetos; dumps com mais de 57 dias são apagados: ficam 8 semanais, até 9 por um dia).
   A SA lê só `db-url-backup`. A imagem do job é atualizada pelo `deploy.yml` como as demais.
 - Monitoring (NF21): e-mail ao dono se o `finapp-sync` falhar ou não tiver sucesso em 26 h (uma
   condição só: o Monitoring cobra por condição, conferir os preços, NF23). Budget: veja abaixo.
@@ -85,30 +85,38 @@ máquina do dono; no CI vêm de variáveis e secrets do GitHub (secrets como `TF
      `roles/secretmanager.admin`. Mudar a lista ou o papel customizado é tarefa local do dono.
 5. Restaurar o bloco e migrar o state para o bucket criado:
    `terraform init -migrate-state -backend-config="bucket=<state-bucket>"`.
-6. Papel de backup, pelo dono, no SQL editor do Supabase (a `finapp_migrator` não serve: com RLS
-   forçado o dono das tabelas também passa pelas policies e o dump sairia com 0 linhas). Escolher
-   a senha no próprio terminal, nunca em arquivo versionado:
-   ```sql
-   create role finapp_backup login bypassrls password '<senha>';
-   grant usage on schema public to finapp_backup;
-   grant select on all tables in schema public to finapp_backup;
-   grant select on all sequences in schema public to finapp_backup;
-   alter default privileges for role finapp_migrator in schema public grant select on tables to finapp_backup;
-   alter default privileges for role finapp_migrator in schema public grant select on sequences to finapp_backup;
-   ```
-   O papel só lê (sem INSERT/UPDATE/DELETE); o RLS do app não muda. O secret `db-url-backup` leva a
-   URL desse papel em conexão **direta** ou session pooler (o `pg_dump` não funciona no
-   transaction pooler). Para conferir uma restauração: `pg_restore --no-owner --dbname <banco>
-   AAAA-MM-DD.dump` num banco descartável, nunca no de produção.
-7. Criar os secrets e, por último, as variáveis (tabelas acima): sem `GCP_WIF_PROVIDER`, `plan` e
+6. Criar os secrets (o `db-url-backup` só depois do papel da seção abaixo) e, por último, as variáveis (tabelas acima): sem `GCP_WIF_PROVIDER`, `plan` e
    `apply` do `infra.yml` são pulados; criá-la liga o workflow (plan no PR, apply na `main`).
+
+## Papel de backup (RK3, depois do bootstrap do banco)
+
+Só depois da A-T25 (a `0000` cria `finapp_migrator` e as migrações criam as tabelas: o
+`alter default privileges ... for role finapp_migrator` e os `grant select` precisam delas) e antes
+de gravar o valor de `db-url-backup`. Pelo dono, no Supabase (a `finapp_migrator` não serve: com RLS
+forçado o dono das tabelas também passa pelas policies e o dump sairia com 0 linhas). A senha nunca
+vai no SQL editor (fica no histórico): crie o papel sem senha e defina-a com `\password
+finapp_backup` no `psql`, como nos outros papéis.
+
+```sql
+create role finapp_backup login bypassrls;
+grant usage on schema public to finapp_backup;
+grant select on all tables in schema public to finapp_backup;
+grant select on all sequences in schema public to finapp_backup;
+alter default privileges for role finapp_migrator in schema public grant select on tables to finapp_backup;
+alter default privileges for role finapp_migrator in schema public grant select on sequences to finapp_backup;
+```
+
+O papel só lê; o RLS do app não muda. O secret `db-url-backup` leva a URL desse papel pelo **session
+pooler** do Supabase (porta 5432 do pooler): a conexão direta do plano free é só IPv6 e o Cloud Run
+sai por IPv4; o transaction pooler (6543) não serve para o `pg_dump`. Para conferir uma restauração:
+`pg_restore --no-owner --dbname <banco> AAAA-MM-DD.dump` num banco descartável, nunca no de produção.
 
 ## Budget
 
 US$ 1/mês (conta em USD), e-mail em 50/90/100% e na previsão de 100%. Vive na conta de faturamento,
 fora dos papéis do `tf-apply`. **Padrão:** `TF_BILLING_ACCOUNT_ID` vazio e o dono cria uma vez com
 `gcloud billing budgets create` (mesmos limiares, `--filter-projects=projects/<projeto>`). **Pelo
-Terraform:** `roles/billing.costsManager` (`tf-apply`) e `billing.viewer` (`tf-plan`) na conta.
+Terraform:** `roles/billing.costsManager` (`tf-apply`) e `roles/billing.viewer` (`tf-plan`) na conta.
 
 ## Verificação local (sem credenciais)
 

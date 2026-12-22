@@ -193,6 +193,11 @@ resource "google_iap_web_cloud_run_service_iam_member" "members" {
   member                 = each.value
 }
 
+moved {
+  from = google_cloud_run_v2_job_iam_member.scheduler_invoker
+  to   = google_cloud_run_v2_job_iam_member.scheduler_invoker["finapp-sync"]
+}
+
 # Only the scheduler starts the sync and backup jobs.
 resource "google_cloud_run_v2_job_iam_member" "scheduler_invoker" {
   for_each = toset(["finapp-sync", "finapp-backup"])
