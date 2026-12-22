@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 
+import psycopg
 import pytest
 
 from finapp import users
@@ -132,3 +133,20 @@ def test_list_mostra_id_e_papel_sem_email(
         assert f"{u.id}  {u.role:<6}  2026-12-01" in saida
     assert "2 usuário(s)" in saida
     assert "example.com" not in saida
+
+
+@pytest.mark.parametrize("argv", [["user", "invite", "vaza@example.com"], ["user", "list"]])
+def test_erro_de_banco_nao_vaza_a_mensagem_bruta(
+    fake: FakeAdmin, monkeypatch: pytest.MonkeyPatch, argv: list[str],
+    capsys: pytest.CaptureFixture[str],
+) -> None:  # fmt: skip
+    def falha(*_: object, **__: object) -> object:
+        raise psycopg.DatabaseError('Key (email)=(vaza@example.com) já existe; "Fulana Ficticia"')
+
+    monkeypatch.setattr(users.admin, "invite_user", falha)
+    monkeypatch.setattr(users.admin, "list_users", falha)
+    assert main(argv) == 1
+    saida = capsys.readouterr()
+    assert "falhou (DatabaseError, sem SQLSTATE)" in saida.err
+    for valor in ("vaza", "example.com", "Fulana", "Key (email)"):
+        assert valor not in saida.out + saida.err

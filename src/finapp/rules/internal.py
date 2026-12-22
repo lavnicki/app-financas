@@ -97,7 +97,12 @@ def _transferencias(txs: list[TxView]) -> list[InternalMark]:
 
 
 def detect(txs: list[TxView], bills: list[BillView]) -> list[InternalMark]:
-    """Marcas automáticas da rodada. Transação sem marca não é interna."""
+    """Marcas automáticas da rodada. Transação sem marca não é interna.
+
+    `txs` e `bills` devem pertencer a um único usuário: as entradas não carregam `user_id`, então
+    um lote misto poderia casar o débito de uma pessoa com a fatura (ou o crédito) de outra. O
+    chamador monta as duas listas dentro da sessão do mesmo usuário (`user_session`).
+    """
     livres = [t for t in txs if t.internal_source != "user"]
     faturas = [InternalMark(t.id, "bill_payment", None) for t in livres if _paga_fatura(t, bills)]
     pagas = {m.tx_id for m in faturas}
