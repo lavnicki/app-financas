@@ -8,6 +8,7 @@ locals {
     "db-url-app",
     "db-url-sync",
     "db-url-migrator",
+    "db-url-backup",
     "resend-api-key",
   ])
 }

@@ -25,6 +25,7 @@ locals {
     "finapp-web"     = ["db-url-app", "pluggy-client-id", "pluggy-client-secret"]
     "finapp-sync"    = ["db-url-sync", "pluggy-client-id", "pluggy-client-secret", "resend-api-key"]
     "finapp-migrate" = ["db-url-migrator"]
+    "finapp-backup"  = ["db-url-backup"]
   }
   secret_grants = merge([
     for sa, ids in local.secret_readers : { for id in ids : "${sa}/${id}" => { sa = sa, id = id } }
