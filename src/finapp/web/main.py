@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 
 from finapp.db import DatabaseError, close_pool, init_pool, system_session
 from finapp.web import routes
+from finapp.web.csrf import csrf_middleware
 from finapp.web.deps import WEB_DIR, app_settings, current_user
 
 SECURITY_HEADERS = {
@@ -62,6 +63,8 @@ def readyz() -> JSONResponse:
 
 def create_app() -> FastAPI:
     app = FastAPI(lifespan=_lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    # O último registrado fica por fora: a recusa do CSRF também leva os cabeçalhos de segurança.
+    app.middleware("http")(csrf_middleware)  # #149: vale para toda rota, inclusive as futuras
     app.middleware("http")(_security_headers)
     app.get("/healthz")(healthz)  # health fora da autenticação
     app.get("/readyz")(readyz)
