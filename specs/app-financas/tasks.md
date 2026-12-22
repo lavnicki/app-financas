@@ -15,9 +15,9 @@ A-T5 → (A-T9 ∥ A-T10 ∥ A-T11 ∥ A-T12)      # regras puras, todas em para
 A-T3g → A-T13q;  A-T13q, A-T6, A-T7c → A-T13a → A-T13a1;  A-T13a → A-T13a2 (+ bug #60);  A-T13a2 + A-T9..A-T12 → A-T13b → A-T13b2 → A-T13c → A-T13c2;  A-T13a2 + A-T11 → A-T13i;  A-T13c2 + A-T13i + A-T18 → A-T13d;  A-T13a → A-T14
 A-T3g + A-T12 → A-T15a → A-T15b → (A-T16 ∥ A-T17 ∥ A-T19 ∥ A-T20b);  A-T17 → A-T18 → A-T21a → A-T21b
 A-T12 → A-T18;  A-T6 + A-T7c → A-T20a → A-T20b;  F-T22 e F-T24 (fábrica v0.2.2) → A-T31 → A-T20b
-A-T1 → A-T22 → A-T23 → A-T24
-A-T23 + A-T24 + A-T16 + A-T13d + A-T30 → A-T25 (human) → A-T8 (human, + A-T7c) → A-T26 (human, + A-T13d, A-T14, A-T20b, A-T21b)
-A-T13a + A-T23 → A-T27
+A-T1 → A-T22 → A-T23a → A-T23b → A-T23c → A-T24
+A-T23c + A-T24 + A-T16 + A-T13d + A-T30 → A-T25 (human) → A-T8 (human, + A-T7c) → A-T26 (human, + A-T13d, A-T14, A-T20b, A-T21b)
+A-T13a + A-T23c → A-T27
 A-T1 → A-T28c (cedo: as tarefas seguintes usam o logger)
 A-T4 → A-T30;  A-T13d + A-T15b + A-T16 + A-T30 → A-T29
 ```
@@ -448,20 +448,36 @@ A-T4 → A-T30;  A-T13d + A-T15b + A-T16 + A-T30 → A-T29
   - inputs/outputs: `python:3.12-slim`, instala o pacote sem o extra dev, usuário não root uid 10001, `ENTRYPOINT ["finapp"]`, `CMD ["serve"]` (adicionar `serve` ao CLI = `uvicorn finapp.web.main:app --host 0.0.0.0 --port 8080`). `.dockerignore` exclui `.env*` (exceto `.env.example`), `.data`, `dump-shape`, `tests`, `.git`. O job `container` faz o build e verifica que `/app/.env` e `/app/dump-shape` não existem na imagem. Modelo: `D:\projects\linkedin-job-agent\Dockerfile`.
   - done when: a imagem builda e `docker run --rm img --help` funciona — test: job `container` verde
 
-- [ ] **A-T23 Terraform** — covers [ADR-01, ADR-04, ADR-10, ADR-11, NF23] — tier: strong — (depends on A-T22)
-  - files: criar `infra/` (`versions.tf`, `variables.tf`, `apis.tf`, `state.tf`, `service_accounts.tf`, `iam.tf`, `wif.tf`, `registry.tf`, `secrets.tf`, `run.tf` (service `finapp-web` + jobs `finapp-sync` e `finapp-migrate`), `scheduler.tf`, `monitoring.tf`, `budget.tf`, `outputs.tf`, `terraform.tfvars.example`, `README.md`), `infra/scripts/plan_summary.py`; editar `.github/workflows/ci.yml` (job `terraform`: fmt, validate) e criar `.github/workflows/infra.yml` (plan no PR com resumo sem valores; apply na `main` com o environment `prod`)
+> A-T23 dividida em A-T23a, A-T23b e A-T23c (≈1.050 linhas no total; G4 ≤ 400 por PR). Cada parte passa `terraform fmt -check` e `terraform validate` sozinha. As três seguem o mesmo `inputs/outputs` (abaixo, na A-T23a) e a mesma restrição: não tocar em `src/`. A issue #232 fecha com a A-T23c.
+
+- [ ] **A-T23a Terraform: base (state, APIs, registry, secrets, SAs, WIF)** — covers [ADR-01, ADR-04, ADR-10, NF23] — tier: strong — (depends on A-T22)
+  - files: criar `infra/` (`versions.tf`, `variables.tf`, `apis.tf`, `state.tf`, `registry.tf`, `secrets.tf`, `service_accounts.tf`, `wif.tf`, `terraform.tfvars.example`, `README.md` com o bootstrap do state/WIF e as variáveis); editar `.github/workflows/ci.yml` (job `terraform`: fmt, validate)
   - inputs/outputs: seguir o padrão de `D:\projects\linkedin-job-agent\infra\` (app.tf, run.tf, scheduler.tf, wif.tf, secrets.tf) e de `D:\projects\roadmap-site\infra\` (state, plan_summary), com estas diferenças: região `us-east1`; `finapp-web` com `iap_enabled = true`, `min=0`, `max=1`, `cpu_idle=true`; jobs sem retry; Scheduler `0 6,11,16,21 * * *` em `America/Sao_Paulo` para `finapp-sync`; secrets (só containers): `pluggy-client-id`, `pluggy-client-secret`, `db-url-app`, `db-url-sync`, `db-url-migrator`, `resend-api-key`; SAs `finapp-web` (`db-url-app`) e `finapp-sync` (`db-url-sync`), cada uma com acesso só aos seus secrets e `finapp-migrate` (só `db-url-migrator`); alerta no Monitoring para falha do job ou nenhuma execução com sucesso em 26 h; `google_billing_budget` de US$ 1 (se a identidade de apply não puder, documentar no `infra/README.md`); variável `iap_members` (lista de e-mails) → `roles/iap.httpsResourceAccessor`.
+  - follow: ADR-01, ADR-04, ADR-10
+  - do not touch: `src/`
+  - done when: `terraform fmt -check` e `terraform validate` passam no CI com os arquivos da A-T23a — test: job `terraform` verde
+
+- [ ] **A-T23b Terraform: IAM, Cloud Run e Scheduler** — covers [ADR-01, ADR-04, ADR-10, ADR-11] — tier: strong — (depends on A-T23a)
+  - files: criar `infra/iam.tf` (WIF → identidades de plan e apply, deployer; cada SA com acesso só aos seus secrets), `infra/run.tf` (service `finapp-web` com IAP e `iap_members` → `roles/iap.httpsResourceAccessor`; jobs `finapp-sync` e `finapp-migrate`; `FINAPP_ENV=prod` explícito no service e nos dois jobs, #133), `infra/scheduler.tf`, `infra/outputs.tf`; editar `infra/variables.tf`, `infra/README.md` e `infra/terraform.tfvars.example` só no que essas peças pedirem
+  - inputs/outputs: os da A-T23a
   - follow: ADR-01, ADR-04, ADR-10, ADR-11
   - do not touch: `src/`
-  - done when: `terraform fmt -check` e `terraform validate` passam no CI; o plan resumido no PR não mostra valores — test: job `terraform` verde
+  - done when: `terraform fmt -check` e `terraform validate` passam no CI — test: job `terraform` verde
 
-- [ ] **A-T24 Deploy com migração, canário e rollback (G5)** — covers [ADR-12, F-ADR-05] — tier: standard — (depends on A-T23)
+- [ ] **A-T23c Terraform: monitoring, budget e workflow de infra** — covers [ADR-10, ADR-11, NF21, NF23] — tier: strong — (depends on A-T23b)
+  - files: criar `infra/monitoring.tf`, `infra/budget.tf`, `infra/scripts/plan_summary.py`, `.github/workflows/infra.yml` (plan no PR com resumo sem valores; apply na `main` com o environment `prod`); editar `infra/README.md` (budget: se a identidade de apply não puder criar o `google_billing_budget`, documentar) e `infra/variables.tf` se preciso
+  - inputs/outputs: os da A-T23a
+  - follow: ADR-10, ADR-11
+  - do not touch: `src/`
+  - done when: `terraform fmt -check` e `terraform validate` passam no CI; o plan resumido no PR não mostra valores — test: job `terraform` verde + teste do `plan_summary.py` com um plan JSON fictício
+
+- [ ] **A-T24 Deploy com migração, canário e rollback (G5)** — covers [ADR-12, F-ADR-05] — tier: standard — (depends on A-T23c)
   - files: criar `.github/workflows/deploy.yml`, `docs/deploy.md`
   - inputs/outputs: gatilho `workflow_run` do CI na `main` (sucesso) + `workflow_dispatch`; environment `prod`; WIF. Passos: build → push no Artifact Registry → `gcloud run jobs update finapp-migrate --image <digest>` + `gcloud run jobs execute finapp-migrate --wait` → `gcloud run deploy finapp-web --image <digest> --no-traffic --tag canary` → smoke test em `/healthz` e `/readyz` da URL `canary` com ID token (audience = OAuth client do IAP, secret `IAP_CLIENT_ID` do GitHub) → `gcloud run services update-traffic finapp-web --to-latest`; se o smoke falhar, sair com 1 sem mover o tráfego → `gcloud run jobs update finapp-sync --image <digest>`. Modelo: `D:\projects\linkedin-job-agent\.github\workflows\deploy.yml`. `docs/deploy.md` explica o rollback manual (`update-traffic --to-revisions=<anterior>=100`). O deploy (inclusive o `workflow_dispatch`) só segue se os jobs `quality` e `db` do CI estiverem verdes **no mesmo SHA**; senão, falha antes do build.
   - follow: ADR-12, F-ADR-05
   - done when: o workflow é válido (`actionlint`); o primeiro deploy real é verificado na A-T25 — test: `actionlint .github/workflows/deploy.yml`
 
-- [ ] **A-T25 Bootstrap de contas e infraestrutura** — covers [ADR-01, ADR-02, ADR-09, ADR-10] — tier: human (sessão principal + dono; exceção FF2-7) — (depends on A-T23, A-T24, A-T16, A-T13d, A-T30: o agendamento do sync precisa do comando pronto)
+- [ ] **A-T25 Bootstrap de contas e infraestrutura** — covers [ADR-01, ADR-02, ADR-09, ADR-10] — tier: human (sessão principal + dono; exceção FF2-7) — (depends on A-T23c, A-T24, A-T16, A-T13d, A-T30: o agendamento do sync precisa do comando pronto)
   - passos (registrar cada um em `docs/bootstrap.md`, **sem valores**):
     1. GCP: criar o projeto dedicado, vincular o billing e aplicar o bootstrap do state/WIF localmente com a conta do dono (como em `roadmap-site/docs/infra-bootstrap.md`).
     2. OAuth client do IAP criado à mão no Google Auth Platform (público External, modo teste; *test users* = dono, depois os convidados), como no job-agent (design da spec 012, "T-140 results").
@@ -477,7 +493,7 @@ A-T4 → A-T30;  A-T13d + A-T15b + A-T16 + A-T30 → A-T29
   - também medir NF7: abrir Início e Gastos no celular em 4G e anotar o tempo (meta ≤ 2 s com a instância já quente; anotar o cold start à parte).
   - done when: M1, M2 e NF7 medidos e registrados; problemas viram tarefas novas
 
-- [ ] **A-T27 Backup semanal (RK3)** — covers [RK3] — tier: standard — (depends on A-T13a, A-T23)
+- [ ] **A-T27 Backup semanal (RK3)** — covers [RK3] — tier: standard — (depends on A-T13a, A-T23c)
   - files: criar `src/finapp/backup.py`, `tests/test_backup.py` (unitários), `tests/db/test_backup_restore.py` (dump e restauração com Postgres); editar `src/finapp/cli.py` (`backup`), `Dockerfile` (`postgresql-client`), `.github/workflows/ci.yml` (no job `container`, depois do build: `docker run --rm --entrypoint pg_dump <img> --version`), `tests/test_smoke.py` (incluir o comando novo no conjunto de `test_cli_subcomandos_registrados`), `infra/run.tf` (job `finapp-backup` com o SA `finapp-migrate` + bucket `finapp-backups` com retenção de 8 versões), `infra/scheduler.tf` (domingo 03:00)
   - inputs/outputs: `finapp backup` roda `pg_dump --format=custom` com `db-url-migrator` e envia para `gs://<bucket>/AAAA-MM-DD.dump`. A imagem precisa do `postgresql-client` (editar o `Dockerfile`).
   - Atenção (A-T2b–A-T2d): com `FORCE ROW LEVEL SECURITY`, um `pg_dump` como `finapp_migrator` (dono) passa pelas policies e exporta 0 linhas. Definir nesta tarefa um papel de backup compatível com a ADR-02 (ex.: `finapp_backup` com `BYPASSRLS` e só `SELECT`, criado pelo dono no Supabase) e o secret dele, sem afrouxar o RLS do app.
@@ -539,7 +555,7 @@ A-T4 → A-T30;  A-T13d + A-T15b + A-T16 + A-T30 → A-T29
 ## Contagem por tier (E1)
 - light: 3 (A-T1, A-T22, A-T31)
 - standard: 19 (A-T5, A-T6, A-T7b, A-T7c, A-T9, A-T12, A-T13q, A-T14, A-T16, A-T17, A-T18, A-T19, A-T20a, A-T20b, A-T21a, A-T21b, A-T24, A-T27, A-T29)
-- strong: 31 (A-T0, A-T2a, A-T2b, A-T2c, A-T2d, A-T3a, A-T3b, A-T3b2, A-T3c, A-T3d, A-T3e, A-T3e2, A-T3f, A-T3g, A-T3g2, A-T4, A-T10, A-T11, A-T13a, A-T13a1, A-T13a2, A-T13b, A-T13i, A-T13c, A-T13c2, A-T13d, A-T15a, A-T15b, A-T23, A-T28c, A-T30)
+- strong: 33 (A-T0, A-T2a, A-T2b, A-T2c, A-T2d, A-T3a, A-T3b, A-T3b2, A-T3c, A-T3d, A-T3e, A-T3e2, A-T3f, A-T3g, A-T3g2, A-T4, A-T10, A-T11, A-T13a, A-T13a1, A-T13a2, A-T13b, A-T13i, A-T13c, A-T13c2, A-T13d, A-T15a, A-T15b, A-T23a, A-T23b, A-T23c, A-T28c, A-T30)
 - human: 3 (A-T8 execução, A-T25, A-T26)
 
 > Nota: A-T8 tem parte de código `standard` (função `shape`) e a execução `human`.
