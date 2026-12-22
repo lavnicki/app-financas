@@ -114,6 +114,9 @@ def test_fake_importa_grava_bruto_e_e_idempotente(adm: psycopg.Connection) -> No
     assert (s2.inserted, s2.updated, s2.removed, s2.unchanged > 0) == (0, 0, 0, True)
     assert _one(adm, contagem) == (4, 19)
     assert _one(adm, "select count(*) from sync_runs where status = 'ok'") == 2
+    s3 = run(fake, hoje, now=_now(hoje))  # mesma data do item gravada pela 2ª rodada: pula
+    assert (s3.connections_skipped, s3.connections_ok, s3.accounts, s3.unchanged) == (1, 0, 0, 0)
+    assert _one(adm, contagem) == (4, 19)
 
 
 def test_efetivacao_estorno_e_pendencia_antiga(adm: psycopg.Connection) -> None:

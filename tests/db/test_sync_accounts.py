@@ -212,3 +212,34 @@ def test_emprestimo_com_conta_de_outra_conexao_e_recusado(adm: psycopg.Connectio
     sql = "select (select count(*) from loans), (select count(*) from accounts),"
     sql += " (select count(*) from raw_records where entity = 'loan')"
     assert _one(adm, sql) == (0, 1, 0)
+
+
+def test_emprestimo_de_conta_nao_importada_vai_para_a_sintetica(adm: psycopg.Connection) -> None:
+    _user(adm, "i1")
+    p = Scripted()
+    p.account("inv", "investment")
+    p.loan("L1", "inv")
+    assert run(p, D0, now=NOW).connections_ok == 1
+    sql = "select a.provider_account_id from loans l join accounts a on a.id = l.account_id"
+    assert adm.execute(sql).fetchall() == [("loan:L1",)]
+    assert _one(adm, "select count(*) from accounts where provider_account_id = 'inv'") == 0
+
+
+def test_fatura_chega_so_pela_listagem_e_sintetica_antiga_fica_ausente(
+    adm: psycopg.Connection,
+) -> None:
+    _user(adm, "i1")
+    p = Scripted()
+    p.account("card", "credit_card")
+    p.bills["card"] = [ProviderBill(
+        id="b1", account_id="card", close_date=D0, due_date=D0, total=Decimal("7"),
+        raw={"id": "b1"},
+    )]  # fmt: skip
+    p.account("fin", "loan")
+    p.loan("L1", None)
+    _rodar(p)  # sem nenhuma transação: a fatura vem só da listagem
+    assert _one(adm, "select total_amount from bills where provider_bill_id = 'b1'") == 7
+    p.loan("L1", "fin")  # passa da conta sintética para a real
+    _rodar(p)
+    sql = "select missing_since is not null from accounts where provider_account_id = 'loan:L1'"
+    assert _one(adm, sql) is True

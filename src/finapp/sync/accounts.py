@@ -27,17 +27,22 @@ def sync_bill(conn: Any, connection_id: UUID, account_id: UUID, bill: ProviderBi
 
 
 def sync_loan(
-    conn: Any, connection_id: UUID, loan: ProviderLoan, local_ids: dict[str, UUID]
+    conn: Any,
+    connection_id: UUID,
+    loan: ProviderLoan,
+    local_ids: dict[str, UUID],
+    not_imported: frozenset[str] = frozenset(),
 ) -> tuple[Loan, str]:
     """Grava o bruto e o empréstimo; devolve o empréstimo e o id de provedor da conta usada.
 
     `local_ids` liga o id de provedor ao id local das contas importadas desta conexão nesta
-    rodada. Sem conta informada, o empréstimo vai para a conta sintética `loan:<id>`. Uma conta
-    informada fora de `local_ids` (de outra conexão ou não importada) levanta `ValueError` sem
-    gravar nada (#60). `upsert_loan` acha a linha pela conexão, então trocar de conta move a
+    rodada. Sem conta informada, ou com uma conta desta conexão de tipo não importado
+    (`not_imported`), o empréstimo vai para a conta sintética `loan:<id>`. Uma conta informada
+    fora de `local_ids` e de `not_imported` (de outra conexão) levanta `ValueError` sem gravar
+    nada (#60). `upsert_loan` acha a linha pela conexão, então trocar de conta move a
     mesma dívida (R14).
     """
-    if loan.account_id is not None:
+    if loan.account_id is not None and loan.account_id not in not_imported:
         provider_account_id = loan.account_id
         account_id = local_ids.get(provider_account_id)
         if account_id is None:
