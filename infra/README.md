@@ -111,8 +111,9 @@ alter default privileges for role finapp_migrator in schema public grant select 
 
 O papel só lê; o RLS do app não muda. O secret `db-url-backup` leva a URL desse papel pelo **session
 pooler** do Supabase (porta 5432 do pooler): a conexão direta do plano free é só IPv6 e o Cloud Run
-sai por IPv4; o transaction pooler (6543) não serve para o `pg_dump`. Para conferir uma restauração:
-`pg_restore --no-owner --dbname <banco> AAAA-MM-DD.dump` num banco descartável, nunca no de produção.
+sai por IPv4; o transaction pooler (6543) não serve para o `pg_dump`. Para restaurar ou conferir um
+dump, siga o `docs/backup.md` (migrate num banco vazio e depois só os dados), num banco descartável,
+nunca no de produção.
 
 ## Budget
 
