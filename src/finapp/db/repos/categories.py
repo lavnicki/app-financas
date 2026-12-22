@@ -8,8 +8,21 @@ from typing import Any
 from uuid import UUID
 
 from psycopg import Connection, sql
+from psycopg.errors import UniqueViolation
 from psycopg.rows import class_row
 from pydantic import BaseModel
+
+
+class DuplicateName(UniqueViolation):
+    """Já existe categoria do usuário com esse nome (sem caixa)."""
+
+
+class FallbackArchiveError(ValueError):
+    """A categoria do fallback não pode ser arquivada."""
+
+
+class InvalidMergeError(LookupError):
+    """Origem ou destino da junção inexistente, arquivado ou igual."""
 
 
 class Category(BaseModel):
@@ -92,17 +105,24 @@ def list_categories(conn: Connection[Any], include_archived: bool = False) -> li
 
 def create_category(conn: Connection[Any], name: str) -> Category:
     with conn.cursor(row_factory=class_row(Category)) as cur:
-        row = cur.execute(
-            "insert into categories (user_id, name)"
-            " values (nullif(current_setting('app.user_id', true), '')::uuid, %s) returning *",
-            (name,),
-        ).fetchone()
+        try:
+            row = cur.execute(
+                "insert into categories (user_id, name)"
+                " values (nullif(current_setting('app.user_id', true), '')::uuid, %s) returning *",
+                (name,),
+            ).fetchone()
+        except UniqueViolation as exc:
+            raise DuplicateName(name) from exc
     assert row is not None
     return row
 
 
 def rename_category(conn: Connection[Any], id: UUID, name: str) -> bool:
-    return conn.execute("update categories set name = %s where id = %s", (name, id)).rowcount == 1
+    try:
+        cur = conn.execute("update categories set name = %s where id = %s", (name, id))
+    except UniqueViolation as exc:
+        raise DuplicateName(name) from exc
+    return cur.rowcount == 1
 
 
 def archive_category(conn: Connection[Any], id: UUID) -> bool:
@@ -110,7 +130,9 @@ def archive_category(conn: Connection[Any], id: UUID) -> bool:
     lock_categorization(conn)
     conn.execute("select 1 from categories where id = %s for update", (id,))
     if default_ids(conn).get(FALLBACK_KEY) == id:
-        raise ValueError("a categoria do fallback não pode ser arquivada; junte-a em outra")
+        raise FallbackArchiveError(
+            "a categoria do fallback não pode ser arquivada; junte-a em outra"
+        )
     cur = conn.execute(
         "update categories set archived_at = coalesce(archived_at, now()) where id = %s", (id,)
     )
@@ -131,7 +153,7 @@ def merge_categories(conn: Connection[Any], origem: UUID, destino: UUID) -> None
         }
         # Em ordem de id; destino arquivado (inclusive já juntado) criaria ciclo.
         if origem == destino or ativas != {origem, destino}:
-            raise LookupError("categoria de origem ou destino inválida")
+            raise InvalidMergeError("categoria de origem ou destino inválida")
         for tabela, coluna in (
             ("transactions", "category_id"),
             ("transactions", "user_category_id"),  # 0005 (A-T3g): escolha guardada
