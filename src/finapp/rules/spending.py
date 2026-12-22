@@ -80,9 +80,7 @@ def compare(a: Iterable[CategoryTotal], b: Iterable[CategoryTotal]) -> list[Delt
 
 def is_internal_candidate(provider_category: str | None) -> bool:
     """Categoria do provedor de pagamento de fatura ou de transferência própria (R8)."""
-    if not provider_category:
-        return False
-    nome = provider_category.casefold()
-    if provider_category in BILL_PAYMENT_CATEGORIES:
-        return True
-    return "transfer" in nome and not nome.startswith("third-party")
+    nome = (provider_category or "").casefold()
+    return provider_category in BILL_PAYMENT_CATEGORIES or (
+        "transfer" in nome and not nome.startswith("third-party")
+    )

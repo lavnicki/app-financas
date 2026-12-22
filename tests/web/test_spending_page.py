@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
@@ -16,6 +16,7 @@ from finapp.config import Settings
 from finapp.db.repos.categories import Category
 from finapp.db.repos.transactions import Transaction
 from finapp.web import deps
+from finapp.web import format as fmt
 from finapp.web.deps import CurrentUser, app_settings, current_user
 from finapp.web.routes import spending
 
@@ -34,14 +35,14 @@ def _tx(valor: str, dia: date, **kw: Any) -> Transaction:
     return Transaction(**(base | kw))
 
 
-def _cat(id: UUID, nome: str) -> Category:
+def _cat(cat_id: UUID, nome: str) -> Category:
     return Category(
-        id=id, user_id=USER, name=nome, is_default=False, default_key=None, merged_into=None,
+        id=cat_id, user_id=USER, name=nome, is_default=False, default_key=None, merged_into=None,
         archived_at=None,
     )  # fmt: skip
 
 
-NOV, DEZ = date(2026, 11, 1), date(2026, 12, 1)
+NOV, DEZ, OUT = date(2026, 11, 1), date(2026, 12, 1), date(2026, 10, 1)
 A, B = uuid4(), uuid4()  # as duas pontas da transferência já pareada
 DADOS = [
     _tx("-100", date(2026, 11, 3)),
@@ -59,6 +60,16 @@ DADOS = [
         internal_pair_id=A, provider_category="Transfer - PIX", description="PAR ENTRADA"),
     _tx("-12", date(2026, 11, 9), description="PIX JA PAREADO", provider_category="Transfer - PIX",
         internal_pair_id=uuid4()),
+    # outubro: um caso para cada filtro dos candidatos e das marcações automáticas
+    _tx("-1", date(2026, 10, 1), description="PIX CAND OUT", provider_category="Transfer - PIX"),
+    _tx("-2", date(2026, 10, 2), description="PIX DESCARTADO", provider_category="Transfer - PIX",
+        internal_source="user"),
+    _tx("-3", date(2026, 10, 3), description="PIX REMOVIDO", provider_category="Transfer - PIX",
+        removed_at=datetime(2026, 10, 4, tzinfo=UTC)),
+    _tx("-4", date(2026, 10, 5), description="PIX JA MARCADO", provider_category="Transfer - PIX",
+        internal_kind="transfer", internal_source="auto"),
+    _tx("-5", date(2026, 10, 6), description="AUTO REMOVIDA", internal_kind="transfer",
+        internal_source="auto", removed_at=datetime(2026, 10, 7, tzinfo=UTC)),
 ]  # fmt: skip
 
 
@@ -84,9 +95,8 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
 def test_total_exclui_internas_e_estornos(client: TestClient) -> None:
     r = client.get("/gastos?mes=2026-11")
     assert r.status_code == 200
-    assert (
-        'id="total">R$ 172,00<' in r.text
-    )  # 100+50+10+12; sem a fatura (900), o par (300) e o estorno
+    # 100+50+10+12; sem a fatura (900), o par (300) e o estorno
+    assert 'id="total">R$ 172,00<' in r.text
     assert "R$ 900,00" not in r.text
     assert "Mercado" in r.text
     assert "Lazer" in r.text
@@ -111,7 +121,11 @@ def test_comparar_mostra_variacao_da_categoria(client: TestClient) -> None:
     # Lazer: 50 em novembro, 200 em dezembro → +150 (300%)
     assert "R$ 50,00" in linha
     assert "R$ 200,00" in linha
-    assert "(300%)" in linha
+    assert "+R$ 150,00 (300%)" in linha
+    queda = client.get("/gastos?mes=2026-11&comparar=2026-12").text
+    assert "-R$ 150,00 (-75%)" in next(
+        x for x in queda.split('id="comparacao"')[1].split("<tr>") if "Lazer" in x
+    )
 
 
 def test_revisar_internas_lista_so_o_mes(client: TestClient) -> None:
@@ -123,6 +137,29 @@ def test_revisar_internas_lista_so_o_mes(client: TestClient) -> None:
     assert "PAR SAIDA" not in cand
     assert "PAR SAIDA" in auto
     assert "PAR ENTRADA" in auto
+
+
+def test_revisar_aplica_os_filtros_de_candidatas_e_automaticas(client: TestClient) -> None:
+    r = client.get("/gastos?revisar=internas&mes=2026-10")
+    cand, auto = r.text.split('id="automaticas"')
+    assert "PIX CAND OUT" in cand
+    for fora in ("PIX DESCARTADO", "PIX REMOVIDO", "PIX JA MARCADO", "AUTO REMOVIDA"):
+        assert fora not in cand  # decisão do usuário, removida ou já marcada
+    assert "PIX JA MARCADO" in auto
+    assert "AUTO REMOVIDA" not in auto  # automática removida não se desfaz
+
+
+def test_lista_da_categoria_mostra_gasto_positivo_como_a_tabela(client: TestClient) -> None:
+    r = client.get(f"/gastos/transacoes?mes=2026-11&categoria={LAZER}")
+    assert "R$ 50,00" in r.text
+    assert "-R$ 50,00" not in r.text
+    assert "R$ -50,00" not in r.text
+
+
+def test_mes_padrao_e_o_de_sao_paulo(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 01/12 01:00 UTC ainda é 30/11 em Brasília
+    monkeypatch.setattr(fmt, "agora", lambda: datetime(2026, 12, 1, 1, 0, tzinfo=UTC))
+    assert "Gastos de 11/2026" in client.get("/gastos").text
 
 
 def test_parametro_invalido_422_e_grafico_js(client: TestClient) -> None:

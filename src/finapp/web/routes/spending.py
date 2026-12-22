@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
 from decimal import Decimal
 from typing import Annotated, Any
 from uuid import UUID
@@ -15,6 +14,7 @@ from finapp.db.repos.transactions import Transaction
 from finapp.rules import spending
 from finapp.rules.spending import SpendTx
 from finapp.web.deps import db_session, templates
+from finapp.web.format import mes_de
 
 router = APIRouter()
 MES = Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
@@ -28,23 +28,10 @@ if (el && window.Chart) {
 """
 
 
-def _mes(valor: str | None) -> date:
-    if valor:
-        return date(int(valor[:4]), int(valor[5:7]), 1)
-    return date.today().replace(day=1)
-
-
 def _spend(tx: Transaction) -> SpendTx:
     return SpendTx(
         tx.category_id, tx.amount, tx.date, tx.competence_month, tx.internal_kind, tx.removed_at
     )
-
-
-def _brl(valor: Decimal) -> str:
-    return f"R$ {valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-
-
-templates.env.filters["brl"] = _brl
 
 
 @router.get("/gastos/grafico.js")
@@ -60,9 +47,10 @@ def transacoes(
     categoria: UUID | None = None,
 ) -> Response:
     """Lista expansível de uma categoria (HTMX); sem `categoria`, as sem categoria."""
-    month = _mes(mes)
+    month = mes_de(mes)
+    # Gasto positivo, como a tabela e o total; as listas de revisão mostram o valor com sinal.
     txs = [
-        t
+        t.model_copy(update={"amount": abs(t.amount)})
         for t in transactions.list_month(conn, month)
         if t.category_id == categoria and spending.counts(_spend(t), month)
     ]
@@ -77,7 +65,7 @@ def gastos(
     comparar: Annotated[str | None, MES] = None,
     revisar: Annotated[str | None, Query(pattern="^internas$")] = None,
 ) -> Response:
-    month = _mes(mes)
+    month = mes_de(mes)
     txs = transactions.list_month(conn, month)
     nomes: dict[UUID | None, str] = {
         c.id: c.name for c in categories.list_categories(conn, include_archived=True)
@@ -94,14 +82,16 @@ def gastos(
             and spending.is_internal_candidate(t.provider_category)
         ]
         ctx["automaticas"] = [
-            t for t in txs if t.internal_kind is not None and t.internal_source == "auto"
+            t
+            for t in txs
+            if t.internal_kind is not None and t.internal_source == "auto" and t.removed_at is None
         ]
         return templates.TemplateResponse(request, "spending.html", ctx)
     totais = spending.by_category([_spend(t) for t in txs], month)
     ctx["totais"] = totais
     ctx["total"] = sum((r.total for r in totais), Decimal(0))
     if comparar:
-        outro = _mes(comparar)
+        outro = mes_de(comparar)
         outros = spending.by_category(
             [_spend(t) for t in transactions.list_month(conn, outro)], outro
         )
