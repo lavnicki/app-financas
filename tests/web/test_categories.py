@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
@@ -194,3 +196,18 @@ def test_pagina_pede_confirmacao_ao_arquivar_e_juntar(client: TestClient) -> Non
     assert html.count('hx-confirm="Arquivar ') == 2  # o fallback não tem botão
     assert html.count('hx-confirm="Juntar ') == 3
     assert "onclick" not in html
+
+
+def test_htmx_troca_404_409_422_em_vez_de_ficar_mudo(client: TestClient) -> None:
+    html = client.get("/categorias").text
+    cfg = json.loads(re.search(r"name=\"htmx-config\" content='([^']+)'", html).group(1))  # type: ignore[union-attr]
+    trocam = {r["code"] for r in cfg["responseHandling"] if r["swap"]}
+    assert "404|409|422" in trocam
+
+
+def test_fallback_vem_da_constante_do_repositorio(
+    client: TestClient, banco: Banco, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(repo, "FALLBACK_KEY", "padrao")
+    html = client.get("/categorias").text
+    assert html.count('hx-confirm="Arquivar ') == 3  # "outros" deixou de ser o fallback

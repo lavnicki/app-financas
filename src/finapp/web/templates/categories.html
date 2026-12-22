@@ -22,7 +22,7 @@
           {% for d in ativas if d.id != c.id %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}
         </select>
         <button type="submit" class="secondary">Juntar</button></form></td>
-      <td>{% if c.default_key != "outros" %}<form method="post" action="/categorias/{{ c.id }}/arquivar" hx-boost="true" hx-confirm="Arquivar {{ c.name }}?">
+      <td>{% if c.default_key != fallback_key %}<form method="post" action="/categorias/{{ c.id }}/arquivar" hx-boost="true" hx-confirm="Arquivar {{ c.name }}?">
         <button type="submit" class="secondary outline">Arquivar</button></form>{% endif %}</td>
     </tr>
   {% endfor %}

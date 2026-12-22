@@ -6,6 +6,7 @@ import hashlib
 import logging
 import re
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -107,3 +108,15 @@ def test_token_no_json_e_fora_dos_logs(
     assert r.json() == {"token": TOKEN}
     assert TOKEN not in caplog.text
     assert TOKEN not in str(r.headers)  # o token só vai no corpo JSON, nunca em cabeçalho
+
+
+def test_ultima_atualizacao_no_fuso_de_sao_paulo(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c = repo.Connection(
+        id=uuid4(), user_id=USER, provider="fake", provider_item_id="i", institution="Banco",
+        status="UPDATED", provider_updated_at=None, error_since=None, error_notified_at=None,
+        last_success_at=datetime(2026, 1, 1, 2, 30, tzinfo=UTC), last_error=None,
+    )  # fmt: skip
+    monkeypatch.setattr(repo, "list_connections", lambda conn: [c])
+    assert "31/12/2025 23:30" in client.get("/conexoes").text

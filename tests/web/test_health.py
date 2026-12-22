@@ -58,7 +58,7 @@ def test_readyz(monkeypatch: pytest.MonkeyPatch, erro: Exception | None, status:
     feitas: list[str] = []
 
     @contextmanager
-    def sessao() -> Iterator[Any]:
+    def sessao(timeout: float | None = None) -> Iterator[Any]:
         if erro:
             raise erro
         yield type("Conn", (), {"execute": lambda self, q: feitas.append(q)})()
@@ -109,3 +109,20 @@ def test_modulo_em_routes_e_registrado_sozinho(app_com_sonda: FastAPI) -> None:
     assert '<a href="/gastos" aria-current="page">' in r.text
     assert 'src="/static/htmx-2.0.11.min.js"' in r.text
     assert "https://" not in r.text  # nada de CDN
+
+
+def test_readyz_com_banco_fora_responde_503_rapido(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pool real sem banco atrás: o 503 sai no timeout curto, não nos 30 s do `getconn`."""
+    import time
+
+    from finapp.db import close_pool, init_pool
+
+    monkeypatch.setattr(main, "READYZ_TIMEOUT", 0.5)
+    init_pool("postgresql://u:p@127.0.0.1:1/x?connect_timeout=1")  # porta fechada
+    try:
+        t0 = time.monotonic()
+        r = client.get("/readyz")
+        assert r.status_code == 503
+        assert time.monotonic() - t0 < 5
+    finally:
+        close_pool()

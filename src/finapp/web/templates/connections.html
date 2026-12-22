@@ -17,7 +17,7 @@
     <tr>
       <td>{{ c.institution or "—" }}</td>
       <td>{{ c.status }}</td>
-      <td>{{ c.last_success_at.strftime("%d/%m/%Y %H:%M") if c.last_success_at else "—" }}</td>
+      <td>{{ c.last_success_at | datahora_br if c.last_success_at else "—" }}</td>
       <td>{% if c.last_error %}Falha na última atualização{% else %}OK{% endif %}</td>
     </tr>
   {% endfor %}

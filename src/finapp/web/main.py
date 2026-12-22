@@ -18,6 +18,7 @@ from finapp.web.csrf import csrf_middleware
 from finapp.web.deps import WEB_DIR, app_settings, current_user
 
 logger = logging.getLogger(__name__)
+READYZ_TIMEOUT = 2.0  # s: com o banco fora, o 503 não espera os 30 s do pool
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'self'; img-src 'self' data:; base-uri 'self'; frame-ancestors 'none'"
@@ -62,7 +63,7 @@ def healthz() -> dict[str, str]:
 
 def readyz() -> JSONResponse:
     try:
-        with system_session() as conn:
+        with system_session(timeout=READYZ_TIMEOUT) as conn:
             conn.execute("select 1")
     except (DatabaseError, RuntimeError):  # RuntimeError: pool não iniciado
         return JSONResponse({"status": "unavailable"}, status_code=503)

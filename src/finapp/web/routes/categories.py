@@ -32,7 +32,12 @@ _FALHAS = {
 
 def _pagina(request: Request, conn: Any, falha: str | None = None) -> Response:
     status, erro = _FALHAS[falha] if falha else (200, None)
-    ctx = {"request": request, "categorias": categories.list_categories(conn, True), "erro": erro}
+    ctx = {
+        "request": request,
+        "categorias": categories.list_categories(conn, True),
+        "erro": erro,
+        "fallback_key": categories.FALLBACK_KEY,
+    }
     return templates.TemplateResponse(request, "categories.html", ctx, status_code=status)
 
 
