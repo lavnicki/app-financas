@@ -153,13 +153,13 @@ def test_rotas_usam_429_e_erros_do_cliente(
         provider.get_item(ITEM)
 
 
+def test_to_item_client_user_id_da_fixture_intacta() -> None:
+    assert to_item(_json("item.json")).client_user_id == "00000000-0000-4000-8000-0000000000a1"
+
+
 @pytest.mark.parametrize(
     ("extra", "esperado"),
     [
-        (
-            {"clientUserId": "00000000-0000-4000-8000-0000000000a1"},
-            "00000000-0000-4000-8000-0000000000a1",
-        ),
         ({"clientUserId": None}, None),
         ({"clientUserId": 123}, None),
         ({"__sem_chave__": True}, None),

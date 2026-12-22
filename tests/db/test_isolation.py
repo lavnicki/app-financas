@@ -68,7 +68,7 @@ def _rls_bloqueia(conn: psycopg.Connection, comando: sql.Composable, params: obj
             conn.execute(comando, params)
             raise psycopg.Rollback()
     except errors.InsufficientPrivilege as exc:
-        return "row-level security" in str(exc)
+        return "row-level security" in str(exc)  # mensagens em inglês: ver `lc_messages` no teste
     except psycopg.Error:
         return False
     return False
@@ -131,6 +131,7 @@ def test_nao_escreve_linhas_de_outro_usuario(
         ).fetchone()
         assert row is not None, t
         copias[t] = psycopg.types.json.Jsonb(row[0])
+    conn.execute("set local lc_messages = 'C'")  # antes de assumir `finapp_app`: texto estável
     as_app(a)
     for t in nomes:
         tab = sql.Identifier(t)

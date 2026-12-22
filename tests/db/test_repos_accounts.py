@@ -191,6 +191,9 @@ def test_emprestimo_recusa_conta_de_outra_conexao(
         accounts.upsert_loan(conn, cx, conta2.id, "l-1", Decimal("1"), *[None] * 4)
     with pytest.raises(ValueError, match="não é da conexão"):
         accounts.upsert_loan(conn, cx, conta2.id, "l-novo", Decimal("1"), *[None] * 4)
+    assert [(x.id, x.account_id, x.outstanding) for x in accounts.list_loans(conn)] == [
+        (loan.id, conta_de_a.id, Decimal("900"))  # as recusas não gravaram nada
+    ]
     de_novo = accounts.upsert_loan(conn, cx, conta_de_a.id, "l-1", Decimal("800"), *[None] * 4)
     assert de_novo.id == loan.id
     assert [(x.id, x.account_id, x.outstanding) for x in accounts.list_loans(conn)] == [
