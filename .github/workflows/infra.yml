@@ -1,9 +1,7 @@
 name: infra
 
-# Terraform of the Google Cloud side (ADR-10, ADR-11); fmt/validate run in ci.yml (job `terraform`).
-# Plan on same-repo PRs with the read-only tf-plan; apply on main in the `prod` environment (owner
-# approval) with tf-apply, whose WIF binding only accepts prod jobs from main (wif.tf). Terraform
-# output is never printed: only addresses and actions (infra/scripts/plan_summary.py).
+# Plan on same-repo PRs (tf-plan), apply on main in `prod` (tf-apply; ADR-10). fmt/validate: ci.yml.
+# Terraform output is never printed, only infra/scripts/plan_summary.py.
 on:
   pull_request:
     paths: ["infra/**", ".github/workflows/infra.yml"]
@@ -14,23 +12,20 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: infra
-  cancel-in-progress: false
-
 env:
   TF_IN_AUTOMATION: "1"
   TF_INPUT: "0"
 
 jobs:
   plan:
-    # Fork PRs get no OIDC token and no secrets: they only have the ci.yml checks. Both jobs are
-    # skipped until the bootstrap creates the repository variable GCP_WIF_PROVIDER (README).
+    # Not on forks (no OIDC). Both jobs skip until the bootstrap creates vars.GCP_WIF_PROVIDER.
     if: >-
       vars.GCP_WIF_PROVIDER != '' && github.event_name == 'pull_request'
       && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # One group per PR and one for apply: a PR never displaces the pending apply of main.
+    concurrency: infra-plan-${{ github.event.pull_request.number }}
     permissions:
       contents: read
       id-token: write
@@ -49,7 +44,6 @@ jobs:
           service_account: ${{ vars.TF_PLAN_SA }}
       - &plan
         name: Plan (output suppressed)
-        # Only this step sees the values, from GitHub secrets (infra/README.md, "Variáveis").
         env:
           TF_STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
           TF_VAR_project_id: ${{ secrets.GCP_PROJECT_ID }}
@@ -68,7 +62,11 @@ jobs:
           if ! terraform -chdir=infra plan -out=tfplan -no-color -lock-timeout=60s > /dev/null 2>&1; then
             echo "plan failed: run it locally"; exit 1
           fi
-          terraform -chdir=infra show -json tfplan | python3 infra/scripts/plan_summary.py | tee plan.txt
+          if ! terraform -chdir=infra show -json tfplan 2> /dev/null \
+            | python3 infra/scripts/plan_summary.py > plan.txt 2> /dev/null; then
+            echo "plan summary failed: run it locally"; exit 1
+          fi
+          cat plan.txt
           { echo '### Terraform plan'; echo '```'; cat plan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Comment on the PR
         env:
@@ -92,6 +90,7 @@ jobs:
     if: vars.GCP_WIF_PROVIDER != '' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    concurrency: infra-apply
     environment: prod
     permissions:
       contents: read

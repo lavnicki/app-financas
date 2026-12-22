@@ -1,14 +1,13 @@
 """Summarize a Terraform plan without leaking values (ADR-10).
 
 Reads ``terraform show -json <planfile>`` from stdin (or a file given as the only argument) and
-prints ``<symbol> <address>`` per resource change, then a totals line; never attribute values. A
-``for_each`` key that is not a plain identifier (an ``iap_members`` email) prints as ``<redacted>``.
+prints ``<symbol> <type>.<name>`` per resource change, then a totals line. Never values, and never
+instance keys or module paths either: a ``for_each`` key may be an email (``iap_members``).
 """
 
 from __future__ import annotations
 
 import json
-import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -21,15 +20,12 @@ SYMBOLS = {
     ("create", "delete"): "+/-",
 }
 
-_KEY = re.compile(r'\["([^"]*)"\]')
-_SAFE_KEY = re.compile(r"[A-Za-z0-9._/-]*")
 
-
-def _redact(address: str) -> str:
-    def repl(m: re.Match[str]) -> str:
-        return m.group(0) if _SAFE_KEY.fullmatch(m.group(1)) else '["<redacted>"]'
-
-    return _KEY.sub(repl, address)
+def _address(rc: dict[str, Any]) -> str:
+    """Static address only, built from type and name (no keys, no module path)."""
+    module = "module.*." if rc.get("module_address") else ""
+    data = "data." if rc.get("mode") == "data" else ""
+    return f"{module}{data}{rc.get('type', '?')}.{rc.get('name', '?')}"
 
 
 def summarize(plan: dict[str, Any]) -> list[str]:
@@ -37,7 +33,7 @@ def summarize(plan: dict[str, Any]) -> list[str]:
     lines: list[str] = []
     add = change = destroy = imported = 0
     for rc in plan.get("resource_changes", []):
-        address = _redact(str(rc.get("address", "?")))
+        address = _address(rc)
         change_doc = rc.get("change", {})
         actions = tuple(change_doc.get("actions", []))
         importing = "importing" in change_doc

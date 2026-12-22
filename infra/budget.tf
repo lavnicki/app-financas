@@ -1,6 +1,5 @@
-# NF23: US$ 1/month budget (USD must be the billing account currency), emails at 50%, 90%, 100% and
-# at a forecast of 100%. A budget lives on the billing account, outside the project roles of tf-apply:
-# with billing_account_id empty it is skipped and the owner creates it by hand (README).
+# NF23: US$ 1/month (USD billing account), emails at 50/90/100% and a 100% forecast. It lives on the
+# billing account, outside tf-apply's project roles: empty billing_account_id = by hand (README).
 
 resource "google_billing_budget" "this" {
   count = var.billing_account_id == "" ? 0 : 1

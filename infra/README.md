@@ -58,8 +58,6 @@ máquina do dono; no CI os valores vêm de variáveis e secrets do GitHub (os se
 | `TF_ALERT_EMAIL` | `alert_email` |
 | `TF_BILLING_ACCOUNT_ID` | `billing_account_id` (opcional; vazio = sem budget pelo Terraform) |
 
-Ids do GitHub vêm do contexto do Actions. Tudo no repositório, não no environment (o plan usa).
-
 ## Bootstrap (A-T25, feito pelo dono)
 
 1. Criar o projeto dedicado e vincular o billing.
@@ -89,19 +87,16 @@ Ids do GitHub vêm do contexto do Actions. Tudo no repositório, não no environ
    `GCP_WIF_PROVIDER` existir, os jobs `plan` e `apply` do `infra.yml` são pulados (não falham);
    criá-la liga o workflow: daí em diante, plan no PR e apply na `main`.
 
-`infra.yml`: em PR do próprio repositório, plan com o `tf-plan` e comentário com o resumo de
-`scripts/plan_summary.py` (endereço e ação, nunca valores; chave de `for_each` com e-mail sai como
-`<redacted>`); a saída do Terraform nunca é impressa. Na `main`, o `apply` espera a aprovação do
-dono no environment `prod`, refaz o plan com o `tf-apply` e o aplica.
+`infra.yml`: plan no PR com comentário de `scripts/plan_summary.py` (tipo, nome e ação; nunca valores
+nem chaves de `for_each`); na `main`, apply após a aprovação do dono no environment `prod`.
 
 ## Budget
 
 O budget vive na conta de faturamento, fora dos papéis de projeto: o `tf-apply` não o cria só com
 o bootstrap. **Padrão:** `TF_BILLING_ACCOUNT_ID` vazio (o recurso não é criado) e o dono o cria uma
-vez: `gcloud billing budgets create --billing-account=<conta> --display-name=finapp
-  --budget-amount=1USD --filter-projects=projects/<projeto> --threshold-rule=percent=0.5
-  --threshold-rule=percent=0.9 --threshold-rule=percent=1.0
-  --threshold-rule=percent=1.0,basis=forecasted-spend`. **Pelo Terraform:** o dono concede, na
+vez: `gcloud billing budgets create --billing-account=<conta> --display-name=finapp --budget-amount=1USD
+  --filter-projects=projects/<projeto> --threshold-rule=percent=0.5 --threshold-rule=percent=0.9
+  --threshold-rule=percent=1.0 --threshold-rule=percent=1.0,basis=forecasted-spend`. **Pelo Terraform:** o dono concede, na
 conta, `roles/billing.costsManager` ao `tf-apply` e `roles/billing.viewer` ao `tf-plan` (valem para
 todos os budgets da conta, por isso não é o padrão) e preenche `TF_BILLING_ACCOUNT_ID`.
 
