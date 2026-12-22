@@ -125,6 +125,36 @@ def test_sync_roda_a_rodada_com_o_provider_fake(monkeypatch: pytest.MonkeyPatch)
     ]
 
 
+def test_sync_fake_sem_fixtures_sai_com_1(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("FINAPP_DB_URL", "postgresql://u:p@localhost:1/db")
+    monkeypatch.setattr("finapp.cli.FAKE_FIXTURES", tmp_path / "nao_existe")
+    assert main(["sync", "--provider", "fake"]) == 1
+    assert "fixtures não encontradas" in capsys.readouterr().err
+
+
+def test_sync_com_erro_de_banco_sai_com_1_sem_vazar_a_url(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from finapp.db import DatabaseError
+
+    monkeypatch.setenv("FINAPP_DB_URL", "postgresql://u:segredo@localhost:1/db")
+    monkeypatch.setattr("finapp.cli.init_pool", lambda url: None)
+    fechou: list[bool] = []
+    monkeypatch.setattr("finapp.cli.close_pool", lambda: fechou.append(True))
+
+    def falso_run(*_: object, **__: object) -> None:
+        raise DatabaseError("postgresql://u:segredo@localhost:1/db caiu")
+
+    monkeypatch.setattr("finapp.sync.runner.run", falso_run)
+    assert main(["sync", "--provider", "fake"]) == 1
+    saida = capsys.readouterr()
+    assert "segredo" not in saida.out + saida.err
+    assert "localhost" not in saida.out + saida.err
+    assert fechou == [True]
+
+
 def test_sync_pluggy_sem_credenciais_falha(monkeypatch: pytest.MonkeyPatch) -> None:
     _limpa_ambiente(monkeypatch)
     monkeypatch.setenv("FINAPP_DB_URL", "postgresql://u:p@localhost:1/db")

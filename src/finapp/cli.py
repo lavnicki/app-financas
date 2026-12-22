@@ -39,8 +39,13 @@ SERVE_PORT = 8080
 
 NAO_IMPLEMENTADO = 2
 
-# `--provider fake`: as fixtures fictícias do repositório (rodar da raiz do projeto).
-FAKE_FIXTURES = Path("tests/fixtures/pluggy")
+# `--provider fake`: as fixtures fictícias do repositório, achadas a partir deste arquivo (ou de
+# `FINAPP_FIXTURES_DIR`), não do diretório atual.
+FIXTURES_ENV = "FINAPP_FIXTURES_DIR"
+FAKE_FIXTURES = Path(
+    os.environ.get(FIXTURES_ENV)
+    or Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "pluggy"
+)
 BRASILIA = timezone(timedelta(hours=-3))  # o "hoje" da rodada é o do Brasil, não o do contêiner
 
 # Senha de login do papel `finapp_app`, usada só pela migração 0000. Em `test` pode faltar.
@@ -169,6 +174,9 @@ def _provider(nome: str, settings: Settings) -> DataProvider | None:
     if nome == "fake":
         from finapp.providers.fake import FakeProvider
 
+        if not FAKE_FIXTURES.is_dir():
+            print(f"finapp sync: fixtures não encontradas (defina {FIXTURES_ENV})", file=sys.stderr)
+            return None
         return FakeProvider(FAKE_FIXTURES)
     if not settings.pluggy_client_id or not settings.pluggy_client_secret:
         print("finapp sync: faltam as credenciais da Pluggy", file=sys.stderr)
