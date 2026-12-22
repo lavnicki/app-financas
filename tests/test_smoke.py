@@ -122,8 +122,8 @@ def test_sync_pluggy_sem_credenciais_falha(monkeypatch: pytest.MonkeyPatch) -> N
     assert main(["sync"]) == 1
 
 
-# `migrate`, `user`, `sync` e `report` foram implementados (A-T2, A-T30, A-T13a1, A-T21b).
-@pytest.mark.parametrize("comando", ["dev", "dump-shape"])
+# `migrate`, `user`, `sync`, `report` e `dev` estão implementados (A-T2, A-T30, A-T13a1, A-T21b/29).
+@pytest.mark.parametrize("comando", ["dump-shape"])
 def test_cli_devolve_nao_implementado(comando: str, capsys: pytest.CaptureFixture[str]) -> None:
     codigo = main([comando])
     assert codigo != 0

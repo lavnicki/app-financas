@@ -1,0 +1,61 @@
+"""`finapp dev` sem banco (A-T29): a recusa de URL remota vem antes de qualquer conexão."""
+
+from __future__ import annotations
+
+import os
+
+import pytest
+
+from finapp.cli import _local_url, main
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "postgresql://u:p@db.exemplo.test:5432/finapp",
+        "postgresql://u:p@localhost.exemplo.test/finapp",
+        "postgresql://u:p@localhost,db.exemplo.test/finapp",
+        "postgresql://u:p@localhost/finapp?host=db.exemplo.test",
+        "postgresql://u:p@localhost/finapp?hostaddr=10.0.0.1",
+        "postgresql:///finapp?host=/tmp",
+        "host=db.exemplo.test dbname=finapp",
+    ],
+)
+def test_url_remota_nao_e_local(url: str) -> None:
+    assert not _local_url(url)
+
+
+@pytest.mark.parametrize(
+    "url", ["postgresql://u:p@localhost:5433/finapp", "postgresql://u:p@127.0.0.1/finapp"]
+)
+def test_url_local(url: str) -> None:
+    assert _local_url(url)
+
+
+def test_dev_recusa_url_remota_antes_de_tocar_no_banco(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("FINAPP_ENV", "prod")
+    monkeypatch.setenv("FINAPP_DB_URL", "postgresql://u:segredo@db.exemplo.test:5432/finapp")
+
+    def nao_deve_chamar(*_: object, **__: object) -> None:
+        raise AssertionError("tocou no banco")
+
+    monkeypatch.setattr("finapp.cli._dev_setup", nao_deve_chamar)
+    monkeypatch.setattr("finapp.cli.migrate.run", nao_deve_chamar)
+    monkeypatch.setattr("finapp.cli.init_pool", nao_deve_chamar)
+    assert main(["dev"]) == 1
+    saida = capsys.readouterr()
+    assert "localhost" in saida.err
+    assert "segredo" not in saida.err + saida.out
+    assert os.environ["FINAPP_ENV"] == "dev"  # o `dev` define o ambiente para as suas fases
+
+
+def test_dev_sem_url_e_configuracao_invalida(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("FINAPP_ENV", "prod")
+    monkeypatch.delenv("FINAPP_DB_URL", raising=False)
+    monkeypatch.setenv("FINAPP_SECRETS_DIR", "")
+    assert main(["dev"]) == 1
+    assert "db_url" in capsys.readouterr().err
