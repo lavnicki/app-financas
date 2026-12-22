@@ -1,5 +1,6 @@
-# Cloud Run service finapp-web behind IAP (ADR-01) and the jobs finapp-sync and finapp-migrate
-# (ADR-04, ADR-12). One image for all three; CI owns it (A-T24), so Terraform ignores the image.
+# Cloud Run service finapp-web behind IAP (ADR-01) and the jobs finapp-sync, finapp-migrate and
+# finapp-backup (ADR-04, ADR-12, RK3). One image for all four; CI owns it (A-T24), so Terraform
+# ignores the image.
 
 data "google_project" "this" {
   project_id = var.project_id
@@ -15,6 +16,7 @@ locals {
     "db-url-app"           = "FINAPP_DB_URL"
     "db-url-sync"          = "FINAPP_DB_URL"
     "db-url-migrator"      = "FINAPP_DB_URL"
+    "db-url-backup"        = "FINAPP_DB_URL"
     "pluggy-client-id"     = "FINAPP_PLUGGY_CLIENT_ID"
     "pluggy-client-secret" = "FINAPP_PLUGGY_CLIENT_SECRET"
     "resend-api-key"       = "FINAPP_RESEND_API_KEY"
@@ -23,6 +25,7 @@ locals {
   jobs = {
     "finapp-sync"    = { args = ["sync"], timeout = "900s" }
     "finapp-migrate" = { args = ["migrate"], timeout = "600s" }
+    "finapp-backup"  = { args = ["backup"], timeout = "900s" }
   }
 }
 
@@ -131,6 +134,14 @@ resource "google_cloud_run_v2_job" "this" {
         }
 
         dynamic "env" {
+          for_each = each.key == "finapp-backup" ? [google_storage_bucket.backups.name] : []
+          content {
+            name  = "FINAPP_BACKUP_BUCKET"
+            value = env.value
+          }
+        }
+
+        dynamic "env" {
           for_each = toset(local.secret_readers[each.key])
           content {
             name = local.secret_env[env.value]
@@ -182,11 +193,13 @@ resource "google_iap_web_cloud_run_service_iam_member" "members" {
   member                 = each.value
 }
 
-# Only the scheduler starts the sync job.
+# Only the scheduler starts the sync and backup jobs.
 resource "google_cloud_run_v2_job_iam_member" "scheduler_invoker" {
+  for_each = toset(["finapp-sync", "finapp-backup"])
+
   project  = var.project_id
-  location = google_cloud_run_v2_job.this["finapp-sync"].location
-  name     = google_cloud_run_v2_job.this["finapp-sync"].name
+  location = google_cloud_run_v2_job.this[each.value].location
+  name     = google_cloud_run_v2_job.this[each.value].name
   role     = "roles/run.invoker"
   member   = google_service_account.this["scheduler-invoker"].member
 }
