@@ -209,7 +209,7 @@ resource "google_cloud_run_v2_job_iam_member" "scheduler_invoker" {
   member   = google_service_account.this["scheduler-invoker"].member
 }
 
-# CI deploys the service and both jobs, and executes finapp-migrate (A-T24).
+# CI deploys the service and the jobs, and executes finapp-migrate (A-T24).
 resource "google_cloud_run_v2_service_iam_member" "deployer" {
   project  = var.project_id
   location = google_cloud_run_v2_service.web.location
