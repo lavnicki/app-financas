@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
+from datetime import date
+from decimal import Decimal
 
 import psycopg
 import pytest
 
-from finapp.db.repos import alerts, categories, rules, sync_runs
+from finapp.db.repos import accounts, alerts, categories, connections, rules, sync_runs
+from finapp.db.repos import transactions as txs
 
 A = uuid.UUID("00000000-0000-4000-8000-0000000000a6")
 B = uuid.UUID("00000000-0000-4000-8000-0000000000b6")
@@ -26,12 +29,31 @@ def dois_usuarios(conn: psycopg.Connection) -> None:
 def test_regra_por_estabelecimento(conn: psycopg.Connection, as_app: AsApp) -> None:
     as_app(A)
     x, y = (categories.create_category(conn, n).id for n in ("X", "Y"))
-    r1 = rules.upsert_rule(conn, "loja", x, None)
-    r2 = rules.upsert_rule(conn, "loja", y, None)
-    assert (r2.id, r2.category_id) == (r1.id, y)
+    cx = connections.upsert_connection(conn, "item", None, "UPDATED")
+    conta = accounts.upsert_account(conn, cx.id, "acc", "checking", None, None, None, None).id
+    t1, t2 = (
+        txs.upsert_transaction(
+            conn,
+            conta,
+            txs.TxIn(
+                provider_tx_id=pid,
+                date=date(2026, 11, 2),
+                amount=Decimal("-1"),
+                description=None,
+                provider_category=None,
+                status="posted",
+            ),
+        ).id
+        for pid in ("t1", "t2")
+    )
+    r1 = rules.upsert_rule(conn, "loja", x, t1)
+    r2 = rules.upsert_rule(conn, "loja", y, t2)
+    assert (r2.id, r2.category_id, r1.source_tx_id, r2.source_tx_id) == (r1.id, y, t1, t2)
     ativa = rules.upsert_rule(conn, "feira", x, None)
     assert categories.archive_category(conn, y)  # categoria arquivada: a regra fica sem efeito
     assert rules.list_rules(conn) == [ativa]
+    guardada = "select category_id, source_tx_id from category_rules where merchant_norm = 'loja'"
+    assert conn.execute(guardada).fetchall() == [(y, t2)]  # guardada, só sem efeito
     as_app(B)  # não vê as regras de A
     assert rules.list_rules(conn) == []
 

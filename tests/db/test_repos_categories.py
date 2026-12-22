@@ -69,9 +69,10 @@ def test_mapa_do_usuario_pelo_id(conn: psycopg.Connection, as_app: AsApp) -> Non
     assert categories.rename_category(conn, mercado.id, "Feira")
     categories.create_category(conn, "Mercado")
     assert categories.user_provider_map(conn) == {"Food": mercado.id}
-    assert categories.archive_category(conn, mercado.id)  # arquivada: sai do mapa ativo
+    as_app(B)  # com o vínculo de A ainda ativo, o mapa de B está vazio
     assert categories.user_provider_map(conn) == {}
-    as_app(B)
+    as_app(A)
+    assert categories.archive_category(conn, mercado.id)  # arquivada: sai do mapa ativo
     assert categories.user_provider_map(conn) == {}
 
 

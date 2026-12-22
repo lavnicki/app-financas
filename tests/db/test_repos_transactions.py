@@ -102,6 +102,15 @@ def test_escolha_do_usuario_sobrevive(conn: psycopg.Connection, conta: uuid.UUID
     depois = txs.get_transaction(conn, t)
     assert depois is not None
     assert (depois.category_id, depois.category_source) == (padaria, "user")
+    # Nem a marca de "não é transferência": a detecção automática não desfaz o que o usuário fez.
+    assert not txs.set_internal(conn, t, "transfer", "auto", par)
+    de_novo = txs.get_transaction(conn, t)
+    assert de_novo is not None
+    assert (de_novo.internal_kind, de_novo.internal_source, de_novo.internal_pair_id) == (
+        None,
+        "user",
+        None,
+    )
 
 
 def test_consultas(conn: psycopg.Connection, conta: uuid.UUID) -> None:
@@ -113,6 +122,8 @@ def test_consultas(conn: psycopg.Connection, conta: uuid.UUID) -> None:
     assert [t.id for t in txs.list_month(conn, date(2026, 12, 1))] == [dez]
     assert [t.id for t in txs.list_month(conn, date(2027, 1, 1))] == [parcela]
     assert [t.id for t in txs.list_by_purchase_key(conn, "compra-x")] == [parcela]
+    outro = txs.upsert_transaction(conn, conta, _tx("t4", date=date(2026, 12, 3))).id
+    txs.set_derived(conn, outro, "mercado exemplo", None, None)  # outro estabelecimento
     for t in (nov, dez):
         txs.set_derived(conn, t, "padaria exemplo", None, None)
     txs.set_derived(conn, parcela, "padaria exemplo", date(2027, 1, 1), "compra-x")

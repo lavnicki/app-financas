@@ -210,6 +210,19 @@ def test_trava_de_categorizacao(abrir: Abrir, esperando: Esperando) -> None:
         fim()
 
 
+def test_juncao_toma_a_trava_de_categorizacao(abrir: Abrir, esperando: Esperando) -> None:
+    """Só a trava de categorização segura a junção (nenhuma linha de categoria está travada)."""
+    with abrir(C) as c:
+        a, b = (categories.create_category(c, n).id for n in ("Origem", "Destino"))
+        c.commit()
+    with abrir(C) as primeira, abrir(C) as segunda:
+        categories.lock_categorization(primeira)
+        fim = esperando(primeira, segunda, lambda x: categories.merge_categories(x, a, b))
+        fim()
+    with abrir(C) as c:
+        assert [x.id for x in categories.list_categories(c)] == [b]
+
+
 def test_padroes_concorrentes(abrir: Abrir, esperando: Esperando) -> None:
     """A 2ª `ensure_defaults` espera a 1ª (que cria e arquiva Mercado), relê e devolve False."""
     padrao = {"mercado": "Mercado", "outros": "Outros"}
