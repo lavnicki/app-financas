@@ -20,8 +20,12 @@ o RLS é forçado também para o dono das tabelas.
    `pg_restore --list <arquivo>.dump | grep -v schema_migrations > lista.txt` e
    `pg_restore --data-only --disable-triggers --no-owner --use-list lista.txt --dbname <banco> <arquivo>.dump`.
    No modo só-dados o `pg_restore` não ordena por chaves estrangeiras, por isso o
-   `--disable-triggers` (exige superusuário; no Supabase, restaure num Postgres local com a mesma
-   versão e use o dump daí, ou carregue as tabelas na ordem `users`, `connections`, demais).
+   `--disable-triggers`, que exige superusuário. O `postgres` do Supabase não é superusuário: lá,
+   troque o `--disable-triggers` por `PGOPTIONS='-c session_replication_role=replica'` no mesmo
+   comando (o Supabase permite esse parâmetro ao `postgres`; ele também desliga a checagem das
+   chaves estrangeiras durante a carga). **Validar no bootstrap (A-T25)** com um dump de teste num
+   projeto descartável; se o Supabase recusar, restaure num Postgres local da mesma versão e
+   carregue as tabelas na ordem `users`, `connections`, demais.
    Um cliente mais novo que o servidor pode sair com código 1 por causa de `SET`s que o
    servidor não conhece (por exemplo `transaction_timeout`); qualquer outro erro é falha real.
 4. Recrie o papel `finapp_backup` como está no `infra/README.md` (create role, grants de leitura e
