@@ -5,3 +5,4 @@ state_bucket_name    = "<globally-unique-state-bucket>"
 github_repository    = "<owner>/<repo>"
 github_repository_id = "<numeric repository id>"
 github_owner_id      = "<numeric owner id>"
+iap_members          = ["<owner-google-account>", "<guest-google-account>"]

@@ -12,10 +12,10 @@ resource "google_storage_bucket" "tfstate" {
     enabled = true
   }
 
-  # Keep the 10 most recent old versions of the state; delete older ones.
+  # Keep the live state plus 10 archived versions: an archived one goes once 11 newer exist.
   lifecycle_rule {
     condition {
-      num_newer_versions = 10
+      num_newer_versions = 11
       with_state         = "ARCHIVED"
     }
     action {
