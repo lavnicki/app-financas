@@ -42,10 +42,16 @@ NAO_IMPLEMENTADO = 2
 # `--provider fake`: as fixtures fictícias do repositório, achadas a partir deste arquivo (ou de
 # `FINAPP_FIXTURES_DIR`), não do diretório atual.
 FIXTURES_ENV = "FINAPP_FIXTURES_DIR"
-FAKE_FIXTURES = Path(
-    os.environ.get(FIXTURES_ENV)
-    or Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "pluggy"
-)
+
+
+def _fake_fixtures() -> Path:
+    """Lê `FINAPP_FIXTURES_DIR` na hora da chamada (não na importação)."""
+    return Path(
+        os.environ.get(FIXTURES_ENV)
+        or Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "pluggy"
+    )
+
+
 BRASILIA = timezone(timedelta(hours=-3))  # o "hoje" da rodada é o do Brasil, não o do contêiner
 
 # Senha de login do papel `finapp_app`, usada só pela migração 0000. Em `test` pode faltar.
@@ -174,10 +180,17 @@ def _provider(nome: str, settings: Settings) -> DataProvider | None:
     if nome == "fake":
         from finapp.providers.fake import FakeProvider
 
-        if not FAKE_FIXTURES.is_dir():
+        if settings.env == "prod":  # fail-closed: sem FINAPP_ENV, vale prod
+            print(
+                "finapp sync: --provider fake recusado em prod (defina FINAPP_ENV=dev ou test)",
+                file=sys.stderr,
+            )
+            return None
+        fixtures = _fake_fixtures()
+        if not fixtures.is_dir():
             print(f"finapp sync: fixtures não encontradas (defina {FIXTURES_ENV})", file=sys.stderr)
             return None
-        return FakeProvider(FAKE_FIXTURES)
+        return FakeProvider(fixtures)
     if not settings.pluggy_client_id or not settings.pluggy_client_secret:
         print("finapp sync: faltam as credenciais da Pluggy", file=sys.stderr)
         return None
@@ -258,7 +271,7 @@ def _local_url(url: str) -> bool:
     return host in DEV_HOSTS and "," not in partes.netloc
 
 
-def _dev_setup(url: str) -> UUID:
+def _dev_setup(url: str, fixtures: Path) -> UUID:
     """Migra o banco, cria o usuário e a conexão da fixture e sincroniza (tudo idempotente)."""
     from finapp.db import user_session
     from finapp.db.repos import connections
@@ -268,8 +281,8 @@ def _dev_setup(url: str) -> UUID:
     # Sem senha: o papel `finapp_app` compartilhado da instância local não muda.
     migrate.run(url, {"app_password": None})
     user = users.invite(url, DEV_EMAIL, "Dev Local")
-    provider = FakeProvider(FAKE_FIXTURES)
-    item_id = str(json.loads((FAKE_FIXTURES / "item.json").read_text(encoding="utf-8"))["id"])
+    provider = FakeProvider(fixtures)
+    item_id = str(json.loads((fixtures / "item.json").read_text(encoding="utf-8"))["id"])
     item = provider.get_item(item_id)
     init_pool(url, local_role="finapp_app")
     try:
@@ -310,8 +323,12 @@ def _dev() -> int:
     if not _local_url(settings.db_url):
         print("finapp dev: recusado: FINAPP_DB_URL deve apontar para localhost", file=sys.stderr)
         return 1
+    fixtures = _fake_fixtures()
+    if not fixtures.is_dir():
+        print(f"finapp dev: fixtures não encontradas (defina {FIXTURES_ENV})", file=sys.stderr)
+        return 1
     try:
-        _dev_setup(settings.db_url)
+        _dev_setup(settings.db_url, fixtures)
     except (DatabaseError, migrate.MissingParameterError) as exc:
         codigo = getattr(exc, "sqlstate", None) or "sem SQLSTATE"
         print(f"finapp dev: falhou ({type(exc).__name__}, {codigo})", file=sys.stderr)

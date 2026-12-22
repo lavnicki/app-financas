@@ -24,6 +24,12 @@ export FINAPP_DB_URL=postgresql://finapp:finapp@localhost:5433/finapp
 
 Nunca coloque segredo real em arquivo do repositório.
 
+## Modo local (provider fictício)
+
+- `finapp dev` sobe o app com o provider fictício, só contra um Postgres em `localhost`.
+- `finapp sync --provider fake` precisa de `FINAPP_ENV` diferente de `prod` (`dev` ou `test`); sem a variável vale `prod` e o comando é recusado.
+- As fixtures vêm de `tests/fixtures/pluggy/` no repositório. Fora dele (por exemplo, numa imagem), defina `FINAPP_FIXTURES_DIR` com o diretório; se ele não existir, os dois comandos saem com 1.
+
 ## Checks
 
 ```
