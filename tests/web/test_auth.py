@@ -115,6 +115,15 @@ def test_x_dev_user_ignorado_fora_de_dev(banco: dict[str, list[Any]], env: str) 
     assert r.status_code == 200
 
 
+def test_sem_finapp_env_x_dev_user_nao_vale(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail-closed (#133): sem `FINAPP_ENV`, o ambiente é `prod` e o `X-Dev-User` não autentica."""
+    monkeypatch.delenv("FINAPP_ENV", raising=False)
+    s = Settings(db_url="postgresql://exemplo.test/x", iap_audience=AUD)
+    assert s.env == "prod"
+    with pytest.raises(AuthError):
+        auth.request_email({"X-Dev-User": EMAIL}, s.env, s.iap_audience)
+
+
 def test_x_dev_user_em_dev(banco: dict[str, list[Any]]) -> None:
     assert _get("dev", {"X-Dev-User": EMAIL}).status_code == 200
     assert _get("dev", {"X-Dev-User": "outro@exemplo.test"}).status_code == 403

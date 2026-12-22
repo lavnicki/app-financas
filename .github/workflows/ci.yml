@@ -53,8 +53,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t finapp:ci .
-      - name: A imagem não contém .env nem dump-shape
-        run: docker run --rm --entrypoint sh finapp:ci -c 'test ! -e /app/.env && test ! -e /app/dump-shape'
+      - name: A imagem não contém .env (em nenhum lugar de /app) nem dump-shape
+        run: >-
+          docker run --rm --entrypoint sh finapp:ci -c
+          'test ! -e /app/dump-shape && test -z "$(find /app -name ".env*" ! -name .env.example)"'
+      - name: A imagem lê os YAML de config/ pelas funções do app
+        run: >-
+          docker run --rm --entrypoint python finapp:ci -c
+          'from finapp.sync import seed; from finapp.web import deps;
+          assert deps.default_categories(); assert seed._yaml("merchant_prefixes.yaml");
+          assert seed._yaml("default_categories.yaml"); assert seed._yaml("provider_category_map.yaml")'
       - name: O CLI responde dentro do contêiner
         run: docker run --rm finapp:ci --help
 
