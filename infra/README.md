@@ -43,20 +43,22 @@ A A-T23 foi dividida em três PRs para caber no limite de 400 linhas (G4):
 ## Variáveis
 
 Veja `terraform.tfvars.example`. O `terraform.tfvars` real nunca é versionado: localmente fica só na
-máquina do dono; no CI os valores vêm de secrets do GitHub, passados como `TF_VAR_*` só aos passos
-do Terraform no `infra.yml`:
+máquina do dono; no CI os valores vêm de variáveis e secrets do GitHub (os secrets passados como
+`TF_VAR_*` só aos passos do Terraform no `infra.yml`):
+
+| Variável do repositório (não é segredo) | Uso |
+|---|---|
+| `GCP_WIF_PROVIDER` | output `workload_identity_provider`; enquanto não existe, `plan` e `apply` são pulados |
+| `TF_PLAN_SA`, `TF_APPLY_SA` | e-mails das SAs `tf-plan` e `tf-apply` (output `service_accounts`) |
 
 | Secret do repositório | Uso |
 |---|---|
-| `GCP_WIF_PROVIDER` | output `workload_identity_provider` |
-| `TF_PLAN_SA`, `TF_APPLY_SA` | e-mails das SAs `tf-plan` e `tf-apply` (output `service_accounts`) |
 | `GCP_PROJECT_ID`, `TF_STATE_BUCKET` | `project_id`; `state_bucket_name` e o bucket do backend |
 | `TF_IAP_MEMBERS` | `iap_members` em HCL/JSON, ex.: `["dono@exemplo.test"]` |
 | `TF_ALERT_EMAIL` | `alert_email` |
 | `TF_BILLING_ACCOUNT_ID` | `billing_account_id` (opcional; vazio = sem budget pelo Terraform) |
 
-Os ids do GitHub vêm do contexto do Actions. Secrets do repositório, não do environment: o plan
-dos PRs também os usa.
+Ids do GitHub vêm do contexto do Actions. Tudo no repositório, não no environment (o plan usa).
 
 ## Bootstrap (A-T25, feito pelo dono)
 
@@ -83,8 +85,9 @@ dos PRs também os usa.
      `roles/secretmanager.admin`. Mudar a lista ou o papel customizado é tarefa local do dono.
 5. Restaurar o bloco e migrar o state para o bucket criado:
    `terraform init -migrate-state -backend-config="bucket=<state-bucket>"`.
-6. Criar os secrets do GitHub (tabela acima). Daí em diante, plan no PR e apply na `main` pelo
-   `infra.yml`.
+6. Criar os secrets do GitHub e, por último, as variáveis (tabelas acima). Até a variável
+   `GCP_WIF_PROVIDER` existir, os jobs `plan` e `apply` do `infra.yml` são pulados (não falham);
+   criá-la liga o workflow: daí em diante, plan no PR e apply na `main`.
 
 `infra.yml`: em PR do próprio repositório, plan com o `tf-plan` e comentário com o resumo de
 `scripts/plan_summary.py` (endereço e ação, nunca valores; chave de `for_each` com e-mail sai como

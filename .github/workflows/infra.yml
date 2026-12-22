@@ -24,8 +24,11 @@ env:
 
 jobs:
   plan:
-    # Fork PRs get no OIDC token and no secrets: they only have the ci.yml checks.
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    # Fork PRs get no OIDC token and no secrets: they only have the ci.yml checks. Both jobs are
+    # skipped until the bootstrap creates the repository variable GCP_WIF_PROVIDER (README).
+    if: >-
+      vars.GCP_WIF_PROVIDER != '' && github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -42,8 +45,8 @@ jobs:
           terraform_wrapper: false
       - uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
-          service_account: ${{ secrets.TF_PLAN_SA }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.TF_PLAN_SA }}
       - &plan
         name: Plan (output suppressed)
         # Only this step sees the values, from GitHub secrets (infra/README.md, "Variáveis").
@@ -86,7 +89,7 @@ jobs:
 
   apply:
     # Only main; the prod environment waits for the owner's approval before the job starts.
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: vars.GCP_WIF_PROVIDER != '' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: prod
@@ -98,8 +101,8 @@ jobs:
       - *setup
       - uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
-          service_account: ${{ secrets.TF_APPLY_SA }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.TF_APPLY_SA }}
       - *plan
       - name: Apply this plan (output suppressed)
         run: |
