@@ -17,14 +17,11 @@ from finapp.db.repos import categories, purchases, rules, transactions
 from finapp.db.repos.transactions import Transaction
 from finapp.rules.categorize import reapply, rule_from_correction
 from finapp.web.deps import db_session, templates
+from finapp.web.format import hoje as hoje  # reexport: os testes sobrescrevem a dependência
 from finapp.web.forms import _form
 
 router = APIRouter()
 Conn = Annotated[Any, Depends(db_session)]
-
-
-def hoje() -> date:
-    return date.today()
 
 
 def _linha(request: Request, conn: Any, tx: Transaction, editar: bool = False) -> Response:

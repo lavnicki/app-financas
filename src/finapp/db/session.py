@@ -79,13 +79,15 @@ def user_session(user_id: UUID) -> Iterator[Connection[Any]]:
 
 
 @contextmanager
-def system_session() -> Iterator[Connection[Any]]:
+def system_session(timeout: float | None = None) -> Iterator[Connection[Any]]:
     """Transação sem `app.user_id` (o RLS não deixa ver linha de usuário nenhum).
 
     Só para `sync_runs`, `finapp_user_by_email`, `finapp_sync_user_ids` (pool do sync) e o
-    `SELECT 1` do `/readyz`.
+    `SELECT 1` do `/readyz`. `timeout` (segundos) limita a espera por uma conexão do pool;
+    sem ele vale o do pool.
     """
-    with _get_pool().connection() as conn, conn.transaction():
+    kwargs: dict[str, float] = {} if timeout is None else {"timeout": timeout}
+    with _get_pool().connection(**kwargs) as conn, conn.transaction():
         _begin(conn)
         conn.execute("select set_config('app.user_id', '', true)")
         yield conn

@@ -145,3 +145,15 @@ def test_primeiro_acesso_cria_categorias_padrao(banco: dict[str, list[Any]]) -> 
     assert banco["defaults"] == [deps.default_categories()] * 2
     assert len(banco["defaults"][0]) == 20
     assert banco["defaults"][0]["outros"] == "Outros"
+
+
+def test_cache_de_categorias_e_limpo_ao_chegar_no_limite(
+    banco: dict[str, list[Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    outros = {uuid4(), uuid4()}
+    monkeypatch.setattr(deps, "_MAX_COM_CATEGORIAS", 2)
+    monkeypatch.setattr(deps, "_com_categorias", set(outros))
+    _get("prod", {IAP_HEADER: _token()})  # 1º acesso: cria as categorias, não entra no cache
+    assert deps._com_categorias == outros
+    _get("prod", {IAP_HEADER: _token()})  # já existiam e o cache está cheio: zera e guarda só ele
+    assert deps._com_categorias == {USER}
