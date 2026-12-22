@@ -31,3 +31,13 @@ variable "github_owner_id" {
   description = "Numeric id of the repository owner (gh api repos/OWNER/REPO --jq .owner.id)."
   type        = string
 }
+
+variable "iap_members" {
+  description = "Google accounts allowed through IAP (owner and guests); each also needs a row in users."
+  type        = list(string)
+
+  validation {
+    condition     = alltrue([for e in var.iap_members : can(regex("^[^@:\\s]+@[^@:\\s]+$", e))])
+    error_message = "iap_members holds plain email addresses (no user: prefix)."
+  }
+}
