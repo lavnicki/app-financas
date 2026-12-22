@@ -11,7 +11,7 @@ import pytest
 from finapp import backup
 from finapp.cli import main
 
-URL = "postgresql://finapp_backup:s%40nha-fict@db.exemplo.test:6543/finapp?sslmode=require"
+URL = "postgresql://finapp_backup:s%3Anha-fict@exemplo.test:6543/finapp?sslmode=require"
 
 
 def test_nome_do_objeto_e_a_data() -> None:
@@ -20,10 +20,10 @@ def test_nome_do_objeto_e_a_data() -> None:
 
 def test_pg_env_separa_a_senha_da_linha_de_comando() -> None:
     assert backup.pg_env(URL) == {
-        "PGHOST": "db.exemplo.test",
+        "PGHOST": "exemplo.test",
         "PGPORT": "6543",
         "PGUSER": "finapp_backup",
-        "PGPASSWORD": "s@nha-fict",
+        "PGPASSWORD": "s:nha-fict",
         "PGDATABASE": "finapp",
         "PGSSLMODE": "require",
     }
@@ -42,15 +42,15 @@ def test_dump_usa_formato_custom_e_senha_so_no_ambiente(monkeypatch: pytest.Monk
     assert cmd[0] == "pg_dump"
     assert "--format=custom" in cmd
     linha = " ".join(cmd)
-    assert "s@nha-fict" not in linha
+    assert "s:nha-fict" not in linha
     assert "finapp_backup" not in linha
-    assert env["PGPASSWORD"] == "s@nha-fict"
+    assert env["PGPASSWORD"] == "s:nha-fict"
     assert env["PATH"] == "/bin"
 
 
 def test_falha_do_pg_dump_nao_vaza_a_saida(monkeypatch: pytest.MonkeyPatch) -> None:
     def falso(cmd: list[str], **kw: object) -> subprocess.CompletedProcess[bytes]:
-        return subprocess.CompletedProcess(cmd, 1, b"", b"senha s@nha-fict invalida")
+        return subprocess.CompletedProcess(cmd, 1, b"", b"senha s:nha-fict invalida")
 
     monkeypatch.setattr(subprocess, "run", falso)
     with pytest.raises(backup.BackupError) as exc:
