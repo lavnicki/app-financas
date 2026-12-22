@@ -59,46 +59,31 @@ resource "google_service_account_iam_member" "deployer_acts_as" {
   member             = google_service_account.this["ci-deployer"].member
 }
 
-locals {
-  tf_plan_project_roles = toset([
-    "roles/viewer",
-    "roles/iam.securityReviewer",
-  ])
-  # Scoped to the services this root manages; no Owner or Editor.
-  tf_apply_project_roles = toset([
-    "roles/iam.serviceAccountAdmin",
-    "roles/iam.serviceAccountUser",
-    "roles/iam.workloadIdentityPoolAdmin",
-    "roles/resourcemanager.projectIamAdmin",
-    "roles/serviceusage.serviceUsageAdmin",
-    "roles/storage.admin",
-    "roles/artifactregistry.admin",
-    "roles/secretmanager.admin",
-    "roles/run.admin",
-    "roles/cloudscheduler.admin",
-    "roles/iap.admin",
-  ])
+# Project roles of tf-plan/tf-apply: owner bootstrap (README); tf-apply has no projectIamAdmin.
+
+# Secrets metadata and IAM, no versions.access (ADR-10); tf-apply only reads this role (roleViewer).
+resource "google_project_iam_custom_role" "secrets_admin" {
+  project     = var.project_id
+  role_id     = "finappSecretsAdmin"
+  title       = "finapp secrets admin (no values)"
+  description = "Creates and deletes secret containers and manages their IAM; never reads a value."
+  permissions = [for p in ["create", "delete", "get", "list", "update", "getIamPolicy", "setIamPolicy"] : "secretmanager.secrets.${p}"]
 }
 
-resource "google_project_iam_member" "tf_plan" {
-  for_each = local.tf_plan_project_roles
-
-  project = var.project_id
-  role    = each.value
-  member  = google_service_account.this["tf-plan"].member
+# Plan reads the state; it may write or delete only the backend lock object.
+resource "google_storage_bucket_iam_member" "tf_plan_state_read" {
+  bucket = google_storage_bucket.tfstate.name
+  role   = "roles/storage.objectViewer"
+  member = google_service_account.this["tf-plan"].member
 }
 
-resource "google_project_iam_member" "tf_apply" {
-  for_each = local.tf_apply_project_roles
-
-  project = var.project_id
-  role    = each.value
-  member  = google_service_account.this["tf-apply"].member
-}
-
-# The state lock is an object write, so plan needs objectAdmin on the state bucket (only there).
-resource "google_storage_bucket_iam_member" "tf_plan_state" {
+resource "google_storage_bucket_iam_member" "tf_plan_state_lock" {
   bucket = google_storage_bucket.tfstate.name
   role   = "roles/storage.objectAdmin"
   member = google_service_account.this["tf-plan"].member
+
+  condition {
+    title      = "tflock-only"
+    expression = "resource.name.endsWith(\".tflock\")"
+  }
 }

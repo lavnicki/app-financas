@@ -34,6 +34,11 @@ resource "google_cloud_run_v2_service" "web" {
   ingress             = "INGRESS_TRAFFIC_ALL"
   iap_enabled         = true
 
+  # ADR-01: one instance for the whole service, also while a canary revision exists (A-T24).
+  scaling {
+    max_instance_count = 1
+  }
+
   template {
     service_account = google_service_account.this["finapp-web"].email
 
@@ -175,9 +180,6 @@ resource "google_iap_web_cloud_run_service_iam_member" "members" {
   cloud_run_service_name = google_cloud_run_v2_service.web.name
   role                   = "roles/iap.httpsResourceAccessor"
   member                 = each.value
-
-  # The apply identity gets roles/iap.admin in the same apply.
-  depends_on = [google_project_iam_member.tf_apply]
 }
 
 # Only the scheduler starts the sync job.
