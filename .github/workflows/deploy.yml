@@ -32,7 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      checks: read
+      actions: read
       contents: read
     outputs:
       sha: ${{ steps.sha.outputs.sha }}
@@ -41,21 +41,32 @@ jobs:
         env:
           SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: echo "sha=$SHA" >> "$GITHUB_OUTPUT"
-      - name: quality and db green on this SHA
+      - name: quality and db green in one ci run
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ steps.sha.outputs.sha }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
-          runs=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?per_page=100" --paginate \
-            --jq '.check_runs[] | select(.app.slug == "github-actions") | [.name, .status, .conclusion] | @tsv')
+          if [ -z "$RUN_ID" ]; then
+            # workflow_dispatch: the latest ci.yml run on main for this exact SHA
+            read -r RUN_ID RUN_ATTEMPT < <(gh api \
+              "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&branch=main&per_page=1" \
+              --jq '.workflow_runs[0] | "\(.id) \(.run_attempt)"')
+            if [ -z "$RUN_ID" ] || [ "$RUN_ID" = null ]; then
+              echo "gate: no ci run on main for ${SHA::7}; no deploy"; exit 1
+            fi
+          fi
+          # jobs of this one attempt only
+          jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | [.name, .head_sha, .conclusion] | @tsv')
           for job in quality db; do
-            # latest run of the job on that SHA: the last line for the name
-            line=$(printf '%s\n' "$runs" | awk -F'\t' -v j="$job" '$1 == j' | tail -n 1)
-            if [ "$(printf '%s' "$line" | cut -f2,3)" != "$(printf 'completed\tsuccess')" ]; then
-              echo "gate: job $job is not green on ${SHA::7}; no deploy"; exit 1
+            if ! printf '%s\n' "$jobs" | awk -F'\t' -v j="$job" -v s="$SHA" \
+              '$1 == j && $2 == s && $3 == "success" { ok = 1 } END { exit !ok }'; then
+              echo "gate: job $job is not green in ci run $RUN_ID (attempt $RUN_ATTEMPT) on ${SHA::7}; no deploy"; exit 1
             fi
           done
-          echo "gate: quality and db green on ${SHA::7}"
+          echo "gate: quality and db green in ci run $RUN_ID on ${SHA::7}"
 
   deploy:
     needs: gate
@@ -124,16 +135,16 @@ jobs:
           for path in /healthz /readyz; do
             ok=0
             for _ in 1 2 3 4 5 6; do
-              if printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" \
-                | curl -fsS -o /dev/null --max-time 20 -K - "${CANARY_URL}${path}" > /dev/null 2>&1; then
-                ok=1; break
-              fi
+              # No -L: an IAP redirect to login must not pass. Only 200 counts.
+              code=$(printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" \
+                | curl -s -o /dev/null -w '%{http_code}' --max-time 20 -K - "${CANARY_URL}${path}" 2> /dev/null) || code=000
+              if [ "$code" = 200 ]; then ok=1; break; fi
               sleep 10
             done
             if [ "$ok" != 1 ]; then
-              echo "smoke: $path failed on the canary; traffic not moved"; exit 1
+              echo "smoke: $path returned $code on the canary; traffic not moved"; exit 1
             fi
-            echo "smoke: $path ok"
+            echo "smoke: $path 200"
           done
       - name: Move traffic to the new revision
         run: |
