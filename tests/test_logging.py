@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import time
 from collections.abc import Callable, Iterator
 from types import TracebackType
 from typing import Any
@@ -39,8 +40,10 @@ def _saida(capsys: pytest.CaptureFixture[str], env: str, emitir: Callable[[], No
     emitir()
     saida = capsys.readouterr()
     assert saida.err == ""  # erro dentro do logging vai para o stderr ("--- Logging error ---")
+    # em `dev`, o `asctime` (ex.: "12:00:12,345") pode conter um segredo por acaso: só o resto conta
+    corpo = saida.out if saida.out.startswith("{") else saida.out.split(" ", 2)[-1]
     for segredo in SEGREDOS:
-        assert segredo not in saida.out
+        assert segredo not in corpo
     return saida.out.removesuffix("\n")
 
 
@@ -52,7 +55,11 @@ def _confere(
     saida = _saida(capsys, env, emitir)
     if env == "prod":
         base = {"severity": nivel, "message": mensagem, "event": None, "run_id": None}
-        assert json.loads(saida) == base | (campos or {})
+        esperado = base | (campos or {})
+        lido = json.loads(saida)
+        assert lido == esperado
+        # `2.0 == 2` e `False == 0`: confere também o tipo exato de cada valor
+        assert {k: type(v) for k, v in lido.items()} == {k: type(v) for k, v in esperado.items()}
     else:  # "<data> <hora> INFO finapp.teste <mensagem> k=v ..."
         texto = "".join(f" {k}={v}" for k, v in (campos or {}).items())
         assert saida.split(" ", 2)[2] == f"{nivel} {nome} {mensagem}{texto}"
@@ -99,6 +106,15 @@ NOMES += [(f"finapp.{EMAIL}", R), ("finapp.padaria ficticia", R)]
 @pytest.mark.parametrize(("nome", "esperado"), NOMES)
 def test_nome_do_logger(capsys: Any, env: str, nome: str, esperado: str) -> None:
     _confere(capsys, env, lambda: logging.getLogger(nome).info("x"), "x", nome=esperado)
+
+
+def test_carimbo_de_hora_nao_conta_como_segredo(
+    capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 1699999992 s ≡ 12 (mod 60) e 345 ms: o `asctime` sai "…:12,345", que contém "12,34"
+    monkeypatch.setattr(time, "time_ns", lambda: 1_699_999_992_345_000_000)  # 3.13+
+    monkeypatch.setattr(time, "time", lambda: 1_699_999_992.345)  # 3.12
+    _confere(capsys, "dev", lambda: log.info("ok"), "ok")
 
 
 def _hash(valor: str) -> str:

@@ -74,13 +74,13 @@ def test_um_email_por_episodio_com_instituicao_e_data(repos: SimpleNamespace) ->
 
 
 def test_falha_do_remetente_desfaz_so_aquela_reserva(repos: SimpleNamespace) -> None:
-    a, b = _con("A"), _con("B")
+    a, b = _con("Banco Alfa"), _con("Banco Beta")
     repos.cons = [a, b]
     conn, vistos = FakeConn(), []
 
     def sender(to: str, subject: str, text: str) -> None:
         vistos.append(text)
-        if "B" in text.split("com ")[1][:2]:
+        if "Banco Beta" in text:
             raise RuntimeError("fora")
 
     assert alerts.connection_errors(conn, None, sender) == 1
