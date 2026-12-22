@@ -64,8 +64,11 @@ jobs:
           'from finapp.sync import seed; from finapp.web import deps;
           assert deps.default_categories(); assert seed._yaml("merchant_prefixes.yaml");
           assert seed._yaml("default_categories.yaml"); assert seed._yaml("provider_category_map.yaml")'
-      - name: A imagem tem o pg_dump do backup (o entrypoint é finapp)
-        run: docker run --rm --entrypoint pg_dump finapp:ci --version
+      - name: A imagem tem o pg_dump 17 ou mais novo (o entrypoint é finapp)
+        run: >-
+          docker run --rm --entrypoint sh finapp:ci -c
+          'v="$(pg_dump --version)"; echo "$v"; major="$(echo "$v" | sed -E "s/^[^0-9]*([0-9]+).*/\1/")";
+          test "$major" -ge 17'
       - name: O CLI responde dentro do contêiner
         run: docker run --rm finapp:ci --help
 

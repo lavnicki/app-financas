@@ -102,3 +102,15 @@ def test_cli_imprime_so_nome_e_tamanho(
     assert main(["backup"]) == 0
     out = capsys.readouterr().out
     assert out == "finapp backup: 2026-03-01.dump enviado (5 bytes)\n"
+
+
+@pytest.mark.parametrize("exc", [OSError("x"), ValueError("x")])
+def test_falha_do_metadata_server_vira_backup_error(
+    monkeypatch: pytest.MonkeyPatch, exc: Exception
+) -> None:
+    def falha(*_a: object, **_k: object) -> None:
+        raise exc
+
+    monkeypatch.setattr("urllib.request.urlopen", falha)
+    with pytest.raises(backup.BackupError, match="token da SA indisponível"):
+        backup._metadata_token()

@@ -111,6 +111,8 @@ def test_dump_do_papel_de_backup_restaura_as_linhas_dos_dois_usuarios(
         # Cliente mais novo que o servidor local (pg_dump 17 -> Postgres 16) emite `SET`s que o
         # servidor recusa: o `pg_restore` segue e sai com 1. O que vale é o dado restaurado.
         assert res.returncode in (0, 1)
+        if res.returncode == 1:
+            _so_erros_esperados(res.stderr.decode("utf-8", "replace"))
         with psycopg.connect(url_alvo) as c:
             emails = {r[0] for r in c.execute("select email from users")}
             itens = {r[0] for r in c.execute("select provider_item_id from connections")}
@@ -121,3 +123,15 @@ def test_dump_do_papel_de_backup_restaura_as_linhas_dos_dois_usuarios(
             c.execute(
                 sql.SQL("drop database if exists {} with (force)").format(sql.Identifier(alvo))
             )
+
+
+def _so_erros_esperados(stderr: str) -> None:
+    """Com rc 1, só os `SET` de parâmetros que o servidor mais antigo não conhece são aceitos."""
+    for linha in stderr.splitlines():
+        if "ERROR:" in linha:
+            assert 'unrecognized configuration parameter "transaction_timeout"' in linha, linha
+        elif "Command was:" in linha:
+            assert "Command was: SET transaction_timeout" in linha, linha
+        else:
+            assert linha.startswith("pg_restore: "), linha
+            assert "could not execute query" in linha or "errors ignored on restore" in linha, linha

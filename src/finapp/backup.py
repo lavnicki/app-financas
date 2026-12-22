@@ -80,8 +80,11 @@ def dump(db_url: str, destino: Path, base_env: Mapping[str, str]) -> None:
 
 def _metadata_token() -> str:
     req = urllib.request.Request(TOKEN_URL, headers={"Metadata-Flavor": "Google"})
-    with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310
-        return str(json.load(resp)["access_token"])
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310
+            return str(json.load(resp)["access_token"])
+    except (urllib.error.URLError, OSError, KeyError, ValueError, TypeError) as exc:
+        raise BackupError(f"token da SA indisponível ({type(exc).__name__})") from exc
 
 
 def upload(bucket: str, nome: str, arquivo: Path, token: str) -> None:
