@@ -271,7 +271,7 @@ def _local_url(url: str) -> bool:
     return host in DEV_HOSTS and "," not in partes.netloc
 
 
-def _dev_setup(url: str, fixtures: Path) -> UUID:
+def _dev_setup(url: str, fixtures: Path | None = None) -> UUID:
     """Migra o banco, cria o usuário e a conexão da fixture e sincroniza (tudo idempotente)."""
     from finapp.db import user_session
     from finapp.db.repos import connections
@@ -281,6 +281,7 @@ def _dev_setup(url: str, fixtures: Path) -> UUID:
     # Sem senha: o papel `finapp_app` compartilhado da instância local não muda.
     migrate.run(url, {"app_password": None})
     user = users.invite(url, DEV_EMAIL, "Dev Local")
+    fixtures = fixtures or _fake_fixtures()
     provider = FakeProvider(fixtures)
     item_id = str(json.loads((fixtures / "item.json").read_text(encoding="utf-8"))["id"])
     item = provider.get_item(item_id)
