@@ -7,6 +7,9 @@
 dump-shape/
 *.tfstate*
 .terraform/
+infra/*.tfvars
+!infra/terraform.tfvars.example
+infra/backend.hcl
 # Python
 .venv/
 __pycache__/
