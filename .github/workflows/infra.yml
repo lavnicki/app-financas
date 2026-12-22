@@ -24,8 +24,9 @@ jobs:
       && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # One group per PR and one for apply: a PR never displaces the pending apply of main.
-    concurrency: infra-plan-${{ github.event.pull_request.number }}
+    # The owner approves each run: the PR's own workflow, Terraform and script reach the state.
+    environment: plan
+    concurrency: infra-plan-${{ github.event.pull_request.number }} # never displaces infra-apply
     permissions:
       contents: read
       id-token: write
@@ -74,19 +75,11 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          { echo '<!-- infra-plan -->'; echo '### Terraform plan'; echo; echo '```'; cat plan.txt
-            echo '```'; echo; echo "Commit ${HEAD_SHA::7}. Addresses and actions only, never values."
-          } > body.md
-          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
-            --jq '.[] | select(.body | startswith("<!-- infra-plan -->")) | .id' | head -n1)
-          if [ -n "$id" ]; then
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@body.md > /dev/null
-          else
-            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@body.md > /dev/null
-          fi
+          { echo '### Terraform plan'; echo '```'; cat plan.txt; echo '```'
+            echo "Commit ${HEAD_SHA::7}. Addresses and actions only, never values."; } > body.md
+          gh pr comment "$PR" -R "$GITHUB_REPOSITORY" -F body.md --edit-last --create-if-none > /dev/null
 
   apply:
-    # Only main; the prod environment waits for the owner's approval before the job starts.
     if: vars.GCP_WIF_PROVIDER != '' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20

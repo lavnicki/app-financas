@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 import io
 import json
 import sys
@@ -11,20 +10,13 @@ from typing import Any
 
 import pytest
 
-_spec = importlib.util.spec_from_file_location(
-    "plan_summary", Path(__file__).resolve().parents[2] / "infra" / "scripts" / "plan_summary.py"
-)
-assert _spec is not None
-assert _spec.loader is not None
-ps = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(ps)
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "infra" / "scripts"))
+import plan_summary as ps
 
 SEGREDO = "valor-secreto-nao-pode-vazar"
 EMAIL = "convidada@exemplo.test"
 PROJETO = "finapp-projeto-ficticio"
 AFTER = {"project": PROJETO, "secret_data": SEGREDO, "member": f"user:{EMAIL}"}
-
-
 # Chaves fictícias: e-mail, aspas escapadas e um id privado (PROJETO).
 ESCAPADA = f'x\\"]{EMAIL}'
 
@@ -39,6 +31,7 @@ def _rc(addr: str, key: object, *actions: str, module: str = "", **ex: object) -
     }
 
 
+NOOP = {"actions": ["no-op"]}
 PLAN = {
     "variables": {"project_id": {"value": PROJETO}, "alert_email": {"value": EMAIL}},
     "resource_changes": [
@@ -63,9 +56,17 @@ def test_lists_static_address_and_action_with_totals() -> None:
         "-/+ google_cloud_scheduler_job.sync",
         "+ module.*.google_storage_bucket.b",
         "<= google_billing_budget.this (import)",
+        "Outputs: 1 changed.",
         "Plan: 1 to import, 3 to add, 1 to change, 2 to destroy.",
     ]
-    assert ps.summarize({"resource_changes": [_rc("x.y", None, "no-op")]}) == ["No changes."]
+    noop = {"resource_changes": [_rc("x.y", None, "no-op")], "output_changes": {"o": NOOP}}
+    assert ps.summarize(noop) == ["No changes."]
+    # Só outputs da raiz mudam: conta, sem nomes nem valores.
+    only_outputs = {"output_changes": {"web_url": {"actions": ["update"]}, "o": NOOP}}
+    assert ps.summarize(only_outputs) == [
+        "Outputs: 1 changed.",
+        "Plan: 0 to add, 0 to change, 0 to destroy.",
+    ]
 
 
 def test_never_prints_values(
@@ -76,5 +77,5 @@ def test_never_prints_values(
     monkeypatch.setattr(sys, "stdin", io.StringIO(f"Error: {SEGREDO}"))
     assert ps.main([]) == 1
     captured = capsys.readouterr()
-    for valor in (SEGREDO, EMAIL, PROJETO, "@", "[", '"'):
+    for valor in (SEGREDO, EMAIL, PROJETO, "web_url", "@", "[", '"'):
         assert valor not in captured.out + captured.err

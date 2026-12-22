@@ -12,17 +12,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
-SYMBOLS = {
-    ("create",): "+",
-    ("update",): "~",
-    ("delete",): "-",
-    ("delete", "create"): "-/+",
-    ("create", "delete"): "+/-",
-}
+SYMBOLS = {"create": "+", "update": "~", "delete": "-"}
+SYMBOLS |= {"delete,create": "-/+", "create,delete": "+/-"}
 
 
 def _address(rc: dict[str, Any]) -> str:
-    """Static address only, built from type and name (no keys, no module path)."""
     module = "module.*." if rc.get("module_address") else ""
     data = "data." if rc.get("mode") == "data" else ""
     return f"{module}{data}{rc.get('type', '?')}.{rc.get('name', '?')}"
@@ -38,7 +32,7 @@ def summarize(plan: dict[str, Any]) -> list[str]:
         actions = tuple(change_doc.get("actions", []))
         importing = "importing" in change_doc
         imported += importing
-        symbol = SYMBOLS.get(actions)
+        symbol = SYMBOLS.get(",".join(actions))
         if symbol is None:
             if importing:
                 lines.append(f"<= {address} (import)")
@@ -47,6 +41,12 @@ def summarize(plan: dict[str, Any]) -> list[str]:
         add += "create" in actions
         change += actions == ("update",)
         destroy += "delete" in actions
+    outputs = sum(
+        any(a != "no-op" for a in oc.get("actions", []))
+        for oc in plan.get("output_changes", {}).values()
+    )
+    if outputs:  # count only: output names and values may be private
+        lines.append(f"Outputs: {outputs} changed.")
     if not lines:
         return ["No changes."]
     prefix = f"{imported} to import, " if imported else ""
