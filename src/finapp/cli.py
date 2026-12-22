@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import NoReturn
+from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -229,6 +231,90 @@ def _serve() -> int:
     return 0
 
 
+# Modo local (A-T29): só o Postgres do compose, com o usuário e a conexão da fixture.
+DEV_EMAIL = "dev@example.com"
+DEV_HOSTS = ("localhost", "127.0.0.1")
+DEV_HOST, DEV_PORT = "127.0.0.1", 8000
+
+
+def _local_url(url: str) -> bool:
+    """Só `localhost`/`127.0.0.1`; `host=`/`hostaddr=` na query poderiam desviar a conexão."""
+    try:
+        partes = urlsplit(url)
+        host = partes.hostname
+    except ValueError:
+        return False
+    desvio = {"host", "hostaddr", "service"} & set(parse_qs(partes.query))
+    if desvio or any(os.environ.get(v) for v in ("PGHOSTADDR", "PGSERVICE")):
+        return False  # o ambiente do libpq também poderia desviar a conexão
+    return host in DEV_HOSTS and "," not in partes.netloc
+
+
+def _dev_setup(url: str) -> UUID:
+    """Migra o banco, cria o usuário e a conexão da fixture e sincroniza (tudo idempotente)."""
+    from finapp.db import user_session
+    from finapp.db.repos import connections
+    from finapp.providers.fake import FakeProvider
+    from finapp.sync import runner
+
+    # Sem senha: o papel `finapp_app` compartilhado da instância local não muda.
+    migrate.run(url, {"app_password": None})
+    user = users.invite(url, DEV_EMAIL, "Dev Local")
+    provider = FakeProvider(FAKE_FIXTURES)
+    item_id = str(json.loads((FAKE_FIXTURES / "item.json").read_text(encoding="utf-8"))["id"])
+    item = provider.get_item(item_id)
+    init_pool(url, local_role="finapp_app")
+    try:
+        with user_session(user.id) as conn:
+            connections.upsert_connection(conn, item.id, item.institution, item.status)
+    finally:
+        close_pool()
+    init_pool(url, local_role="finapp_sync")
+    try:
+        runner.run(provider, datetime.now(BRASILIA).date())
+    finally:
+        close_pool()
+    return user.id
+
+
+def _dev_app(url: str) -> object:
+    """O app web com o pool como `finapp_app` (em vez do da URL, que aqui é administrativa)."""
+    from contextlib import asynccontextmanager
+
+    from finapp.web.main import create_app
+
+    @asynccontextmanager
+    async def lifespan(_: object) -> AsyncIterator[None]:
+        init_pool(url, local_role="finapp_app")
+        yield
+        close_pool()
+
+    app = create_app()
+    app.router.lifespan_context = lifespan
+    return app
+
+
+def _dev() -> int:
+    os.environ["FINAPP_ENV"] = "dev"  # o `X-Dev-User` só vale aqui; o padrão é `prod`
+    settings = _settings("dev")
+    if settings is None:
+        return 1
+    if not _local_url(settings.db_url):
+        print("finapp dev: recusado: FINAPP_DB_URL deve apontar para localhost", file=sys.stderr)
+        return 1
+    try:
+        _dev_setup(settings.db_url)
+    except (DatabaseError, migrate.MissingParameterError) as exc:
+        codigo = getattr(exc, "sqlstate", None) or "sem SQLSTATE"
+        print(f"finapp dev: falhou ({type(exc).__name__}, {codigo})", file=sys.stderr)
+        return 1
+    print(f"finapp dev: http://{DEV_HOST}:{DEV_PORT}  (cabeçalho X-Dev-User: {DEV_EMAIL})")
+    import uvicorn
+
+    uvicorn.run(_dev_app(settings.db_url), host=DEV_HOST, port=DEV_PORT)  # type: ignore[arg-type]
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _Parser(prog="finapp", description="App de finanças pessoais.")
     subcomandos = parser.add_subparsers(dest="comando", required=True)
@@ -259,6 +345,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _sync(args)
     if args.comando == "serve":
         return _serve()
+    if args.comando == "dev":
+        return _dev()
     if args.comando == "backup":
         return _backup()
     print(f"finapp {args.comando}: não implementado", file=sys.stderr)
