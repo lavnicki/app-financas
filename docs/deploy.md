@@ -30,7 +30,8 @@ Para voltar o tráfego à revisão anterior:
 
 ```
 gcloud run revisions list --service finapp-web --region us-east1
-gcloud run services update-traffic finapp-web --region us-east1 --to-revisions=<anterior>=100
+REVISAO_ANTERIOR=finapp-web-00001-abc  # troque pelo nome da revisão anterior, da lista acima
+gcloud run services update-traffic finapp-web --region us-east1 --to-revisions="${REVISAO_ANTERIOR}=100"
 ```
 
 Depois, corrija e faça um novo deploy (a próxima rodada com `--to-latest` volta ao fluxo normal). Se o
