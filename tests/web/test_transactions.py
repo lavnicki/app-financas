@@ -171,22 +171,45 @@ def test_transacao_ou_categoria_de_outro_usuario(
     assert _estado(db, dele)[0][1] == "map"
 
 
+def _hx(html: str, attr: str, tx: uuid.UUID) -> str:
+    """URL do atributo `hx-get`/`hx-post` da linha da transação, como o navegador a segue."""
+    linha = re.search(rf'<li id="linha-{tx}">.*?</li>', html, re.S)
+    assert linha, "linha ausente"
+    m = re.search(rf'{attr}="([^"]+)"', linha.group(0))
+    assert m, f"{attr} ausente"
+    return m.group(1)
+
+
 def test_botoes_nas_listas_e_desfazer_par(client: TestClient, db: psycopg.Connection[Any]) -> None:
     cat = _cat(A, "Mercado")
+    nova = _cat(A, "Casa")
     comum = _tx(db, A, "2026-12-02", "-40", category_id=cat, merchant_norm="x")
     saida = _tx(db, A, "2026-12-03", "-300", internal_kind="transfer", internal_source="auto")
     entrada = _tx(db, A, "2026-12-03", "300", internal_kind="transfer", internal_source="auto")
     db.execute("update transactions set internal_pair_id = %s where id = %s", (entrada, saida))
     db.execute("update transactions set internal_pair_id = %s where id = %s", (saida, entrada))
     lista = client.get(f"/gastos/transacoes?mes=2026-12&categoria={cat}").text
-    assert f"/tx/{comum}/categoria" in lista
-    assert client.get(f"/tx/{comum}/categoria").text.count("<option") >= 1
+    form = client.get(_hx(lista, "hx-get", comum)).text  # segue o botão da lista
+    assert form.count("<option") >= 1
+    alvo = re.search(r'hx-post="([^"]+)"', form)
+    assert alvo
+    r = client.post(
+        alvo.group(1),
+        content=f"category_id={nova}",
+        headers={"content-type": "application/x-www-form-urlencoded"},
+    )
+    assert r.status_code == 200
+    assert _estado(db, comum) == [(nova, "user")]
     rev = client.get("/gastos?revisar=internas&mes=2026-12").text
     assert f"/tx/{saida}/interna/desfazer" in rev
     assert f"/tx/{entrada}/interna/desfazer" in rev
     assert re.search(r'id="total">R\$ 40,00<', client.get("/gastos?mes=2026-12").text)
-    assert client.post(f"/tx/{saida}/interna/desfazer").status_code == 200
+    r = client.post(_hx(rev, "hx-post", saida))  # o formulário da página de revisão
+    assert r.status_code == 200
+    assert r.headers["HX-Refresh"] == "true"  # a lista inteira é recarregada
     linhas = db.execute("select internal_kind, internal_source, internal_pair_id from transactions"
                         " where id in (%s, %s)", (saida, entrada)).fetchall()  # fmt: skip
     assert linhas == [(None, "user", None)] * 2
+    rev = client.get("/gastos?revisar=internas&mes=2026-12").text  # o que o refresh mostra
+    assert "interna/desfazer" not in rev  # nem a linha clicada nem o outro lado do par
     assert 'id="total">R$ 340,00<' in client.get("/gastos?mes=2026-12").text  # o débito volta
