@@ -58,7 +58,8 @@ class Mundo:
         self.user = uuid.uuid4()
         with psycopg.connect(url, autocommit=True) as c:
             c.execute(
-                "insert into users (id, email) values (%s, %s)", (self.user, f"{self.user}@x.org")
+                "insert into users (id, email) values (%s, %s)",
+                (self.user, f"{self.user}@example.com"),
             )
         main.app.dependency_overrides[deps.app_settings] = lambda: Settings(env="test", db_url=url)  # type: ignore[arg-type]
         main.app.dependency_overrides[deps.current_user] = lambda: deps.CurrentUser(id=self.user)
@@ -223,4 +224,4 @@ def test_aviso_de_erro_usa_a_data_de_sao_paulo(mundo: Mundo) -> None:
 
 def test_login_acha_o_convidado_sem_diferenca_de_caixa(mundo: Mundo) -> None:
     with system_session() as conn:
-        assert users.id_by_email(conn, f"{mundo.user}@X.ORG".upper()) == mundo.user
+        assert users.id_by_email(conn, f"{mundo.user}@example.com".upper()) == mundo.user
