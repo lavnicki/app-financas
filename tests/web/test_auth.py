@@ -15,6 +15,7 @@ from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from google.auth import jwt
 from google.auth.crypt import es256
+from starlette.datastructures import Headers
 
 from finapp.config import Settings
 from finapp.web import auth, deps
@@ -119,9 +120,11 @@ def test_sem_finapp_env_x_dev_user_nao_vale(monkeypatch: pytest.MonkeyPatch) -> 
     """Fail-closed (#133): sem `FINAPP_ENV`, o ambiente é `prod` e o `X-Dev-User` não autentica."""
     monkeypatch.delenv("FINAPP_ENV", raising=False)
     s = Settings(db_url="postgresql://exemplo.test/x", iap_audience=AUD)
-    assert s.env == "prod"
+    # Headers não distingue maiúsculas, como na requisição real: a mesma entrada autentica em dev.
+    headers = Headers({"X-Dev-User": EMAIL})
+    assert auth.request_email(headers, "dev", s.iap_audience) == EMAIL
     with pytest.raises(AuthError):
-        auth.request_email({"X-Dev-User": EMAIL}, s.env, s.iap_audience)
+        auth.request_email(headers, s.env, s.iap_audience)
 
 
 def test_x_dev_user_em_dev(banco: dict[str, list[Any]]) -> None:
