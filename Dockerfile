@@ -16,6 +16,10 @@ COPY pyproject.toml ./
 COPY src ./src
 RUN pip install .
 
+# Só os YAML que o app lê (#113); o pacote fica em site-packages, então o caminho vem do ambiente.
+COPY config/default_categories.yaml config/merchant_prefixes.yaml config/provider_category_map.yaml ./config/
+ENV FINAPP_CONFIG_DIR=/app/config
+
 USER 10001:10001
 
 ENTRYPOINT ["finapp"]

@@ -5,21 +5,19 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import cache
-from pathlib import Path
 from typing import Any
 from uuid import UUID
 
 import yaml
 
+from finapp.config import config_dir
 from finapp.db.repos import categories, rules
 from finapp.rules import merchant
-
-CONFIG = Path(__file__).resolve().parents[3] / "config"
 
 
 @cache
 def _yaml(nome: str) -> Any:
-    return yaml.safe_load((CONFIG / nome).read_text(encoding="utf-8"))
+    return yaml.safe_load((config_dir() / nome).read_text(encoding="utf-8"))
 
 
 def normalize(description: str | None) -> str | None:
