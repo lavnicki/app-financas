@@ -17,7 +17,7 @@ A-T3g + A-T12 → A-T15a → A-T15b → (A-T16 ∥ A-T17 ∥ A-T19 ∥ A-T20b); 
 A-T12 → A-T18;  A-T6 + A-T7c → A-T20a → A-T20b;  F-T22 e F-T24 (fábrica v0.2.2) → A-T31 → A-T20b
 A-T1 → A-T22 → A-T23a → A-T23b → A-T23c → A-T24
 A-T23c + A-T24 + A-T16 + A-T13d + A-T30 → A-T25 (human) → A-T8 (human, + A-T7c) → A-T26 (human, + A-T13d, A-T14, A-T20b, A-T21b)
-A-T13a + A-T23c → A-T27
+A-T13a → A-T27a;  A-T23c → A-T27b
 A-T1 → A-T28c (cedo: as tarefas seguintes usam o logger)
 A-T4 → A-T30;  A-T13d + A-T15b + A-T16 + A-T30 → A-T29
 ```
@@ -481,7 +481,7 @@ A-T4 → A-T30;  A-T13d + A-T15b + A-T16 + A-T30 → A-T29
   - passos (registrar cada um em `docs/bootstrap.md`, **sem valores**):
     1. GCP: criar o projeto dedicado, vincular o billing e aplicar o bootstrap do state/WIF localmente com a conta do dono (como em `roadmap-site/docs/infra-bootstrap.md`).
     2. OAuth client do IAP criado à mão no Google Auth Platform (público External, modo teste; *test users* = dono, depois os convidados), como no job-agent (design da spec 012, "T-140 results").
-    3. Supabase: projeto na região `us-east-1`; **desligar a Data API**; gerar as senhas de `finapp_app`, `finapp_migrator` e `finapp_sync` (o **dono** gera e digita; os papéis só passam a existir no bootstrap abaixo); obter as URLs do pooler em modo transaction. **Bootstrap do banco (uma vez):** só a partir de um SHA da `main` com os jobs `quality` e `db` do CI verdes (o isolamento por tabela da A-T4 inclusive); o dono roda `finapp migrate` com a URL do papel administrador (`postgres`) e `FINAPP_APP_DB_PASSWORD`. Isso aplica **todas** as migrações pendentes: a `0000` cria os papéis e passa a `schema_migrations` para o `finapp_migrator`, e as seguintes já criam as tabelas como `finapp_migrator` (`set local role`). Em seguida o dono define as senhas do migrator e do sync (`alter role finapp_migrator password ...` e `alter role finapp_sync password ...`, digitadas por ele no SQL Editor) e **valida a conexão pelo pooler** com `db-url-migrator` antes do 1º deploy. Daí em diante o job `finapp-migrate` conecta como `finapp_migrator` e aplica só as novas, sem a senha do app.
+    3. Supabase: projeto na região `us-east-1`; **desligar a Data API**; gerar as senhas de `finapp_app`, `finapp_migrator` e `finapp_sync` (o **dono** gera e digita; os papéis só passam a existir no bootstrap abaixo); obter as URLs do pooler em modo transaction. Criar também o papel `finapp_backup` e gravar o secret `db-url-backup`, conforme o `infra/README.md` (A-T27b). **Bootstrap do banco (uma vez):** só a partir de um SHA da `main` com os jobs `quality` e `db` do CI verdes (o isolamento por tabela da A-T4 inclusive); o dono roda `finapp migrate` com a URL do papel administrador (`postgres`) e `FINAPP_APP_DB_PASSWORD`. Isso aplica **todas** as migrações pendentes: a `0000` cria os papéis e passa a `schema_migrations` para o `finapp_migrator`, e as seguintes já criam as tabelas como `finapp_migrator` (`set local role`). Em seguida o dono define as senhas do migrator e do sync (`alter role finapp_migrator password ...` e `alter role finapp_sync password ...`, digitadas por ele no SQL Editor) e **valida a conexão pelo pooler** com `db-url-migrator` antes do 1º deploy. Daí em diante o job `finapp-migrate` conecta como `finapp_migrator` e aplica só as novas, sem a senha do app.
     4. Pluggy: conta no dashboard, Development Application e conector MeuPluggy adicionado; o dono conecta os próprios bancos no meu.pluggy.ai.
     5. Resend: conta e chave de API (domínio de teste no piloto).
     6. O dono grava os valores com `gcloud secrets versions add <nome> --data-file=-` **no próprio terminal**.
@@ -493,11 +493,20 @@ A-T4 → A-T30;  A-T13d + A-T15b + A-T16 + A-T30 → A-T29
   - também medir NF7: abrir Início e Gastos no celular em 4G e anotar o tempo (meta ≤ 2 s com a instância já quente; anotar o cold start à parte).
   - done when: M1, M2 e NF7 medidos e registrados; problemas viram tarefas novas
 
-- [ ] **A-T27 Backup semanal (RK3)** — covers [RK3] — tier: standard — (depends on A-T13a, A-T23c)
-  - files: criar `src/finapp/backup.py`, `tests/test_backup.py` (unitários), `tests/db/test_backup_restore.py` (dump e restauração com Postgres); editar `src/finapp/cli.py` (`backup`), `Dockerfile` (`postgresql-client`), `.github/workflows/ci.yml` (no job `container`, depois do build: `docker run --rm --entrypoint pg_dump <img> --version`), `tests/test_smoke.py` (incluir o comando novo no conjunto de `test_cli_subcomandos_registrados`), `infra/run.tf` (job `finapp-backup` com o SA `finapp-migrate` + bucket `finapp-backups` com retenção de 8 versões), `infra/scheduler.tf` (domingo 03:00)
-  - inputs/outputs: `finapp backup` roda `pg_dump --format=custom` com `db-url-migrator` e envia para `gs://<bucket>/AAAA-MM-DD.dump`. A imagem precisa do `postgresql-client` (editar o `Dockerfile`).
-  - Atenção (A-T2b–A-T2d): com `FORCE ROW LEVEL SECURITY`, um `pg_dump` como `finapp_migrator` (dono) passa pelas policies e exporta 0 linhas. Definir nesta tarefa um papel de backup compatível com a ADR-02 (ex.: `finapp_backup` com `BYPASSRLS` e só `SELECT`, criado pelo dono no Supabase) e o secret dele, sem afrouxar o RLS do app.
+> A-T27 dividida em A-T27a (código, imagem e CI) e A-T27b (infra), porque o diff passou de 400 linhas (G4); os testes contam no limite. As duas partem da `main` e são independentes; a issue #245 fecha com a A-T27b.
+
+- [ ] **A-T27a Backup semanal: comando, imagem e CI (RK3)** — covers [RK3] — tier: standard — (depends on A-T13a)
+  - files: criar `src/finapp/backup.py`, `tests/test_backup.py` (unitários), `tests/db/test_backup_restore.py` (dump e restauração com Postgres); editar `src/finapp/cli.py` (`backup`), `Dockerfile` (`postgresql-client`), `.github/workflows/ci.yml` (no job `container`, depois do build: `docker run --rm --entrypoint pg_dump <img> --version`), `tests/test_smoke.py` (incluir o comando novo no conjunto de `test_cli_subcomandos_registrados`)
+  - inputs/outputs: `finapp backup` roda `pg_dump --format=custom` com `db-url-backup` (papel `finapp_backup`) e envia para `gs://<bucket>/AAAA-MM-DD.dump`. A imagem precisa do `postgresql-client` (editar o `Dockerfile`).
+  - Atenção (A-T2b–A-T2d): com `FORCE ROW LEVEL SECURITY`, um `pg_dump` como `finapp_migrator` (dono) passa pelas policies e exporta 0 linhas. O papel de backup é `finapp_backup` (`BYPASSRLS` e só `SELECT`), compatível com a ADR-02 sem afrouxar o RLS do app: a A-T27a só o consome (pelo secret `db-url-backup`) e o cria no banco descartável do teste; o container do secret e o passo em que o dono cria o papel no Supabase são da A-T27b.
   - done when: teste com o Postgres local gera um dump, restaura num banco descartável e confere as linhas fictícias de **dois** usuários, rodando com o mesmo papel do job; o job `container` roda `pg_dump --version` na imagem final (`--entrypoint pg_dump`, porque o entrypoint é `finapp`) — test: `pytest tests/test_backup.py tests/db/test_backup_restore.py -q`
+
+- [ ] **A-T27b Backup semanal: job, bucket e agendamento (RK3)** — covers [RK3, ADR-10] — tier: standard — (depends on A-T23c; o job só roda de fato depois da A-T27a na imagem)
+  - files: criar `infra/backups.tf` (bucket `finapp-backups`); editar `infra/run.tf` (job `finapp-backup`, sem retry, `FINAPP_ENV=prod`), `infra/scheduler.tf` (domingo 03:00, `America/Sao_Paulo`), `infra/service_accounts.tf`, `infra/iam.tf` e `infra/secrets.tf` (SA dedicada `finapp-backup`, com acesso só ao secret `db-url-backup` e ao bucket), `infra/README.md` (passo do bootstrap em que o dono cria o papel `finapp_backup` e grava o secret, sem valores)
+  - inputs/outputs: SA dedicada `finapp-backup` em vez de reusar a `finapp-migrate` (reusar daria ao job de migração o secret do backup); retenção por idade de 57 dias (≈ 8 backups semanais), porque cada dump tem nome próprio por data e a regra por versões não os apagaria
+  - follow: ADR-10
+  - do not touch: `src/`
+  - done when: `terraform fmt -check` e `terraform validate` passam no CI — test: job `terraform` verde
 
 - [x] **A-T28 Logs estruturados sem dados sensíveis** — substituída pela A-T28b (2026-12-17, decisão delegada: três `CHANGES_REQUESTED` no #91, cada um com um formato novo de vazamento).
 
@@ -554,7 +563,7 @@ A-T4 → A-T30;  A-T13d + A-T15b + A-T16 + A-T30 → A-T29
 
 ## Contagem por tier (E1)
 - light: 3 (A-T1, A-T22, A-T31)
-- standard: 19 (A-T5, A-T6, A-T7b, A-T7c, A-T9, A-T12, A-T13q, A-T14, A-T16, A-T17, A-T18, A-T19, A-T20a, A-T20b, A-T21a, A-T21b, A-T24, A-T27, A-T29)
+- standard: 20 (A-T5, A-T6, A-T7b, A-T7c, A-T9, A-T12, A-T13q, A-T14, A-T16, A-T17, A-T18, A-T19, A-T20a, A-T20b, A-T21a, A-T21b, A-T24, A-T27a, A-T27b, A-T29)
 - strong: 34 (A-T0, A-T2a, A-T2b, A-T2c, A-T2d, A-T3a, A-T3b, A-T3b2, A-T3c, A-T3d, A-T3e, A-T3e2, A-T3f, A-T3g, A-T3g2, A-T4, A-T10, A-T11, A-T13a, A-T13a1, A-T13a2, A-T13b, A-T13b2, A-T13i, A-T13c, A-T13c2, A-T13d, A-T15a, A-T15b, A-T23a, A-T23b, A-T23c, A-T28c, A-T30)
 - human: 3 (A-T8 execução, A-T25, A-T26)
 

@@ -27,6 +27,7 @@ COMMANDS: dict[str, str] = {
     "report": "gera relatórios",
     "dump-shape": "exporta o formato dos dados do provedor (sem dados reais)",
     "serve": "sobe o servidor web (uvicorn, porta 8080)",
+    "backup": "dump semanal do banco para o bucket de backups (RK3)",
 }
 
 # Porta fixa do contêiner (ver Dockerfile). O app só é importado quando `serve` roda.
@@ -198,6 +199,28 @@ def _sync(args: argparse.Namespace) -> int:
     return 0  # conexão com erro não é falha do job: fica em `last_error` e vira aviso (R5)
 
 
+def _backup() -> int:
+    # O job conecta como `finapp_backup` (`FINAPP_DB_URL` = `db-url-backup`). Só nome e tamanho.
+    from finapp import backup
+
+    settings = _settings("backup")
+    if settings is None:
+        return 1
+    bucket = os.environ.get(backup.BACKUP_BUCKET_ENV)
+    if not bucket:
+        print(f"finapp backup: defina {backup.BACKUP_BUCKET_ENV}", file=sys.stderr)
+        return 1
+    try:
+        nome, tamanho = backup.run(
+            settings.db_url, bucket, datetime.now(BRASILIA).date(), dict(os.environ)
+        )
+    except backup.BackupError as exc:
+        print(f"finapp backup: {exc}", file=sys.stderr)
+        return 1
+    print(f"finapp backup: {nome} enviado ({tamanho} bytes)")
+    return 0
+
+
 def _serve() -> int:
     # Import tardio: uvicorn só é carregado aqui, e o módulo web só existe a partir da A-T15.
     import uvicorn
@@ -236,6 +259,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _sync(args)
     if args.comando == "serve":
         return _serve()
+    if args.comando == "backup":
+        return _backup()
     print(f"finapp {args.comando}: não implementado", file=sys.stderr)
     return NAO_IMPLEMENTADO
 
