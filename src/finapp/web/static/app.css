@@ -3,14 +3,14 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   --fundo: #070c17; --fundo-luz: #0f2a44; --painel: #0e1628; --barra: #0a1120; --linha: #1d2940;
-  --texto: #e7eef8; --texto-2: #93a3ba; --trilho: #1f3350;
+  --texto: #e7eef8; --texto-2: #93a3ba; --trilho: #1f3350; --dia: #4f6a90;
   --destaque: #2fd4ee; --destaque-forte: #7be6f7; --destaque-fraco: #2fd4ee1f; --sobre-destaque: #04131a;
   --alerta: #ff8f70; --ok: #43d9a0;
 }
 :root[data-theme="light"] {
   color-scheme: light;
   --fundo: #f2f5fa; --fundo-luz: #d5e9f5; --painel: #ffffff; --barra: #ffffff; --linha: #d3dce8;
-  --texto: #0f1b2d; --texto-2: #52627a; --trilho: #d9e3ee;
+  --texto: #0f1b2d; --texto-2: #52627a; --trilho: #d9e3ee; --dia: #8494ab;
   --destaque: #0b7285; --destaque-forte: #095a69; --destaque-fraco: #0b72851a; --sobre-destaque: #ffffff;
   --alerta: #b4432a; --ok: #0b7a53;
 }
@@ -89,7 +89,7 @@ nav.menu a[aria-current="page"] { color: var(--destaque); box-shadow: inset 0 -2
 .painel > h2 a { color: inherit; }
 .painel > h2 .valor { font-weight: 400; }
 .barras { display: block; width: 100%; height: auto; max-height: 9rem; }
-.barras rect { fill: var(--trilho); }
+.barras rect { fill: var(--dia); }
 .barras rect:hover { fill: var(--texto-2); }
 .barras rect.hoje { fill: var(--destaque); }
 .linha { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin: 0; padding: 0.7rem 0; background: none; border: 0; border-top: 1px solid var(--linha); border-radius: 0; box-shadow: none; }
