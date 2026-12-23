@@ -7,6 +7,8 @@
 - **Transferência:** valor oposto exato, contas diferentes, até 3 dias. Cada transação entra em no
   máximo um par: vence o par de menor distância de datas; no empate, o de menor id (débito, depois
   crédito).
+- **Transferência para si mesmo (A-T33):** em conta corrente, categoria do provedor em
+  `SELF_TRANSFER_CATEGORIES`; sem par, porque a outra conta pode não estar conectada.
 - Transação com `internal_source == "user"` nunca recebe marca nem serve de par: desfazer é
   definitivo (ADR-06).
 
@@ -24,6 +26,12 @@ from uuid import UUID
 InternalKind = Literal["bill_payment", "transfer"]
 
 BILL_PAYMENT_CATEGORIES: tuple[str, ...] = ("Credit card payment",)  # ajustada na A-T8
+SELF_TRANSFER_CATEGORIES: tuple[str, ...] = (
+    "Same person transfer",
+    "Same person transfer - Cash",
+    "Same person transfer - PIX",
+    "Same person transfer - TED",
+)
 DIAS_ANTES_DO_VENCIMENTO = 10
 DIAS_DEPOIS_DO_VENCIMENTO = 3
 DIAS_TRANSFERENCIA = 3
@@ -53,7 +61,7 @@ class BillView:
 class InternalMark:
     tx_id: UUID
     kind: InternalKind
-    pair_id: str | None  # id (texto) da outra ponta da transferência; `None` na fatura
+    pair_id: str | None  # id (texto) da outra ponta da transferência; `None` na fatura ou sem par
 
 
 def _na_janela(d: date, bill: BillView) -> bool:
@@ -106,4 +114,13 @@ def detect(txs: list[TxView], bills: list[BillView]) -> list[InternalMark]:
     livres = [t for t in txs if t.internal_source != "user"]
     faturas = [InternalMark(t.id, "bill_payment", None) for t in livres if _paga_fatura(t, bills)]
     pagas = {m.tx_id for m in faturas}
-    return faturas + _transferencias([t for t in livres if t.id not in pagas])
+    pares = _transferencias([t for t in livres if t.id not in pagas])
+    marcadas = pagas | {m.tx_id for m in pares}
+    proprias = [
+        InternalMark(t.id, "transfer", None)
+        for t in livres
+        if t.id not in marcadas
+        and t.account_kind == "checking"
+        and t.provider_category in SELF_TRANSFER_CATEGORIES
+    ]
+    return faturas + pares + proprias
