@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Parcelas · finapp{% endblock %}
+{% block content %}
+{% macro mes_ano(m) %}{{ m | mes_nome }} de {{ m.year }}{% endmacro %}
+{% macro mes(m) %}
+  <div class="mes"><span>{{ mes_ano(m.mes) }}</span> <span class="valor">{{ m.valor | brl }}</span>
+    <progress value="{{ m.parte }}" max="100" aria-label="Comparado ao maior mês"></progress>
+    {% if m.cartoes %}<small>{% for nome, valor in m.cartoes %}{{ nome }}: {{ valor | brl }}{% if not loop.last %} · {% endif %}{% endfor %}</small>{% endif %}</div>
+{% endmacro %}
+<h1 class="so-leitor">Parcelas</h1>
+{% if not compras %}
+<section class="painel"><p>Nenhuma compra parcelada a pagar no cartão.</p></section>
+{% else %}
+<section class="destaque">
+  <h2>Parcelas a pagar</h2>
+  <p class="numero" id="total">{{ total | brl }}</p>
+  <p class="nota">Da próxima fatura até {{ mes_ano(meses[-1].mes) }}. As parcelas futuras são uma estimativa do app.</p>
+</section>
+<div class="colunas">
+<section class="painel">
+  <h2>Por mês da fatura</h2>
+  {% for m in meses[:6] %}{{ mes(m) }}{% endfor %}
+  {% if meses[6:] %}
+  <details class="zerados"><summary>Meses seguintes ({{ meses[6:] | length }})</summary>{% for m in meses[6:] %}{{ mes(m) }}{% endfor %}</details>
+  {% endif %}
+</section>
+<section class="painel">
+  <h2>Por compra</h2>
+  {% for cartao, c in compras %}
+  <div class="linha compra"><span>{{ c.name }}
+      <small>{{ c.next_no }} de {{ c.total }} em {{ c.first_month | mes_nome }} · {{ c.amount | brl }} por mês{% if varios %} · {{ cartao }}{% endif %}</small></span>
+    <span><span class="valor">{{ c.due | brl }}</span><small>termina em {{ c.last_month.strftime("%m/%Y") }}</small></span></div>
+  {% endfor %}
+</section>
+</div>
+{% endif %}
+{% endblock %}
