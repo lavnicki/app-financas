@@ -21,6 +21,7 @@ from finapp.db import close_pool, init_pool, system_session, user_session
 from finapp.db.migrate import MIGRATIONS_DIR, apply
 from finapp.db.repos import accounts, connections, users
 from finapp.web import deps
+from finapp.web import format as fmt
 from finapp.web.routes import home
 
 NOW = datetime(2026, 12, 17, 12, tzinfo=UTC)
@@ -168,6 +169,20 @@ def test_emprestimo_zerado_fica_recolhido_e_sem_nome_nao_mostra_o_id(mundo: Mund
     mundo.ver("Financiamento final 061f", "-R$ 400,00", nao=("zerados", pid))
     mundo.emprestimo(sint, "L1", None)  # desconhecido não é zero: continua à vista
     mundo.ver(PARCIAL, "Financiamento final 061f: valor não informado", nao=("zerados",))
+
+
+def test_conta_mostra_a_data_na_linha_e_o_resto_ao_abrir(mundo: Mundo) -> None:
+    real = mundo.conta("fin", "loan", "Casa", None)
+    for pid in ("34ce7dc0-aaaa", "365393af-bbbb"):  # dois na mesma conta: só o fim do id
+        mundo.emprestimo(real, pid, "10.00")
+    html = mundo.ver("Casa (aaaa)", "Casa (bbbb)", 'app.css?v=2"', nao=("34ce7dc0", "365393af"))
+    conta = html.split('<details class="conta">')[1].split("</details>")[0]
+    linha, detalhes = conta.split("</summary>")
+    dia = fmt.datahora_br(NOW)
+    assert f"atualizado {dia[:5]} {dia[11:]}" in linha  # R14: a data fica à vista
+    for texto in (f"atualizado em {dia}", "conexão: Banco Exemplo", "sem lançamentos"):
+        assert texto in detalhes
+        assert texto not in linha
 
 
 def test_conta_real_de_financiamento_sem_emprestimo_e_parcial(mundo: Mundo) -> None:

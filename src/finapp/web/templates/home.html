@@ -8,7 +8,8 @@
   <summary>
     <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="{{ icones[l.tipo] }}"/></svg>
     <span class="nome"><b>{{ l.nome }}</b>
-      <small>{{ tipos[l.tipo] }}{% if l.proxima %} · vence {{ l.proxima.due_date.strftime("%d/%m") }}{% endif %}</small></span>
+      <small>{{ tipos[l.tipo] }}{% if l.proxima %} · vence {{ l.proxima.due_date.strftime("%d/%m") }}{% endif %}</small>
+      {% if l.c.balance_at and not l.ausente %}<small>atualizado {{ (l.c.balance_at | datahora_br)[:5] }} {{ (l.c.balance_at | datahora_br)[11:] }}</small>{% endif %}</span>
     {% if l.ausente %}<span class="negativo">não listada desde {{ l.ausente | data_br }}</span>
     {% elif l.valor is none or l.tipo == "checking" %}<span class="valor{% if l.valor is not none and l.valor < 0 %} negativo{% endif %}">{{ l.valor | brl }}</span>
     {% else %}<span class="valor{% if l.valor > 0 %} negativo{% endif %}">{{ (-l.valor) | brl_sinal }}</span>{% endif %}

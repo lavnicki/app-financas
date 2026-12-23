@@ -65,7 +65,7 @@ def build_items(
         if (dona := por_id.get(e.account_id)) is not None:
             nome = _nome(dona)
             if por_conta[e.account_id] > 1:  # dois empréstimos na conta: o id os distingue
-                nome = f"{nome} ({e.provider_loan_id})"
+                nome = f"{nome} ({e.provider_loan_id[-4:]})"
             add(dona, "loan", e.outstanding, nome)
     return itens, linhas
 

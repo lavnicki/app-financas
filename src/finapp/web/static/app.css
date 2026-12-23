@@ -188,7 +188,7 @@ main input[type]:not([type="hidden"]), main form select { height: 2.75rem; margi
 .icone { flex: none; width: 2.5rem; height: 2.5rem; padding: 0.6rem; border-radius: 50%; background: var(--destaque-fraco); fill: none; stroke: var(--destaque); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .nome { flex: 1; min-width: 0; line-height: 1.3; }
 .nome b { display: block; font-size: 0.95rem; font-weight: 600; overflow-wrap: anywhere; }
-.nome small { color: var(--texto-2); }
+.nome small { display: block; font-size: 0.8rem; color: var(--texto-2); }
 .conta > small { display: block; padding: 0 0 0.6rem 3.3rem; color: var(--texto-2); }
 .zerados { margin: 0.5rem 0 0; padding: 0.6rem 0 0; border: 0; border-top: 1px solid var(--linha); }
 .zerados > summary { margin: 0; color: var(--texto-2); font-size: 0.85rem; }
