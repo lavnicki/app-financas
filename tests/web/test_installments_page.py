@@ -33,7 +33,7 @@ def _tx(conta: uuid.UUID, loja: str, no: int, total: int, valor: str, bill: Any 
 
 @pytest.fixture
 def dados(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, list[Any]]]:
-    d: dict[str, list[Any]] = {"txs": [], "contas": []}
+    d: dict[str, list[Any]] = {"txs": [], "contas": [], "pagos": []}
     d["faturas"] = [
         _novo(accounts.Bill, id=FATURA, account_id=AZUL, due_date=date(2027, 1, 10)),
         _novo(accounts.Bill, id=DEZEMBRO, account_id=VERDE, due_date=date(2026, 12, 28)),
@@ -49,6 +49,7 @@ def dados(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, list[Any]]]:
         accounts, "list_bills", lambda c, a: [b for b in d["faturas"] if b.account_id == a]
     )
     monkeypatch.setattr(transactions, "list_installments", lambda c: d["txs"])
+    monkeypatch.setattr(transactions, "list_active_from", lambda c, desde: d["pagos"])
     ov = main.app.dependency_overrides
     ov[deps.current_user] = lambda: deps.CurrentUser(id=uuid.UUID(int=7))
     ov[deps.db_session] = lambda: object()
@@ -122,3 +123,12 @@ def test_fatura_provisoria_vale_como_sem_fatura_e_o_setimo_mes_recolhe(
     assert html.index("Meses seguintes (2)") < html.index("<span>julho de 2027")
     dados["txs"] = [_tx(VERDE, "B", 1, 8, "-50")]
     assert _html() == html
+
+
+def test_fatura_paga_nao_conta_mais(dados: dict[str, list[Any]]) -> None:
+    dados["faturas"][0].total_amount, dados["faturas"][0].close_date = D(50), date(2026, 12, 20)
+    dados["txs"] = [_tx(AZUL, "LOJA", 1, 3, "-50", FATURA)]
+    assert "1 de 3 em janeiro" in _html()
+    pago = {"account_id": AZUL, "date": date(2026, 12, 22), "amount": D(50), "status": "posted"}
+    dados["pagos"] = [_novo(transactions.Transaction, internal_kind="bill_payment", **pago)]
+    assert "2 de 3 em fevereiro" in _html()

@@ -8,12 +8,16 @@ from decimal import Decimal as D
 import pytest
 
 from finapp.rules.commitments import (
+    Bill,
     Commitment,
+    NextBill,
     Parcel,
     add_months,
+    bill_amount,
     bill_months,
     by_month,
     commitments,
+    next_bill,
 )
 
 NOV, DEZ, JAN, FEV = date(2026, 11, 1), date(2026, 12, 1), date(2027, 1, 1), date(2027, 2, 1)
@@ -152,3 +156,53 @@ def test_soma_por_mes_na_virada_do_ano_sem_pular_mes() -> None:
     compras = [_c(9, NOV), _c(1, FEV, total=1, valor="30")]
     assert by_month(compras) == {NOV: D(100), DEZ: D(100), JAN: D(0), FEV: D(30)}
     assert by_month([]) == {}
+
+
+DEZ10, DEZ24 = date(2026, 12, 10), date(2026, 12, 24)
+JAN10, FEV10 = date(2027, 1, 10), date(2027, 2, 10)
+
+
+def _f(due: date, total: str | None = "300", close: date | None = None) -> Bill:
+    return Bill(due, close, None if total is None else D(total))
+
+
+@pytest.mark.parametrize(
+    ("bills", "pagos", "esperada"),
+    [
+        ([], [], (JAN, None, None)),
+        ([_f(DEZ10)], [], (JAN, None, None)),  # a de janeiro ainda não foi listada
+        ([_f(JAN10)], [], (JAN, JAN10, D(300))),
+        ([_f(JAN10, close=DEZ10)], [(HOJE, "100")], (JAN, JAN10, D(200))),  # parcial
+        ([_f(JAN10, close=DEZ10)], [(DEZ24, "300")], (JAN, JAN10, D(300))),  # data futura
+        ([_f(JAN10)], [(HOJE, "300")], (JAN, JAN10, D(300))),  # antes da janela
+        ([_f(JAN10, close=DEZ10)], [(HOJE, "300")], (FEV, None, None)),
+        (
+            [_f(FEV10, "80"), _f(JAN10, close=DEZ10)],
+            [(HOJE, "300")],
+            (FEV, FEV10, D(80)),
+        ),  # paga: a seguinte
+        # Mesmo valor: o pagamento atrasado da vencida não quita a próxima.
+        ([_f(DEZ10), _f(JAN10)], [(HOJE, "300")], (JAN, JAN10, D(300))),
+        ([_f(DEZ10, "-100"), _f(JAN10)], [], (JAN, JAN10, D(300))),  # total credor não é pagamento
+        # Sem total, fica em aberto e o crédito não passa para a seguinte.
+        ([_f(JAN10, None, DEZ10), _f(FEV10)], [(HOJE, "300")], (JAN, JAN10, None)),
+        ([_f(DEZ10, None), _f(JAN10)], [(DEZ10, "300")], (JAN, JAN10, D(300))),
+    ],
+)
+def test_proxima_fatura_em_aberto(
+    bills: list[Bill],
+    pagos: list[tuple[date, str]],
+    esperada: tuple[date, date | None, D | None],
+) -> None:
+    n = next_bill(bills, [(d, D(v)) for d, v in pagos], HOJE)
+    assert (n.month, n.due, n.rest) == esperada
+
+
+def test_valor_da_proxima_fatura() -> None:
+    compras = [_c(4, JAN)]  # 100 em janeiro e 600 depois
+    listada, falta = NextBill(JAN, FEV, JAN10, D(3200)), NextBill(JAN, JAN, None, None)
+    assert bill_amount(D(14000), listada, compras) == (D(3200), False)
+    assert bill_amount(D(900), listada, compras) == (D(900), False)  # nunca passa da dívida
+    assert bill_amount(D(1000), falta, compras) == (D(400), True)
+    assert bill_amount(D(500), falta, compras) == (D(500), True)  # o banco não inclui as futuras
+    assert bill_amount(D(-100), listada, compras) == (D(0), False)
