@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date
 from decimal import Decimal
 from typing import Annotated, Any
@@ -22,6 +22,14 @@ router = APIRouter()
 
 def hoje() -> date:
     return fmt.hoje()
+
+
+def rotulos(contas: list[accounts.AccountView]) -> dict[UUID, str]:
+    """Nome de cada cartão; os homônimos levam o fim do id do banco, que não muda."""
+    nomes = {c.id: c.name or "Cartão" for c in contas if c.kind == "credit_card"}
+    vezes = Counter(nomes.values())
+    fim = {c.id: c.provider_account_id[-4:] for c in contas}
+    return {k: n if vezes[n] == 1 else f"{n} ({fim[k]})" for k, n in nomes.items()}
 
 
 def por_cartao(conn: Any, dia: date) -> dict[UUID, list[Commitment]]:
@@ -55,7 +63,7 @@ def parcelas(
     conn: Annotated[Any, Depends(db_session)],
     dia: Annotated[date, Depends(hoje)],
 ) -> HTMLResponse:
-    nomes = {c.id: c.name or "Cartão" for c in accounts.list_accounts(conn)}
+    nomes = rotulos(accounts.list_accounts(conn))
     cartoes = [(nomes[k], v) for k, v in por_cartao(conn, dia).items() if v]
     todas = [(nome, c) for nome, compras in cartoes for c in compras]
     todas.sort(key=lambda x: (x[1].last_month, x[1].due), reverse=True)

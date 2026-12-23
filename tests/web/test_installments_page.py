@@ -17,7 +17,7 @@ from finapp.web import deps
 from finapp.web.routes import installments
 
 AZUL, VERDE, SUMIU = (uuid.UUID(int=n) for n in (1, 2, 3))
-FATURA = uuid.UUID(int=9)
+FATURA, DEZEMBRO, PROVISORIA = (uuid.UUID(int=n) for n in (9, 10, 11))
 
 
 def _novo(cls: Any, **campos: Any) -> Any:
@@ -34,13 +34,20 @@ def _tx(conta: uuid.UUID, loja: str, no: int, total: int, valor: str, bill: Any 
 @pytest.fixture
 def dados(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, list[Any]]]:
     d: dict[str, list[Any]] = {"txs": [], "contas": []}
+    d["faturas"] = [
+        _novo(accounts.Bill, id=FATURA, account_id=AZUL, due_date=date(2027, 1, 10)),
+        _novo(accounts.Bill, id=DEZEMBRO, account_id=VERDE, due_date=date(2026, 12, 28)),
+        _novo(accounts.Bill, id=PROVISORIA, account_id=VERDE, due_date=None),
+    ]
     for id, nome in ((AZUL, "Cartão Azul"), (VERDE, "Cartão Verde"), (SUMIU, "Cartão Antigo")):
         faltou = date(2026, 1, 1) if id == SUMIU else None
         campos = {"id": id, "name": nome, "kind": "credit_card", "missing_since": faltou}
+        campos["provider_account_id"] = f"cartao-000{id.int}"
         d["contas"].append(_novo(accounts.AccountView, **campos))
-    fatura = _novo(accounts.Bill, id=FATURA, due_date=date(2027, 1, 10), total_amount=D(1))
     monkeypatch.setattr(accounts, "list_accounts", lambda c: d["contas"])
-    monkeypatch.setattr(accounts, "list_bills", lambda c, a: [fatura] if a == AZUL else [])
+    monkeypatch.setattr(
+        accounts, "list_bills", lambda c, a: [b for b in d["faturas"] if b.account_id == a]
+    )
     monkeypatch.setattr(transactions, "list_installments", lambda c: d["txs"])
     ov = main.app.dependency_overrides
     ov[deps.current_user] = lambda: deps.CurrentUser(id=uuid.UUID(int=7))
@@ -59,15 +66,20 @@ def _html() -> str:
 def test_por_mes_por_cartao_e_por_compra(dados: dict[str, list[Any]]) -> None:
     dados["txs"] = [
         _tx(AZUL, "GELADEIRA", 9, 10, "-200", FATURA),  # janeiro e fevereiro
-        _tx(VERDE, "<b>TENIS</b>", 1, 3, "-50"),  # janeiro a março
+        _tx(VERDE, "<b>TENIS</b>", 1, 4, "-50", DEZEMBRO),  # dezembro a março
         _tx(SUMIU, "SUMIU", 1, 9, "-999"),
     ]
     html = _html()
-    assert '<p class="numero" id="total">R$ 550,00</p>' in html
+    assert '<p class="numero" id="total">R$ 600,00</p>' in html
     assert "até março de 2027" in html
-    assert '<span>janeiro de 2027</span> <span class="valor">R$ 250,00</span>' in html
-    assert "Cartão Azul: R$ 200,00 · Cartão Verde: R$ 50,00" in html
-    assert '<span>março de 2027</span> <span class="valor">R$ 50,00</span>' in html
+    for mes, valor, cartoes in (
+        ("dezembro de 2026", "50", "Cartão Verde: R$ 50,00"),
+        ("janeiro de 2027", "250", "Cartão Azul: R$ 200,00 · Cartão Verde: R$ 50,00"),
+        ("fevereiro de 2027", "250", "Cartão Azul: R$ 200,00 · Cartão Verde: R$ 50,00"),
+        ("março de 2027", "50", "Cartão Verde: R$ 50,00"),
+    ):
+        inicio = html.index(f'<span>{mes}</span> <span class="valor">R$ {valor},00</span>')
+        assert f"<small>{cartoes}</small>" in html[inicio : html.index("</div>", inicio)]
     assert "9 de 10 em janeiro · R$ 200,00 por mês · Cartão Azul" in html
     assert '<span class="valor">R$ 400,00</span><small>termina em 02/2027</small>' in html
     assert html.index("TENIS") < html.index("GELADEIRA")  # a que mais demora primeiro
@@ -82,13 +94,25 @@ def test_um_cartao_so_nao_repete_o_nome_e_vazia(dados: dict[str, list[Any]]) -> 
     assert "Cartão Verde" not in _html()
 
 
-def test_depois_de_seis_meses_fica_recolhido_e_cartoes_de_mesmo_nome(
+def test_cartoes_de_mesmo_nome_se_distinguem_no_mes_e_na_compra(
     dados: dict[str, list[Any]],
 ) -> None:
     dados["contas"][1].name = "Cartão Azul"
-    provisoria = uuid.UUID(int=99)  # sem vencimento: vale como lançamento sem fatura
-    dados["txs"] = [_tx(AZUL, "A", 1, 1, "-7", FATURA), _tx(VERDE, "B", 1, 8, "-50", provisoria)]
+    dados["txs"] = [_tx(AZUL, "A", 1, 1, "-7", FATURA), _tx(VERDE, "B", 1, 2, "-50", DEZEMBRO)]
     html = _html()
-    assert "Cartão Azul: R$ 7,00 · Cartão Azul: R$ 50,00" in html
+    assert "<small>Cartão Azul (0002): R$ 50,00</small>" in html  # dezembro: só um deles
+    assert "Cartão Azul (0001): R$ 7,00 · Cartão Azul (0002): R$ 50,00" in html
+    assert "por mês · Cartão Azul (0001)" in html
+    assert "por mês · Cartão Azul (0002)" in html
+
+
+def test_fatura_provisoria_vale_como_sem_fatura_e_o_setimo_mes_recolhe(
+    dados: dict[str, list[Any]],
+) -> None:
+    dados["txs"] = [_tx(VERDE, "B", 1, 8, "-50", PROVISORIA)]
+    html = _html()
+    assert "1 de 8 em janeiro" in html  # depois da fatura listada, de dezembro
     assert html.index("junho de 2027") < html.index("Meses seguintes (2)")
     assert html.index("Meses seguintes (2)") < html.index("<span>julho de 2027")
+    dados["txs"] = [_tx(VERDE, "B", 1, 8, "-50")]
+    assert _html() == html
