@@ -123,9 +123,9 @@ Como dono, quero que compras parceladas contem como gasto parcela por parcela, n
 
 **R13 — Gastos por categoria**
 Como dono, quero ver quanto gastei por categoria em cada mês para entender para onde vai o dinheiro.
-- **Dado** um mês, **quando** abro a tela de gastos, **então** vejo o total gasto, a quebra por categoria e a lista de transações de cada categoria, já sem as movimentações internas (R8) e com as parcelas tratadas como em R9.
+- **Dado** um mês, **quando** abro a tela de gastos, **então** vejo o total gasto, a quebra por categoria e a lista de transações de cada categoria, já sem as movimentações internas (R8) e com as parcelas tratadas como em R9. O mês é o da **data da compra**, em conta corrente e em cartão (decisão do dono, 2026-12-23).
 - **Dado** dois meses, **quando** os comparo, **então** vejo a variação por categoria.
-- **Dado** o mês fechado, **quando** comparo o total do app com fatura + débitos da conta, **então** os valores batem (M2).
+- **Dado** o mês fechado, **quando** comparo, no relatório do mês, o total do app por competência com fatura + débitos da conta, **então** os valores batem (M2).
 
 **R14 — Visão consolidada**
 Como dono, quero um número que diga "quanto eu tenho de verdade" e o detalhe por conta.

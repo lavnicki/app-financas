@@ -573,6 +573,11 @@ A-T4 → A-T30;  A-T13d + A-T15b + A-T16 + A-T30 → A-T29
   - decisão: financiamento com saldo devedor **zero** fica recolhido em "Financiamentos zerados (n)", no fim da lista; saldo desconhecido (`None`) não é zero e continua à vista. Conta `loan:<id>` sem nome aparece como "Financiamento final <4 últimos caracteres do id>", também na lista do que falta; dois empréstimos na mesma conta se distinguem por esses 4 caracteres, não pelo id inteiro. Conta real sem nome continua com o id do provedor. A soma não muda
   - decisão: `/static/` responde `Cache-Control: no-cache` (o navegador guarda, mas confere o ETag), para a tela nova não sair com o CSS antigo; o `app.css` ganha `?v=2` uma vez, por causa das cópias já guardadas
   - done when: os testes cobrem financiamento zerado, com saldo e desconhecido, o nome sem o id, a data na linha, o resto dentro do `<details>`, o `app.css?v=2` e o 304 com ETag; a regra dos botões é global no `app.css` e vale também para `/relatorio`; rotas, formulários e regras não mudam — test: `pytest tests/web -q`; e, num navegador a 390 px e a 1200 px, nas quatro telas, em `/relatorio` e nos dois temas, duas colunas só a partir de 900 px e `document.documentElement.scrollWidth <= innerWidth` (conferência manual, com o resultado no corpo do PR)
+- [ ] **A-T32f Gastos pela data da compra** — covers [R13] — tier: standard — (depends on A-T32c)
+  - files: editar `src/finapp/web/routes/spending.py`, `src/finapp/web/templates/spending.html`, `tests/web/test_spending_page.py`, `tests/web/test_transactions.py`
+  - inputs/outputs: total, categorias, lista de cada categoria, comparação de meses e "Revisar internas" usam `list_by_date` e o mês da `date`, no lugar de `list_month` e da competência; substitui, só para as telas, o "mês do cartão segue `competence_month`" da A-T17 e o total por vencimento da A-T32c. `rules/spending.py` e o relatório (`rules/report.py`, por competência) não mudam
+  - decisão: no mês corrente, se houver lançamentos com data depois de hoje, a tela mostra "Mais R$ X com data depois de hoje.", que é a diferença entre o total do mês e o acumulado até hoje
+  - done when: uma compra de novembro na fatura que vence em dezembro conta em novembro e fica fora de dezembro no total, na categoria, na lista e na comparação; o total de Gastos é igual ao "Compras de <mês>" do Início; total = acumulado até hoje + lançamentos com data depois de hoje — test: `pytest tests/web -q`
 
 ## Épicos E2 e E3 (detalhar depois do aceite da E1)
 
@@ -589,7 +594,7 @@ A-T4 → A-T30;  A-T13d + A-T15b + A-T16 + A-T30 → A-T29
 
 ## Contagem por tier (E1)
 - light: 3 (A-T1, A-T22, A-T31)
-- standard: 25 (A-T5, A-T6, A-T7b, A-T7c, A-T9, A-T12, A-T13q, A-T14, A-T16, A-T17, A-T18, A-T19, A-T20a, A-T20b, A-T21a, A-T21b, A-T24, A-T27a, A-T27b, A-T29, A-T32a, A-T32b, A-T32c, A-T32d, A-T32e)
+- standard: 26 (A-T5, A-T6, A-T7b, A-T7c, A-T9, A-T12, A-T13q, A-T14, A-T16, A-T17, A-T18, A-T19, A-T20a, A-T20b, A-T21a, A-T21b, A-T24, A-T27a, A-T27b, A-T29, A-T32a, A-T32b, A-T32c, A-T32d, A-T32e, A-T32f)
 - strong: 34 (A-T0, A-T2a, A-T2b, A-T2c, A-T2d, A-T3a, A-T3b, A-T3b2, A-T3c, A-T3d, A-T3e, A-T3e2, A-T3f, A-T3g, A-T3g2, A-T4, A-T10, A-T11, A-T13a, A-T13a1, A-T13a2, A-T13b, A-T13b2, A-T13i, A-T13c, A-T13c2, A-T13d, A-T15a, A-T15b, A-T23a, A-T23b, A-T23c, A-T28c, A-T30)
 - human: 3 (A-T8 execução, A-T25, A-T26)
 
