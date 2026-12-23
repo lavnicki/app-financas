@@ -79,16 +79,31 @@ def _same_purchase(a: Parcel, b: Parcel) -> bool:
     )
 
 
+def _match(
+    i: int, parcels: list[Parcel], groups: list[list[Parcel]], owner: dict[int, int], seen: set[int]
+) -> bool:
+    """Põe a parcela `i` numa compra compatível (a de valor mais próximo primeiro), mudando de
+    compra a que estava nela se for preciso, para nenhuma ficar de fora à toa."""
+    cabem = [n for n, g in enumerate(groups) if _same_purchase(g[-1], parcels[i])]
+    for n in sorted(cabem, key=lambda n: abs(groups[n][-1].amount - parcels[i].amount)):
+        if n not in seen:
+            seen.add(n)
+            if n not in owner or _match(owner[n], parcels, groups, owner, seen):
+                owner[n] = i
+                return True
+    return False
+
+
 def _group(parcels: Iterable[Parcel]) -> list[list[Parcel]]:
     """Compras: número repetido é outra compra igual."""
     grupos: list[list[Parcel]] = []
-    for p in sorted(parcels, key=lambda p: (p.no, p.day, p.amount)):
-        for g in grupos:
-            if g[-1].no != p.no and _same_purchase(g[-1], p):
-                g.append(p)
-                break
-        else:
-            grupos.append([p])
+    ordem = sorted(parcels, key=lambda p: (p.no, p.day, p.amount))
+    for no in sorted({p.no for p in ordem}):
+        nivel, dono = [p for p in ordem if p.no == no], dict[int, int]()
+        novas = [[p] for i, p in enumerate(nivel) if not _match(i, nivel, grupos, dono, set())]
+        for n, i in dono.items():
+            grupos[n].append(nivel[i])
+        grupos += novas
     return grupos
 
 

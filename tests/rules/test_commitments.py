@@ -98,6 +98,18 @@ def test_compras_iguais_no_mesmo_dia_contam_duas_vezes() -> None:
     assert commitments(lista, JAN, JAN) == [_c(2, JAN)] * 2
 
 
+def test_compras_parecidas_nao_criam_uma_terceira() -> None:
+    dia, due = date(2026, 11, 5), date(2026, 12, 10)
+    lancadas = [p(1, dia, due), p(1, dia, due, valor="100.10")]
+    # A de 100,10 cabe nas duas compras; a de 99,99, só na de 100,00.
+    pendentes = [p(2, date(2026, 12, 5), valor="100.10"), p(2, date(2026, 12, 6), valor="99.99")]
+    so_elas = commitments(lancadas, JAN, JAN)
+    assert sum(c.due for c in so_elas) == D("1800.90")
+    assert commitments(lancadas + pendentes, JAN, JAN) == so_elas
+    pendentes = [p(2, date(2026, 12, 5), valor="100.05"), p(2, date(2026, 12, 6), valor="99.95")]
+    assert commitments(lancadas + pendentes, JAN, JAN) == so_elas  # a 2ª muda a 1ª de compra
+
+
 def test_compras_de_meses_ou_valores_diferentes_nao_se_juntam() -> None:
     a, b = p(1, date(2026, 11, 5), date(2026, 12, 10)), p(3, date(2026, 11, 6), date(2026, 12, 10))
     caro = p(2, date(2026, 12, 5), valor="250")
