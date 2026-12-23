@@ -9,7 +9,7 @@ import os
 import re
 import uuid
 from collections.abc import Iterator
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 
 import psycopg
@@ -21,7 +21,9 @@ from finapp.config import Settings
 from finapp.db import close_pool, init_pool, user_session
 from finapp.db.migrate import MIGRATIONS_DIR, apply
 from finapp.db.repos import categories
+from finapp.web import format as fmt
 from finapp.web.deps import CurrentUser, app_settings, current_user
+from finapp.web.routes import home
 from finapp.web.routes.transactions import hoje
 
 URL = os.environ.get("FINAPP_DB_URL", "postgresql://finapp:finapp@localhost:5433/finapp")
@@ -214,3 +216,18 @@ def test_botoes_nas_listas_e_desfazer_par(client: TestClient, db: psycopg.Connec
     # (o banco já desfazia os dois lados; quem guarda a lista velha é só o HX-Refresh acima)
     assert "interna/desfazer" not in rev  # nem a linha clicada nem o outro lado do par
     assert 'id="total">R$ 340,00<' in client.get("/gastos?mes=2026-12").text  # o débito volta
+
+
+def test_total_de_gastos_e_o_mesmo_do_inicio(
+    client: TestClient, db: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agora = datetime(2026, 12, 23, 15, 0, tzinfo=UTC)
+    monkeypatch.setattr(home, "_now", lambda: agora)
+    monkeypatch.setattr(fmt, "agora", lambda: agora)
+    _tx(db, A, "2026-11-20", "-70", competence_month="2026-12-01")  # na fatura de dezembro
+    _tx(db, A, "2026-12-02", "-8", competence_month="2027-01-01")
+    _tx(db, A, "2026-12-03", "-5")  # cartão, ainda sem fatura
+    _tx(db, A, "2026-12-04", "-900", internal_kind="bill_payment", internal_source="auto")
+    assert 'id="total">R$ 13,00<' in client.get("/gastos").text
+    inicio = client.get("/inicio").text
+    assert re.search(r'Compras de dezembro</a> <span class="valor">R\$ 13,00<', inicio)

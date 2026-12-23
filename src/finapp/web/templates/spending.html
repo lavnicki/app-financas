@@ -32,7 +32,7 @@
   </svg>
   <p class="legenda"><span class="chave agora">{{ mes | mes_nome }}{{ ate }} <b>{{ curva.soma_agora | brl }}</b></span>
     <span class="chave antes">{{ antes | mes_nome }}{{ ate }} <b>{{ curva.soma_antes | brl }}</b></span></p>
-  <p class="nota">Pela data da compra. O total do mês usa o vencimento da fatura e pode ser diferente.</p>
+  {% if depois_de_hoje %}<p class="nota">Mais {{ depois_de_hoje | brl }} com data depois de hoje.</p>{% endif %}
 </section>
 {% endif %}
 <section class="painel">
