@@ -20,9 +20,11 @@ from finapp.config import Settings
 from finapp.db import close_pool, init_pool, system_session, user_session
 from finapp.db.migrate import MIGRATIONS_DIR, apply
 from finapp.db.repos import accounts, connections, users
+from finapp.rules.networth import net_worth
 from finapp.web import deps
 from finapp.web import format as fmt
 from finapp.web.routes import home
+from finapp.web.routes.installments import por_cartao
 
 NOW = datetime(2026, 12, 17, 12, tzinfo=UTC)
 ADMIN = os.environ.get("FINAPP_DB_URL", "postgresql://finapp:finapp@localhost:5433/finapp")
@@ -142,6 +144,115 @@ def test_cartao_desconta_o_balance_e_pagamento_antecipado_nao_duplica(mundo: Mun
     mundo.conta("cc", "checking", "Corrente", "800.00")  # pagamento antecipado de 200
     mundo.conta("cartao", "credit_card", "Cartão", "100.00")
     mundo.ver("R$ 700,00", "próxima fatura", nao=("em aberto",))
+
+
+def _resumo(mundo: Mundo) -> str:
+    html = " ".join(mundo.ver().split())
+    return html[
+        html.index('<section class="destaque saldo">') : html.index('<div class="colunas">')
+    ]
+
+
+def _parcelas(mundo: Mundo, conta: uuid.UUID, valor: int, **campos: Any) -> None:
+    dados = {"date": date(2026, 12, 5), "status": "pending", "merchant_norm": "LOJA"} | campos
+    ins = "insert into transactions (user_id, account_id, provider_tx_id, amount, {}) values ({})"
+    cols = sql.SQL(", ").join(map(sql.Identifier, dados))
+    marcas = sql.SQL(", ").join([sql.Placeholder()] * (len(dados) + 4))
+    args = (mundo.user, conta, uuid.uuid4().hex, valor, *dados.values())
+    mundo.db(lambda c: c.execute(sql.SQL(ins).format(cols, marcas), args))
+
+
+def test_sobra_depois_da_fatura_listada_e_o_que_fica_para_depois(mundo: Mundo) -> None:
+    mundo.conta("cc", "checking", "Corrente", "5000.00")
+    cartao = mundo.conta("cartao", "credit_card", "Cartão", "14000.00")
+    bill = (date(2026, 12, 28), date(2027, 1, 10), D("3200.00"))
+    mundo.db(lambda c: accounts.upsert_bill(c, cartao, "f1", *bill))
+    html = _resumo(mundo)
+    assert '<h2>Sobra depois da fatura</h2> <p class="numero">R$ 1.800,00</p>' in html
+    assert "Fatura Cartão<small>vence 10/01</small>" in html
+    assert "estimada" not in html
+    for valor in ("R$ 5.000,00", "-R$ 3.200,00", "-R$ 10.800,00", "R$ -9.000,00"):
+        assert f">{valor}</dd>" in html
+    assert 'href="/parcelas"' in html
+
+
+def test_fatura_estimada_desconta_as_parcelas_seguintes(mundo: Mundo) -> None:
+    cartao = mundo.conta("cartao", "credit_card", "Cartão", "1000.00")
+    _parcelas(mundo, cartao, -100, installment_no=1, installment_total=7)
+    html = _resumo(mundo)
+    assert '<p class="numero">R$ 600,00</p>' in html  # 1.000 na conta - 400 da fatura
+    assert "Fatura Cartão<small>estimada</small>" in html
+    assert ">-R$ 600,00</dd>" in html  # seis parcelas depois da próxima
+
+
+def test_fatura_paga_no_cartao_sai_e_o_debito_na_conta_nao_basta(mundo: Mundo) -> None:
+    cartao = mundo.conta("cartao", "credit_card", "Cartão", "500.00")
+    outro = mundo.conta("cartao2", "credit_card", "Outro", "500.00")
+    bill = (date(2026, 12, 5), date(2026, 12, 20), D("300.00"))
+    for c in (cartao, outro):
+        mundo.db(lambda conn, c=c: accounts.upsert_bill(conn, c, f"f-{c}", *bill))
+    corrente = mundo.conta("cc", "checking", "Corrente", "1000.00")
+    pago = {"internal_kind": "bill_payment", "internal_source": "auto", "date": date(2026, 12, 15)}
+    _parcelas(mundo, corrente, -300, **pago, status="posted")
+    _parcelas(mundo, cartao, 300, **pago)  # no cartão, ainda pendente
+    assert _resumo(mundo).count("<small>vence 20/12</small>") == 2
+    mundo.db(lambda c: c.execute("update transactions set status = 'posted'"))
+    html = _resumo(mundo)  # a seguinte leva o que resta: 500, estimada
+    assert '<p class="numero">R$ 200,00</p>' in html
+    assert "Fatura Cartão<small>estimada</small>" in html
+    assert "Fatura Outro<small>vence 20/12</small>" in html
+
+
+def test_pagamento_antigo_da_vencida_nao_se_perde(mundo: Mundo) -> None:
+    cartao = mundo.conta("cartao", "credit_card", "Cartão", "500.00")
+    for f, due in (("f1", date(2026, 9, 5)), ("f2", date(2026, 12, 20))):  # sem out e nov
+        bill = (None, due, D("300.00"))
+        mundo.db(lambda c, f=f, b=bill: accounts.upsert_bill(c, cartao, f, *b))
+    pago = {"internal_kind": "bill_payment", "internal_source": "auto", "status": "posted"}
+    _parcelas(mundo, cartao, 300, **pago, date=date(2026, 9, 4))
+    assert "Fatura Cartão<small>vence 20/12</small>" in _resumo(mundo)
+    _parcelas(mundo, cartao, 300, **pago, date=date(2026, 12, 17))
+    assert "Fatura Cartão<small>estimada</small>" in _resumo(mundo)
+
+
+def test_linhas_de_valor_zero_nao_aparecem(mundo: Mundo) -> None:
+    mundo.conta("cartao", "credit_card", "Cartão", "300.00")
+    html = _resumo(mundo)  # toda a dívida na próxima fatura: o saldo líquido continua à vista
+    assert "Saldo líquido<small>com toda a dívida</small></dt><dd>R$ 700,00</dd>" in html
+    assert "Faturas seguintes" not in html
+    mundo.conta("cc", "checking", "Corrente", "300.00")
+    assert "Saldo líquido" not in _resumo(mundo)
+    mundo.conta("cc", "checking", "Corrente", "0.00")
+    html = _resumo(mundo)
+    assert '<p class="numero">R$ -300,00</p>' in html
+    assert "Tenho nas contas" not in html
+
+
+def test_sem_divida_em_cartao_o_destaque_e_o_que_tenho(mundo: Mundo) -> None:
+    mundo.conta("cc", "checking", "Corrente", "0.00")
+    mundo.conta("cartao", "credit_card", "Cartão", "-100.00")  # saldo credor
+    html = _resumo(mundo)
+    assert '<h2>Tenho nas contas</h2> <p class="numero">R$ 100,00</p>' in html
+    assert "Saldo líquido" not in html
+    assert "Fatura" not in html
+    casa = mundo.conta("fin", "loan", "Casa", None)
+    mundo.emprestimo(casa, "L1", "400.00")
+    assert ">-R$ 400,00</dd>" in _resumo(mundo)
+
+
+def test_sobra_menos_o_resto_e_sempre_o_saldo_liquido(mundo: Mundo) -> None:
+    mundo.conta("cc", "checking", "Corrente", "-50.00")
+    mundo.emprestimo(mundo.conta("fin", "loan", "Casa", None), "L1", "400.00")
+    a = mundo.conta("c0", "credit_card", "Cartão", "900.00")
+    for pid, v in (("c1", "-20.00"), ("c2", None), ("c3", "300.00")):
+        mundo.conta(pid, "credit_card", pid, v)
+    bill = (date(2026, 12, 28), date(2027, 1, 10), D("250.00"))
+    mundo.db(lambda c: accounts.upsert_bill(c, a, "f1", *bill))
+    contas, loans = mundo.db(accounts.list_accounts), mundo.db(accounts.list_loans)
+    nw = net_worth(home.build_items(contas, loans)[0], NOW)
+    r = home.resumo(contas, mundo.db(lambda c: por_cartao(c, NOW.date())), nw)
+    assert (r["tenho"], r["sobra"], r["seguintes"]) == (D(-30), D(-580), D(650))
+    assert r["sobra"] - r["seguintes"] - r["financiamentos"] == nw.total == D(-1630)
 
 
 def test_cartao_com_balance_nulo_e_parcial_ate_o_saldo_chegar(mundo: Mundo) -> None:

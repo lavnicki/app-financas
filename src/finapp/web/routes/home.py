@@ -1,4 +1,4 @@
-"""Tela Início: saldo líquido e contas (R14, A-T16)."""
+"""Tela Início: o que sobra depois da fatura, saldo líquido e contas (R14, A-T16, A-T34c)."""
 
 from __future__ import annotations
 
@@ -6,16 +6,19 @@ from collections import Counter
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Annotated, Any
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 
 from finapp.db.repos import accounts, connections, transactions
 from finapp.rules import spending
-from finapp.rules.networth import NetWorthItem, is_stale, net_worth
+from finapp.rules.commitments import Commitment, NextBill, bill_amount
+from finapp.rules.networth import NetWorth, NetWorthItem, is_stale, net_worth
 from finapp.web import format as fmt
 from finapp.web import graficos
 from finapp.web.deps import db_session, templates
+from finapp.web.routes.installments import por_cartao, rotulos
 from finapp.web.routes.spending import to_spend
 
 router = APIRouter()
@@ -70,15 +73,35 @@ def build_items(
     return itens, linhas
 
 
-def tem_e_deve(itens: list[NetWorthItem]) -> tuple[Decimal, Decimal]:
-    """O que entra na soma como saldo a favor e como dívida; `tem - deve` é o saldo líquido."""
-    partes = [
-        i.amount if i.kind == "checking" else -i.amount
-        for i in itens
-        if i.amount is not None and i.missing_since is None
-    ]
-    zero = Decimal(0)
-    return sum((p for p in partes if p > 0), zero), -sum((p for p in partes if p < 0), zero)
+def resumo(
+    contas: list[accounts.AccountView],
+    cartoes: dict[UUID, tuple[NextBill, list[Commitment]]],
+    nw: NetWorth,
+) -> dict[str, Any]:
+    """O destaque: quanto sobra depois da próxima fatura de cada cartão (R14, A-T34c).
+    `sobra - seguintes - financiamentos` é sempre o saldo líquido."""
+    tenho, seguintes, soma = nw.by_kind["checking"], Decimal(0), Decimal(0)
+    faturas: list[dict[str, Any]] = []
+    nomes = rotulos(contas)
+    for c in contas:
+        if c.id not in cartoes or c.balance is None:
+            continue
+        proxima, compras = cartoes[c.id]
+        valor, estimada = bill_amount(c.balance, proxima, compras)
+        tenho += max(-c.balance, Decimal(0))
+        seguintes += max(c.balance, Decimal(0)) - valor
+        soma += valor
+        if c.balance > 0:
+            faturas.append(
+                {"nome": nomes[c.id], "due": proxima.due, "valor": valor, "est": estimada}
+            )
+    return {
+        "tenho": tenho,
+        "faturas": faturas,
+        "sobra": tenho - soma,
+        "seguintes": seguintes,
+        "financiamentos": -nw.by_kind["loan"],
+    }
 
 
 @router.get("/inicio", response_class=HTMLResponse)
@@ -96,7 +119,6 @@ def inicio(request: Request, conn: Annotated[Any, Depends(db_session)]) -> HTMLR
         linha["proxima"] = (
             accounts.next_bill(conn, c.id, now.astimezone(fmt.FUSO).date()) if cartao else None
         )
-    tem, deve = tem_e_deve(itens)
     hoje = now.astimezone(fmt.FUSO).date()
     dias = spending.by_day([to_spend(t) for t in transactions.list_by_date(conn, hoje)], hoje)
     ctx = {
@@ -104,9 +126,7 @@ def inicio(request: Request, conn: Annotated[Any, Depends(db_session)]) -> HTMLR
         "stale": stale,
         "linhas": linhas,
         "com_erro": com_erro,
-        "tem": tem,
-        "deve": deve,
-        "parte_tem": graficos.parte(tem, tem + deve),
+        "resumo": resumo(contas, por_cartao(conn, hoje), nw),
         "hoje": hoje,
         "gasto_mes": sum(dias, Decimal(0)),
         "barras": graficos.barras(dias, hoje.day),

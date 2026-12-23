@@ -5,13 +5,10 @@ from __future__ import annotations
 import re
 from datetime import UTC, datetime
 from decimal import Decimal as D
-from typing import Any
 
 import pytest
 
-from finapp.rules.networth import NetWorthItem, net_worth
 from finapp.web import graficos, main
-from finapp.web.routes.home import tem_e_deve
 
 NOW = datetime(2026, 12, 23, tzinfo=UTC)
 
@@ -34,30 +31,6 @@ def test_barras_proporcionais_dentro_da_area_e_com_o_dia_de_hoje() -> None:
 def test_barras_de_mes_sem_gasto_e_de_lista_vazia() -> None:
     assert {b.altura for b in graficos.barras([D(0)] * 31)} == {graficos.MINIMO}
     assert graficos.barras([]) == []
-
-
-def test_tem_menos_deve_e_o_saldo_liquido() -> None:
-    def item(kind: Any, amount: str | None, missing: datetime | None = None) -> NetWorthItem:
-        return NetWorthItem(
-            kind=kind,
-            amount=None if amount is None else D(amount),
-            last_success_at=NOW,
-            error_since=None,
-            missing_since=missing,
-        )
-
-    itens = [
-        item("checking", "1000"),
-        item("checking", "-50"),  # cheque especial é dívida
-        item("credit_card", "300"),
-        item("credit_card", "-20"),  # cartão com crédito a favor
-        item("loan", "400"),
-        item("loan", None),
-        item("checking", "999", NOW),
-    ]
-    tem, deve = tem_e_deve(itens)
-    assert (tem, deve) == (D(1020), D(750))
-    assert tem - deve == net_worth(itens, NOW).total
 
 
 def test_curvas_na_mesma_escala_e_com_eixo_de_31_dias() -> None:
