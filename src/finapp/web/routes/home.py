@@ -10,10 +10,13 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 
-from finapp.db.repos import accounts, connections
+from finapp.db.repos import accounts, connections, transactions
+from finapp.rules import spending
 from finapp.rules.networth import NetWorthItem, is_stale, net_worth
 from finapp.web import format as fmt
+from finapp.web import graficos
 from finapp.web.deps import db_session, templates
+from finapp.web.routes.spending import to_spend
 
 router = APIRouter()
 LOAN_PREFIX = "loan:"  # conta sintética criada para um empréstimo sem conta (A-T13)
@@ -58,6 +61,17 @@ def build_items(
     return itens, linhas
 
 
+def tem_e_deve(itens: list[NetWorthItem]) -> tuple[Decimal, Decimal]:
+    """O que entra na soma como saldo a favor e como dívida; `tem - deve` é o saldo líquido."""
+    partes = [
+        i.amount if i.kind == "checking" else -i.amount
+        for i in itens
+        if i.amount is not None and i.missing_since is None
+    ]
+    zero = Decimal(0)
+    return sum((p for p in partes if p > 0), zero), -sum((p for p in partes if p < 0), zero)
+
+
 @router.get("/inicio", response_class=HTMLResponse)
 def inicio(request: Request, conn: Annotated[Any, Depends(db_session)]) -> HTMLResponse:
     now = _now()
@@ -73,5 +87,19 @@ def inicio(request: Request, conn: Annotated[Any, Depends(db_session)]) -> HTMLR
         linha["proxima"] = (
             accounts.next_bill(conn, c.id, now.astimezone(fmt.FUSO).date()) if cartao else None
         )
-    ctx = {"nw": nw, "stale": stale, "linhas": linhas, "com_erro": com_erro, "brl": fmt.brl}
+    tem, deve = tem_e_deve(itens)
+    hoje = now.astimezone(fmt.FUSO).date()
+    dias = spending.by_day([to_spend(t) for t in transactions.list_by_date(conn, hoje)], hoje)
+    ctx = {
+        "nw": nw,
+        "stale": stale,
+        "linhas": linhas,
+        "com_erro": com_erro,
+        "tem": tem,
+        "deve": deve,
+        "parte_tem": graficos.parte(tem, tem + deve),
+        "hoje": hoje,
+        "gasto_mes": sum(dias, Decimal(0)),
+        "barras": graficos.barras(dias, hoje.day),
+    }
     return templates.TemplateResponse(request, "home.html", ctx)

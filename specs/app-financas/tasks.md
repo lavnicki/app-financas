@@ -552,7 +552,11 @@ A-T4 → A-T30;  A-T13d + A-T15b + A-T16 + A-T30 → A-T29
   - files: criar `src/finapp/web/static/tema.js`, `tests/web/test_tema.py`; editar `src/finapp/web/static/app.css`, `src/finapp/web/templates/base.html`
   - inputs/outputs: tokens dos dois temas e ajustes do Pico no `app.css`; menu com ícones (barra no rodapé no celular); botão que alterna `data-theme` entre `dark` e `light`, com o nome do tema de destino
   - done when: sem escolha gravada (ou com valor inválido, ou sem `localStorage`), vale o escuro; o botão alterna, grava e atualiza o rótulo; as duas paletas definem as mesmas variáveis — test: `pytest tests/web/test_tema.py tests/web/test_health.py -q`
-- [ ] **A-T32b Visual D: Início** — covers [R14, NF22] — tier: standard — (depends on A-T32a) — barra do que tem × deve, gastos por dia do mês e contas em lista
+- [ ] **A-T32b Visual D: Início** — covers [R14, NF22] — tier: standard — (depends on A-T32a)
+  - files: criar `src/finapp/web/graficos.py`, `tests/web/test_graficos.py`; editar `src/finapp/rules/spending.py` (`by_day`), `src/finapp/db/repos/transactions.py` (`list_by_date`), `src/finapp/web/routes/home.py`, `src/finapp/web/routes/spending.py` (`_spend` → `to_spend`), `src/finapp/web/templates/home.html`, `src/finapp/web/static/app.css` e testes
+  - inputs/outputs: barra do que tem × deve (`tem - deve` = saldo líquido); compras do mês corrente por dia, em SVG gerado no servidor; contas em lista, com a dívida em sinal negativo
+  - decisão: os gráficos por dia usam a **data da compra**, não a competência (a do cartão é o mês do vencimento da fatura e juntaria as compras no dia 1). A soma pode diferir do total por categoria, e o rótulo diz "Compras de <mês>"
+  - done when: `by_day` ignora internas, estornos e removidas e cobre meses de 28 a 31 dias; Início sem nenhuma conta abre sem erro — test: `pytest tests/rules/test_spending.py tests/web/test_graficos.py tests/web/test_home.py tests/db/test_repos_transactions.py -q`
 - [ ] **A-T32c Visual D: Gastos** — covers [R13, NF22] — tier: standard — (depends on A-T32a) — setas de mês, linha acumulada × mês anterior e barras por categoria
 - [ ] **A-T32d Visual D: Conexões e Categorias** — covers [R1, R5, R6, NF22] — tier: standard — (depends on A-T32a) — mapa bancos → Pluggy → finapp e Categorias sem tabela larga no celular
 
