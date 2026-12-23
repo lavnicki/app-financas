@@ -4,19 +4,21 @@
 {% set tipos = {"checking": "Conta corrente", "credit_card": "Cartão", "loan": "Financiamento"} %}
 {% set icones = {"checking": "M3 10l9-6 9 6M5 10v8M10 10v8M14 10v8M19 10v8M3 20h18", "credit_card": "M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18M7 15h3", "loan": "M4 11l8-7 8 7v9H4zM10 20v-6h4v6"} %}
 {% macro conta(l) %}
+{# empréstimo sem conta no provedor não tem `balance_at`: vale a última sincronização #}
+{% set data = l.c.balance_at or l.c.last_success_at %}
 <details class="conta">
   <summary>
     <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="{{ icones[l.tipo] }}"/></svg>
     <span class="nome"><b>{{ l.nome }}</b>
       <small>{{ tipos[l.tipo] }}{% if l.proxima %} · vence {{ l.proxima.due_date.strftime("%d/%m") }}{% endif %}</small>
-      {% if l.c.balance_at and not l.ausente %}<small>atualizado {{ (l.c.balance_at | datahora_br)[:5] }} {{ (l.c.balance_at | datahora_br)[11:] }}</small>{% endif %}</span>
+      {% if data and not l.ausente %}<small>atualizado {{ data | quando }}</small>{% endif %}</span>
     {% if l.ausente %}<span class="negativo">não listada desde {{ l.ausente | data_br }}</span>
     {% elif l.valor is none or l.tipo == "checking" %}<span class="valor{% if l.valor is not none and l.valor < 0 %} negativo{% endif %}">{{ l.valor | brl }}</span>
     {% else %}<span class="valor{% if l.valor > 0 %} negativo{% endif %}">{{ (-l.valor) | brl_sinal }}</span>{% endif %}
   </summary>
   <small>{% if l.c.institution %}conexão: {{ l.c.institution }}<br>{% endif %}
     {% if l.proxima %}próxima fatura: vence em {{ l.proxima.due_date.strftime("%d/%m/%Y") }}, {{ l.proxima.total_amount | brl }}<br>{% endif %}
-    {% if l.c.balance_at and not l.ausente %}atualizado em {{ l.c.balance_at | datahora_br }} · {% endif %}{% if l.c.history_from %}dados desde {{ l.c.history_from.strftime("%d/%m/%Y") }}{% else %}sem lançamentos{% endif %}</small>
+    {% if data and not l.ausente %}atualizado em {{ data | datahora_br }} · {% endif %}{% if l.c.history_from %}dados desde {{ l.c.history_from.strftime("%d/%m/%Y") }}{% else %}sem lançamentos{% endif %}</small>
 </details>
 {% endmacro %}
 <h1 class="so-leitor">Início</h1>

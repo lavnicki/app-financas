@@ -179,10 +179,22 @@ def test_conta_mostra_a_data_na_linha_e_o_resto_ao_abrir(mundo: Mundo) -> None:
     conta = html.split('<details class="conta">')[1].split("</details>")[0]
     linha, detalhes = conta.split("</summary>")
     dia = fmt.datahora_br(NOW)
-    assert f"atualizado {dia[:5]} {dia[11:]}" in linha  # R14: a data fica à vista
+    assert f"atualizado {fmt.quando(NOW)}" in linha  # R14: a data fica à vista
     for texto in (f"atualizado em {dia}", "conexão: Banco Exemplo", "sem lançamentos"):
         assert texto in detalhes
         assert texto not in linha
+
+
+def test_emprestimo_sem_conta_mostra_a_data_da_sincronizacao(mundo: Mundo) -> None:
+    pid = "loan:34ce7dc0-ba1e-4f62-8e06-6961718c061f"  # como a sincronização grava: sem data
+    up = accounts.upsert_account
+    conta = mundo.db(lambda c: up(c, mundo.c, pid, "loan", None, None, None, None).id)
+    mundo.emprestimo(conta, "L1", "400.00")
+    linhas = mundo.ver().split('<details class="conta">')[1:]
+    linha, detalhes = next(x for x in linhas if "final 061f" in x).split("</summary>")
+    sincronizado = NOW - timedelta(hours=1)
+    assert f"atualizado {fmt.quando(sincronizado)}" in linha
+    assert f"atualizado em {fmt.datahora_br(sincronizado)}" in detalhes
 
 
 def test_conta_real_de_financiamento_sem_emprestimo_e_parcial(mundo: Mundo) -> None:

@@ -56,6 +56,12 @@ def datahora_br(valor: datetime) -> str:
     return local(valor).strftime("%d/%m/%Y %H:%M")
 
 
+def quando(valor: datetime) -> str:
+    """Data curta com hora; o ano só aparece quando não é o corrente."""
+    dia = local(valor)
+    return dia.strftime("%d/%m %H:%M" if dia.year == hoje().year else "%d/%m/%Y %H:%M")
+
+
 MESES = (
     "janeiro", "fevereiro", "março", "abril", "maio", "junho",
     "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",

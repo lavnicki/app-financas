@@ -30,6 +30,7 @@ _env.filters.update(
     data_br=fmt.data_br,
     datahora_br=fmt.datahora_br,
     mes_nome=fmt.mes_nome,
+    quando=fmt.quando,
 )
 
 
