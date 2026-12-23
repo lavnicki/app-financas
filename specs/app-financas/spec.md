@@ -131,8 +131,9 @@ Como dono, quero ver quanto gastei por categoria em cada mês para entender para
 
 **R14 — Visão consolidada**
 Como dono, quero um número que diga "quanto eu tenho de verdade" e o detalhe por conta.
-- **Dado** minhas contas sincronizadas, **quando** abro a tela principal, **então** vejo o **saldo líquido** (contas − faturas em aberto − saldo devedor de financiamentos) e, abaixo, cada conta corrente, cartão e financiamento com seu valor e a data da última atualização.
-- **Dado** que devo no cartão parcelas que só vencem em faturas futuras, **quando** abro a tela principal, **então** o número em destaque é **quanto sobra depois da próxima fatura** (contas − próxima fatura de cada cartão); o que fica para as faturas seguintes, os financiamentos e o saldo líquido com toda a dívida aparecem abaixo, separados (decisão do dono, 2026-12-23). Quando o valor da próxima fatura ainda não veio do banco, ele é estimado e a tela diz isso.
+- **Dado** minhas contas sincronizadas, **quando** abro a tela principal, **então** vejo um número em destaque, o **saldo líquido** (contas − faturas em aberto − saldo devedor de financiamentos) e, abaixo, cada conta corrente, cartão e financiamento com seu valor e a data da última atualização.
+- **Dado** que devo no cartão, **quando** abro a tela principal, **então** o destaque é **quanto sobra depois da próxima fatura** (contas − próxima fatura de cada cartão); o que fica para as faturas seguintes, os financiamentos e o saldo líquido com toda a dívida aparecem abaixo dele, separados (decisão do dono, 2026-12-23). Quando o valor da próxima fatura ainda não veio do banco, ele é estimado e a tela diz isso.
+- **Dado** que não devo nada em cartão, **quando** abro a tela principal, **então** o destaque é quanto tenho nas contas, e o saldo líquido só aparece à parte se houver financiamento.
 - **Dado** uma conta desatualizada (R5), **quando** vejo o saldo líquido, **então** há um aviso de que ele inclui dado desatualizado.
 
 > Nota: R14 faz parte da E1 (núcleo), apesar da numeração.
