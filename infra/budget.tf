@@ -1,11 +1,11 @@
-# NF23: US$ 1/month (USD billing account), emails at 50/90/100% and a 100% forecast. It lives on the
+# NF23: R$ 6/month, about US$ 1 (BRL billing account), emails at 50/90/100% and a 100% forecast. It lives on the
 # billing account, outside tf-apply's project roles: empty billing_account_id = by hand (README).
 
 resource "google_billing_budget" "this" {
   count = var.billing_account_id == "" ? 0 : 1
 
   billing_account = var.billing_account_id
-  display_name    = "finapp (US$ 1/month)"
+  display_name    = "finapp R$6 (~US$1)"
 
   budget_filter {
     projects = ["projects/${data.google_project.this.number}"]
@@ -13,8 +13,8 @@ resource "google_billing_budget" "this" {
 
   amount {
     specified_amount {
-      currency_code = "USD"
-      units         = "1"
+      currency_code = "BRL"
+      units         = "6"
     }
   }
 
