@@ -1,0 +1,111 @@
+"""Parcelas a pagar (A-T34a; R12): calendário por fatura, sem depender da `date`."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal as D
+
+import pytest
+
+from finapp.rules.commitments import (
+    Commitment,
+    Parcel,
+    add_months,
+    bill_months,
+    by_month,
+    commitments,
+)
+
+NOV, DEZ, JAN, FEV = date(2026, 11, 1), date(2026, 12, 1), date(2027, 1, 1), date(2027, 2, 1)
+HOJE = date(2026, 12, 23)
+
+
+def p(no: int, dia: date, due: date | None = None, total: int = 10, valor: str = "100") -> Parcel:
+    return Parcel("LOJA", dia, D(valor), no, total, due)
+
+
+def _c(no: int, mes: date, total: int = 10, valor: str = "100") -> Commitment:
+    return Commitment("LOJA", D(valor), no, total, mes)
+
+
+@pytest.mark.parametrize(
+    ("vencimentos", "esperado"),
+    [
+        ([date(2026, 12, 10), date(2027, 1, 10)], (JAN, FEV)),  # a de janeiro já fechou
+        ([date(2026, 12, 23)], (DEZ, JAN)),  # vence hoje
+        ([date(2026, 11, 10), date(2026, 12, 10)], (JAN, JAN)),  # repete o dia 10
+        ([date(2026, 11, 28)], (DEZ, DEZ)),  # o dia 28 ainda não chegou
+        ([], (JAN, JAN)),
+    ],
+)
+def test_meses_da_proxima_fatura(vencimentos: list[date], esperado: tuple[date, date]) -> None:
+    assert bill_months(vencimentos, HOJE) == esperado
+
+
+def test_vencimento_no_dia_31_num_mes_curto() -> None:
+    assert bill_months([date(2027, 1, 31)], date(2027, 2, 28)) == (FEV, FEV)
+
+
+def test_parcela_na_proxima_fatura_conta_e_na_vencida_nao() -> None:
+    [c] = commitments([p(3, date(2026, 12, 5), date(2027, 1, 10))], JAN, FEV)
+    assert (c, c.left, c.due) == (_c(3, JAN), 8, D(800))
+    assert c.last_month == date(2027, 8, 1)
+    [c] = commitments([p(3, date(2026, 11, 5), date(2026, 12, 10))], JAN, JAN)
+    assert (c, c.left) == (_c(4, JAN), 7)
+
+
+@pytest.mark.parametrize("repetida", [True, False])
+def test_futuras_listadas_pelo_banco_nao_mudam_o_resultado(repetida: bool) -> None:
+    compra = date(2026, 9, 20)
+    datas = [compra if repetida else add_months(compra, n - 1).replace(day=20) for n in range(11)]
+    lista = [p(3, datas[3], date(2026, 12, 10))] + [p(n, datas[n]) for n in range(4, 11)]
+    assert commitments(lista, JAN, JAN) == [_c(4, JAN)]
+    assert commitments(lista[:1], JAN, JAN) == [_c(4, JAN)]
+
+
+def test_compra_nova_sem_fatura_comeca_na_fatura_aberta() -> None:
+    assert commitments([p(1, HOJE, total=3)], JAN, FEV) == [_c(1, FEV, total=3)]
+
+
+def test_terminada_e_parada_ficam_fora() -> None:
+    terminada = p(10, date(2026, 11, 5), date(2026, 12, 10))
+    parada = p(2, date(2026, 9, 5), date(2026, 11, 10))  # a 3ª já deveria estar em dezembro
+    assert commitments([terminada], JAN, JAN) == commitments([parada], JAN, JAN) == []
+    futura = p(10, date(2027, 5, 5))  # listada ou não, a compra parada fica fora
+    assert commitments([parada, futura], JAN, JAN) == []
+
+
+def test_centavos_numa_parcela_nao_duplicam_a_compra() -> None:
+    lista = [
+        p(1, date(2026, 11, 5), date(2026, 12, 10), total=3, valor="33.34"),
+        p(2, date(2026, 12, 5), total=3, valor="33.33"),
+    ]
+    assert commitments(lista, JAN, JAN) == [_c(2, JAN, total=3, valor="33.34")]
+
+
+def test_valor_projetado_nao_depende_das_pendentes_listadas() -> None:
+    lancada = p(3, date(2026, 11, 5), date(2026, 12, 10))
+    pendente = p(4, date(2026, 12, 5), valor="99.99")
+    so_ela, com_pendente = ([lancada], [lancada, pendente])
+    [c] = commitments(com_pendente, JAN, JAN)
+    assert commitments(so_ela, JAN, JAN) == [c]
+    assert (c.due, by_month([c])[JAN]) == (D(700), D(100))
+
+
+def test_compras_iguais_no_mesmo_dia_contam_duas_vezes() -> None:
+    due = date(2026, 12, 10)
+    lista = [p(1, date(2026, 11, 5), due)] * 2 + [p(2, date(2026, 12, 5))] * 2
+    assert commitments(lista, JAN, JAN) == [_c(2, JAN)] * 2
+
+
+def test_compras_de_meses_ou_valores_diferentes_nao_se_juntam() -> None:
+    a, b = p(1, date(2026, 11, 5), date(2026, 12, 10)), p(3, date(2026, 11, 6), date(2026, 12, 10))
+    caro = p(2, date(2026, 12, 5), valor="250")
+    achadas = commitments([a, b, caro], JAN, JAN)
+    assert {(c.next_no, c.amount) for c in achadas} == {(2, D(100)), (4, D(100)), (2, D(250))}
+
+
+def test_soma_por_mes_na_virada_do_ano_sem_pular_mes() -> None:
+    compras = [_c(9, NOV), _c(1, FEV, total=1, valor="30")]
+    assert by_month(compras) == {NOV: D(100), DEZ: D(100), JAN: D(0), FEV: D(30)}
+    assert by_month([]) == {}

@@ -230,6 +230,17 @@ def list_by_date(conn: Connection[Any], month: date) -> list[Transaction]:
         ).fetchall()
 
 
+def list_installments(conn: Connection[Any]) -> list[Transaction]:
+    """Parcelas de compras de cartão ainda ativas, de qualquer mês (A-T34a)."""
+    with conn.cursor(row_factory=class_row(Transaction)) as cur:
+        return cur.execute(
+            "select t.* from transactions t join accounts a on a.id = t.account_id"
+            " where a.kind = 'credit_card' and t.removed_at is null and t.internal_kind is null"
+            " and t.amount < 0 and t.installment_total > 1"
+            " and t.installment_no between 1 and t.installment_total order by t.date, t.id"
+        ).fetchall()
+
+
 def list_by_purchase_key(conn: Connection[Any], key: str) -> list[Transaction]:
     with conn.cursor(row_factory=class_row(Transaction)) as cur:
         return cur.execute(
