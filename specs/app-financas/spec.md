@@ -112,7 +112,7 @@ Como dono, quero que as transações já cheguem categorizadas e que o app apren
 Como dono, quero que pagamento de fatura e transferências entre minhas contas não contem como gasto, para não contar o mesmo dinheiro duas vezes.
 - **Dado** um débito na conta corrente que corresponde ao pagamento de uma fatura de cartão meu, **quando** ele é importado, **então** o app o marca como *movimentação interna* e o tira dos totais de gasto e receita.
 - **Dado** uma saída numa conta minha e uma entrada de mesmo valor em outra conta minha em datas próximas, **quando** ambas são importadas, **então** o app as marca como transferência interna.
-- **Dado** uma transação de conta corrente que o banco classifica como transferência para mim mesmo, **quando** ela é importada, **então** o app a marca como transferência interna, mesmo que a outra conta não esteja conectada (decisão do dono, 2026-12-23).
+- **Dado** uma transação de conta corrente que o banco classifica como transferência para mim mesmo, **quando** ela é importada, **então** o app a marca como transferência interna, mesmo que a outra conta não esteja conectada (decisão do dono, 2026-12-23). Vale também para as já importadas, em qualquer mês, e mesmo que eu tenha corrigido a categoria: a categoria corrigida fica, mas a transação sai dos totais até eu desfazer a marca.
 - **Dado** uma marcação automática errada, **quando** eu a desfaço, **então** a transação volta a contar como gasto/receita e o app não a remarca nas sincronizações seguintes.
 
 **R9 — Compras parceladas, parcela por parcela**
