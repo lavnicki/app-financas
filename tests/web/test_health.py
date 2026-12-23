@@ -34,7 +34,10 @@ def test_health_cabecalhos_e_raiz() -> None:
     r = client.get("/", follow_redirects=False)
     assert (r.status_code, r.headers["location"]) == (303, "/inicio")
     for arquivo in ("pico-2.1.1.min.css", "htmx-2.0.11.min.js"):
-        assert client.get(f"/static/{arquivo}").status_code == 200
+        r = client.get(f"/static/{arquivo}")
+        assert (r.status_code, r.headers["cache-control"]) == (200, "no-cache")
+        novo = client.get(f"/static/{arquivo}", headers={"If-None-Match": r.headers["etag"]})
+        assert novo.status_code == 304
 
 
 def test_nenhuma_rota_termina_em_z() -> None:

@@ -16,6 +16,7 @@
   {% if stale %}<p role="alert"><small><strong>Atenção:</strong> o saldo líquido inclui dado desatualizado.</small></p>{% endif %}
   {% if nw.partial %}<div role="alert"><p>Total parcial; falta:</p><ul>{% for m in nw.missing %}<li>{{ m }}</li>{% endfor %}</ul></div>{% endif %}
 </section>
+<div class="colunas">
 {% if linhas %}
 <section class="painel">
   <h2><a href="/gastos">Compras de {{ hoje | mes_nome }}</a> <span class="valor">{{ gasto_mes | brl }}</span></h2>
@@ -42,4 +43,5 @@
   <p>Nenhuma conta ainda. <a href="/conexoes">Conectar um banco</a>.</p>
   {% endfor %}
 </section>
+</div>
 {% endblock %}

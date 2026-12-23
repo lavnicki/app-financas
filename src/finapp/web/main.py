@@ -52,6 +52,8 @@ async def _security_headers(
         logger.error("erro não tratado: %s", type(exc).__name__)
         response = PlainTextResponse("Erro interno", status_code=500)
     response.headers.update(SECURITY_HEADERS)
+    if request.url.path.startswith("/static/"):  # sem isto, a tela nova sai com o CSS antigo
+        response.headers["Cache-Control"] = "no-cache"  # guarda, mas confere o ETag a cada uso
     if nonce := getattr(request.state, "csp_nonce", None):  # só a página do Pluggy Connect
         response.headers["Content-Security-Policy"] = _csp_conexoes(nonce)
     return response
