@@ -158,6 +158,7 @@ Jinja2 + HTMX, com CSS *classless* responsivo (Pico.css, servido localmente, sem
 Azul quase preto com ciano, da mesma família do site de roadmap do dono, sem copiá-lo. Números em fonte monoespaçada do sistema (sem fonte baixada). As cores ficam em variáveis no `app.css`, que redefine as do Pico; nenhuma cor fixa nos templates. Dívida e erro em coral, sempre com sinal ou texto junto (nunca só a cor).
 
 - **Temas:** escuro (padrão) e claro. O botão do cabeçalho troca e guarda a escolha em `localStorage` (`tema`), só no aparelho. O `tema.js` roda antes da pintura, para a página não piscar. Sem JS, vale o escuro e o botão não aparece.
+- **Botões:** do tamanho do texto e arredondados, nunca blocos da largura da tela.
 - **CSP:** sem `style=` nem `<style>`: larguras de barra vêm de `<progress>` ou de atributos do SVG.
 
 ## Qualidade e testes (gates)
