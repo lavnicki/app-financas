@@ -3,7 +3,7 @@
 {% block content %}
 <h1>Categorias</h1>
 {% if erro %}<p class="aviso" role="alert"><strong>{{ erro }}</strong></p>{% endif %}
-<form method="post" action="/categorias" role="group">
+<form method="post" action="/categorias" class="junto">
   <input type="text" name="name" maxlength="80" required placeholder="Nova categoria" aria-label="Nome da nova categoria">
   <button type="submit">Criar</button>
 </form>
@@ -14,10 +14,10 @@
   <details class="categoria editar">
     <summary><span>{{ c.name }}</span> <span class="acao" aria-hidden="true">Editar</span></summary>
     <div>
-      <form method="post" action="/categorias/{{ c.id }}/renomear" role="group">
+      <form method="post" action="/categorias/{{ c.id }}/renomear" class="junto">
         <input type="text" name="name" value="{{ c.name }}" maxlength="80" required aria-label="Novo nome de {{ c.name }}">
         <button type="submit">Renomear</button></form>
-      <form method="post" action="/categorias/{{ c.id }}/juntar" role="group" hx-boost="true" hx-confirm="Juntar {{ c.name }} na categoria escolhida? As transações e regras dela passam para o destino e ela é arquivada.">
+      <form method="post" action="/categorias/{{ c.id }}/juntar" class="junto" hx-boost="true" hx-confirm="Juntar {{ c.name }} na categoria escolhida? As transações e regras dela passam para o destino e ela é arquivada.">
         <select name="destino" required aria-label="Juntar {{ c.name }} em">
           {% for d in ativas if d.id != c.id %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}
         </select>

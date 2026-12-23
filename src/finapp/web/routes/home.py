@@ -26,6 +26,14 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
+def _nome(c: accounts.AccountView) -> str:
+    """Nome da conta; sem nome, o empréstimo mostra só o fim do id, para se distinguir."""
+    if c.name:
+        return c.name
+    pid = c.provider_account_id
+    return f"Financiamento final {pid[-4:]}" if pid.startswith(LOAN_PREFIX) else pid
+
+
 def build_items(
     contas: list[accounts.AccountView], emprestimos: list[accounts.Loan]
 ) -> tuple[list[NetWorthItem], list[dict[str, Any]]]:
@@ -42,10 +50,11 @@ def build_items(
         itens.append(
             NetWorthItem(kind=kind, amount=valor, name=nome, missing_since=ausente, **dados)
         )
-        linhas.append({"c": c, "nome": nome, "tipo": kind, "valor": valor, "ausente": ausente})
+        linha = {"c": c, "nome": nome, "tipo": kind, "valor": valor, "ausente": ausente}
+        linhas.append(linha | {"zerado": kind == "loan" and valor == 0})
 
     for c in contas:
-        nome = c.name or c.provider_account_id
+        nome = _nome(c)
         real = not c.provider_account_id.startswith(LOAN_PREFIX)
         if c.kind != "loan":
             add(c, c.kind, c.balance, nome)
@@ -54,9 +63,9 @@ def build_items(
     por_conta = Counter(e.account_id for e in atuais)
     for e in atuais:
         if (dona := por_id.get(e.account_id)) is not None:
-            nome = dona.name or dona.provider_account_id  # o mesmo fallback das contas
+            nome = _nome(dona)
             if por_conta[e.account_id] > 1:  # dois empréstimos na conta: o id os distingue
-                nome = f"{nome} ({e.provider_loan_id})"
+                nome = f"{nome} ({e.provider_loan_id[-4:]})"
             add(dona, "loan", e.outstanding, nome)
     return itens, linhas
 

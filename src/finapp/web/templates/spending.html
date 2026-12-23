@@ -21,6 +21,7 @@
   <h2>Total do mês</h2>
   <p class="numero" id="total">{{ total | brl }}</p>
 </section>
+<div class="colunas">
 {% if curva %}
 {% set ate = " até o dia %d"|format(curva.ate) if curva.ate else "" %}
 <section class="painel" id="acumulado">
@@ -46,6 +47,7 @@
   <p>Sem gastos no mês.</p>
   {% endfor %}
 </section>
+</div>
 <section class="painel">
   <h2>Comparar meses</h2>
   <form method="get" action="/gastos" class="comparar">

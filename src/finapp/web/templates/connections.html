@@ -6,7 +6,11 @@
   <script src="/static/connect.js" defer></script>
 {% endblock %}
 {% block content %}
-<h1>Conexões</h1>
+<div class="titulo">
+  <h1>Conexões</h1>
+  <button type="button" id="conectar" data-csp-nonce="{{ nonce }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Conectar banco</button>
+</div>
+<p id="conectar-erro" role="alert" hidden></p>
 {% if conexoes %}
 {% set altura = [conexoes | length * 34, 68] | max %}
 {% set meio = altura / 2 %}
@@ -31,13 +35,11 @@
       <small>{% if c.last_success_at %}atualizado em {{ c.last_success_at | datahora_br }}{% else %}ainda sem atualização{% endif %}</small>
       {% if c.status != "UPDATED" %}<small>status na Pluggy: {{ c.status }}</small>{% endif %}
     </div>
-    <span class="situacao{% if c.last_error %} negativo{% endif %}">{% if c.last_error %}Falha na última atualização{% else %}OK{% endif %}</span>
+    <span class="situacao{% if c.last_error %} falha{% endif %}">{% if c.last_error %}Falha na última atualização{% else %}OK{% endif %}</span>
   </article>
   {% else %}
   <p>Nenhuma conexão ainda.</p>
   {% endfor %}
 </section>
-<p id="conectar-erro" role="alert" hidden></p>
-<button type="button" id="conectar" data-csp-nonce="{{ nonce }}">Conectar banco</button>
 <p class="nota">Dados atualizados 1x por dia pelo provedor.</p>
 {% endblock %}

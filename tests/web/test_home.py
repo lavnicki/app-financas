@@ -21,6 +21,7 @@ from finapp.db import close_pool, init_pool, system_session, user_session
 from finapp.db.migrate import MIGRATIONS_DIR, apply
 from finapp.db.repos import accounts, connections, users
 from finapp.web import deps
+from finapp.web import format as fmt
 from finapp.web.routes import home
 
 NOW = datetime(2026, 12, 17, 12, tzinfo=UTC)
@@ -83,7 +84,7 @@ class Mundo:
 
         return self.db(_f)  # type: ignore[no-any-return]
 
-    def conta(self, pid: str, kind: Any, nome: str, saldo: str | None) -> uuid.UUID:
+    def conta(self, pid: str, kind: Any, nome: str | None, saldo: str | None) -> uuid.UUID:
         up = accounts.upsert_account
         valor = D(saldo) if saldo else None
         return self.db(lambda c: up(c, self.c, pid, kind, nome, valor, None, NOW).id)  # type: ignore[no-any-return]
@@ -156,6 +157,32 @@ def test_emprestimo_em_conta_sintetica_conta_uma_vez(mundo: Mundo) -> None:
     mundo.ver(PARCIAL, "Consignado: valor não informado")
     mundo.emprestimo(sint, "L1", "400.00")
     assert mundo.ver("R$ 600,00", nao=(PARCIAL,)).count("Consignado") == 1  # sem duplicar
+
+
+def test_emprestimo_zerado_fica_recolhido_e_sem_nome_nao_mostra_o_id(mundo: Mundo) -> None:
+    pid = "loan:34ce7dc0-ba1e-4f62-8e06-6961718c061f"
+    sint = mundo.conta(pid, "loan", None, None)
+    mundo.emprestimo(sint, "L1", "0.00")
+    html = mundo.ver("Financiamentos zerados (1)", "Financiamento final 061f", nao=(pid, PARCIAL))
+    assert html.index("Corrente") < html.index('class="zerados"') < html.index("final 061f")
+    mundo.emprestimo(sint, "L1", "400.00")
+    mundo.ver("Financiamento final 061f", "-R$ 400,00", nao=("zerados", pid))
+    mundo.emprestimo(sint, "L1", None)  # desconhecido não é zero: continua à vista
+    mundo.ver(PARCIAL, "Financiamento final 061f: valor não informado", nao=("zerados",))
+
+
+def test_conta_mostra_a_data_na_linha_e_o_resto_ao_abrir(mundo: Mundo) -> None:
+    real = mundo.conta("fin", "loan", "Casa", None)
+    for pid in ("34ce7dc0-aaaa", "365393af-bbbb"):  # dois na mesma conta: só o fim do id
+        mundo.emprestimo(real, pid, "10.00")
+    html = mundo.ver("Casa (aaaa)", "Casa (bbbb)", 'app.css?v=2"', nao=("34ce7dc0", "365393af"))
+    conta = html.split('<details class="conta">')[1].split("</details>")[0]
+    linha, detalhes = conta.split("</summary>")
+    dia = fmt.datahora_br(NOW)
+    assert f"atualizado {dia[:5]} {dia[11:]}" in linha  # R14: a data fica à vista
+    for texto in (f"atualizado em {dia}", "conexão: Banco Exemplo", "sem lançamentos"):
+        assert texto in detalhes
+        assert texto not in linha
 
 
 def test_conta_real_de_financiamento_sem_emprestimo_e_parcial(mundo: Mundo) -> None:
