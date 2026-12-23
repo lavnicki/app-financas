@@ -154,6 +154,12 @@ Saldo atual das contas correntes − recorrentes confirmados ainda não ocorrido
 ## Front-end (ADR-08)
 Jinja2 + HTMX, com CSS *classless* responsivo (Pico.css, servido localmente, sem CDN). Os gráficos usam um único JS leve (Chart.js, servido localmente) só nas telas de gastos e orçamento. Sem `innerHTML` com dado do usuário: o escape do Jinja fica ligado e a CSP é estrita. Telas: **Início** (saldo líquido + contas), **Gastos** (mês, categorias, transações, corrigir), **Orçamento**, **Futuro** (parcelas, financiamento, recorrentes, previsão), **Conexões**, **Categorias**, **Casa** (E3), **Conta** (exportar/excluir).
 
+### Visual (escolhido pelo dono em 2026-12-23, opção D)
+Azul quase preto com ciano, da mesma família do site de roadmap do dono, sem copiá-lo. Números em fonte monoespaçada do sistema (sem fonte baixada). As cores ficam em variáveis no `app.css`, que redefine as do Pico; nenhuma cor fixa nos templates. Dívida e erro em coral, sempre com sinal ou texto junto (nunca só a cor).
+
+- **Temas:** escuro (padrão) e claro. O botão do cabeçalho troca e guarda a escolha em `localStorage` (`tema`), só no aparelho. O `tema.js` roda antes da pintura, para a página não piscar. Sem JS, vale o escuro e o botão não aparece.
+- **CSP:** sem `style=` nem `<style>`: larguras de barra vêm de `<progress>` ou de atributos do SVG.
+
 ## Qualidade e testes (gates)
 | Gate | Como |
 |---|---|
