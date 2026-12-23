@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from decimal import Decimal as D
 from typing import Any
@@ -9,7 +10,7 @@ from typing import Any
 import pytest
 
 from finapp.rules.networth import NetWorthItem, net_worth
-from finapp.web import graficos
+from finapp.web import graficos, main
 from finapp.web.routes.home import tem_e_deve
 
 NOW = datetime(2026, 12, 23, tzinfo=UTC)
@@ -64,3 +65,20 @@ def test_curvas_na_mesma_escala_e_com_eixo_de_31_dias() -> None:
     assert a.split() == ["2.0,59.0", "12.2,40.0"]
     assert (b.split()[0], b.split()[-1]) == ("2.0,78.0", "308.0,2.0")
     assert graficos.curvas([], [D(0)]) == ["", "2.0,78.0"]
+
+
+def _luz(cor: str) -> float:
+    canais = [int(cor[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+    r, g, b = (c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in canais)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+@pytest.mark.parametrize("tema", ["dark", "light"])
+def test_barras_tem_contraste_de_3_para_1_com_o_painel(tema: str) -> None:
+    css = (main.WEB_DIR / "static" / "app.css").read_text(encoding="utf-8")
+    bloco = css.split(f':root[data-theme="{tema}"] {{')[1].split("}")[0]
+    cores = dict(re.findall(r"(--[\w-]+): (#[0-9a-f]{6});", bloco))
+    assert ".barras rect { fill: var(--dia); }" in css
+    for barra in ("--dia", "--destaque"):
+        claro, escuro = sorted((_luz(cores[barra]), _luz(cores["--painel"])), reverse=True)
+        assert (claro + 0.05) / (escuro + 0.05) >= 3

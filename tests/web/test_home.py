@@ -222,6 +222,16 @@ def test_aviso_de_erro_usa_a_data_de_sao_paulo(mundo: Mundo) -> None:
     mundo.ver("falhou em 16/12/2026", nao=("falhou em 17/12/2026",))
 
 
+def test_sem_contas_abre_com_o_link_para_conectar(mundo: Mundo, db_url: str) -> None:
+    mundo.user = uuid.uuid4()  # usuário sem conexões nem contas
+    with psycopg.connect(db_url, autocommit=True) as c:
+        email = f"{mundo.user}@example.com"
+        c.execute("insert into users (id, email) values (%s, %s)", (mundo.user, email))
+    mundo.ver(
+        "Nenhuma conta ainda", '<a href="/conexoes">Conectar um banco</a>', nao=('class="barras"',)
+    )
+
+
 def test_login_acha_o_convidado_sem_diferenca_de_caixa(mundo: Mundo) -> None:
     with system_session() as conn:
         assert users.id_by_email(conn, f"{mundo.user}@example.com".upper()) == mundo.user

@@ -64,6 +64,14 @@ def test_by_day_tem_um_valor_por_dia_do_mes(mes: date, n: int) -> None:
     assert by_day([], mes) == [D(0)] * n
 
 
+def test_by_day_cobre_o_dia_31() -> None:
+    dias = by_day([tx("-7", dia=date(2026, 12, 31))], date(2026, 12, 1))
+    assert (len(dias), dias[30], sum(dias)) == (31, 7, 7)
+    cartao = [tx("-9", dia=date(2027, 1, 31), competence_month=date(2027, 2, 1))]
+    assert by_day(cartao, date(2027, 1, 1))[30] == 9
+    assert sum(by_day(cartao, date(2027, 2, 1))) == 0
+
+
 def test_compare_variacao_e_categoria_ausente() -> None:
     a = [CategoryTotal(MERCADO, D(100), 1), CategoryTotal(LAZER, D(40), 1)]
     b = [CategoryTotal(MERCADO, D(150), 2)]
