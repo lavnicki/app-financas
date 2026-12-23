@@ -20,6 +20,7 @@ from finapp.web.deps import db_session, templates
 from finapp.web.format import mes_de
 
 router = APIRouter()
+PRIMEIRO, ULTIMO = date(1900, 1, 1), date(2099, 12, 1)  # os limites do padrão de `MES`
 MES = Query(pattern=r"^(19|20)\d{2}-(0[1-9]|1[0-2])$")
 
 
@@ -57,7 +58,7 @@ def _curva(conn: Any, month: date, antes: date) -> dict[str, Any] | None:
         spending.by_day([to_spend(t) for t in transactions.list_by_date(conn, m)], m)
         for m in (month, antes)
     )
-    linha_agora, linha_antes = graficos.curvas(agora[:ate], passado)
+    linha_agora, linha_antes = graficos.curvas(agora[:ate], passado[:ate])
     return {
         "ate": ate,
         "agora": linha_agora,
@@ -83,6 +84,7 @@ def gastos(
     antes = (month - timedelta(days=1)).replace(day=1)
     depois = (month + timedelta(days=31)).replace(day=1)
     ctx: dict[str, Any] = {"mes": month, "antes": antes, "depois": depois}
+    ctx |= {"tem_antes": month > PRIMEIRO, "tem_depois": month < ULTIMO}
     ctx |= {"revisar": revisar, "nomes": nomes}
     if revisar == "internas":
         ctx["candidatos"] = [

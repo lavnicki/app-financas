@@ -124,7 +124,10 @@ def test_consultas(conn: psycopg.Connection, conta: uuid.UUID) -> None:
     # Pela data da compra, a parcela com competência em janeiro fica no mês em que foi feita.
     assert {t.id for t in txs.list_by_date(conn, date(2026, 11, 15))} == {nov, parcela}
     assert [t.id for t in txs.list_by_date(conn, date(2026, 12, 31))] == [dez]
-    assert txs.list_by_date(conn, date(2027, 1, 1)) == []
+    virada = txs.upsert_transaction(conn, conta, _tx("t31", date=date(2027, 1, 31))).id
+    txs.set_derived(conn, virada, None, date(2027, 2, 1), None)
+    assert [t.id for t in txs.list_by_date(conn, date(2027, 1, 1))] == [virada]
+    assert txs.list_by_date(conn, date(2027, 2, 1)) == []
     assert [t.id for t in txs.list_by_purchase_key(conn, "compra-x")] == [parcela]
     outro = txs.upsert_transaction(conn, conta, _tx("t4", date=date(2026, 12, 3))).id
     txs.set_derived(conn, outro, "mercado exemplo", None, None)  # outro estabelecimento

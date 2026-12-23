@@ -5,9 +5,9 @@
 {% macro aaaamm(m) %}{{ m.strftime("%Y-%m") }}{% endmacro %}
 {% set extra = "&revisar=internas" if revisar else "" %}
 <div class="meses">
-  <a href="/gastos?mes={{ aaaamm(antes) }}{{ extra }}" aria-label="Mês anterior, {{ antes | mes_nome }}">‹</a>
+  {% if tem_antes %}<a href="/gastos?mes={{ aaaamm(antes) }}{{ extra }}" aria-label="Mês anterior, {{ antes | mes_nome }}">‹</a>{% else %}<span></span>{% endif %}
   <h1>Gastos de {{ "%02d/%d"|format(mes.month, mes.year) }}</h1>
-  <a href="/gastos?mes={{ aaaamm(depois) }}{{ extra }}" aria-label="Próximo mês, {{ depois | mes_nome }}">›</a>
+  {% if tem_depois %}<a href="/gastos?mes={{ aaaamm(depois) }}{{ extra }}" aria-label="Próximo mês, {{ depois | mes_nome }}">›</a>{% else %}<span></span>{% endif %}
 </div>
 <p class="abas"><a href="/gastos?mes={{ aaaamm(mes) }}"{% if not revisar %} aria-current="page"{% endif %}>Por categoria</a>
    <a href="/gastos?revisar=internas&amp;mes={{ aaaamm(mes) }}"{% if revisar %} aria-current="page"{% endif %}>Revisar internas</a></p>
@@ -50,7 +50,7 @@
   <h2>Comparar meses</h2>
   <form method="get" action="/gastos" class="comparar">
     <input type="hidden" name="mes" value="{{ aaaamm(mes) }}">
-    <input type="month" name="comparar" required value="{{ aaaamm(comparar or antes) }}" aria-label="Comparar com">
+    <input type="month" name="comparar" required value="{{ aaaamm(comparar or (antes if tem_antes else depois)) }}" aria-label="Comparar com">
     <button type="submit">Comparar</button>
   </form>
   {% if comparar %}
