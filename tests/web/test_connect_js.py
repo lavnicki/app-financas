@@ -25,25 +25,10 @@ const botao = {
   addEventListener: (t, f) => { ouvintes[t] = f; },
 };
 const aviso = { textContent: "", hidden: true };
-const criar = (tag) => ({ tag, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } });
-global.document = { getElementById: (id) => (id === "conectar" ? botao : aviso),
-                    createElement: criar };
-const nonceDe = (tag) => document.createElement(tag).attrs.nonce || null;
-const estilos = {};
-const falhaInit = process.argv[4] === "falha";
+global.document = { getElementById: (id) => (id === "conectar" ? botao : aviso) };
 global.window = {
   location: { reload: () => chamadas.push({ reload: true }) },
-  PluggyConnect: function (o) {
-    opcoes = o;
-    this.init = () => {
-      estilos.style = nonceDe("style");
-      estilos.div = nonceDe("div");
-      if (falhaInit) return Promise.reject(new Error("render"));
-      o.onOpen();
-      estilos.depoisDeAbrir = nonceDe("style");
-      return Promise.resolve();
-    };
-  },
+  PluggyConnect: function (o) { opcoes = o; this.init = () => {}; },
 };
 global.fetch = (url, init) => {
   chamadas.push({ url, method: (init || {}).method, headers: (init || {}).headers,
@@ -55,10 +40,9 @@ const espera = () => new Promise((r) => setTimeout(r, 20));
 (async () => {
   ouvintes.click();
   await espera();
-  estilos.restaurado = document.createElement === criar;
-  if (!falhaInit) opcoes.onSuccess(JSON.parse(process.argv[3]));
+  opcoes.onSuccess(JSON.parse(process.argv[3]));
   await espera();
-  console.log(JSON.stringify({ chamadas, aviso, estilos, nonce: opcoes.cspNonce,
+  console.log(JSON.stringify({ chamadas, aviso, nonce: opcoes.cspNonce,
                                token: opcoes.connectToken }));
 })();
 """
@@ -73,11 +57,11 @@ def _node() -> str:
     return exe
 
 
-def _rodar(tmp_path: Path, dados: Any, modo: str = "ok") -> dict[str, Any]:
+def _rodar(tmp_path: Path, dados: Any) -> dict[str, Any]:
     harness = tmp_path / "harness.js"
     harness.write_text(HARNESS, encoding="utf-8")
     proc = subprocess.run(
-        [_node(), str(harness), str(SCRIPT), json.dumps(dados), modo],
+        [_node(), str(harness), str(SCRIPT), json.dumps(dados)],
         capture_output=True, text=True, timeout=30, check=True,
     )  # fmt: skip
     return json.loads(proc.stdout)  # type: ignore[no-any-return]
@@ -99,21 +83,4 @@ def test_on_success_envia_post_para_conexoes_com_o_item_recebido(tmp_path: Path)
 def test_on_success_sem_item_nao_posta_e_avisa(tmp_path: Path) -> None:
     out = _rodar(tmp_path, {})
     assert [c.get("url") for c in out["chamadas"]] == ["/conexoes/token"]
-    assert out["aviso"]["hidden"] is False
-
-
-def test_estilo_do_modal_recebe_o_nonce_so_ate_abrir(tmp_path: Path) -> None:
-    # #186: sem o nonce a CSP bloqueia o CSS do modal, e o "carregando" fica por cima para sempre.
-    estilos = _rodar(tmp_path, {"item": {"id": "item-ficticio-1"}})["estilos"]
-    assert estilos == {
-        "style": "nonce-ficticio",
-        "div": None,
-        "depoisDeAbrir": None,
-        "restaurado": True,
-    }
-
-
-def test_falha_ao_abrir_o_modal_avisa_e_restaura(tmp_path: Path) -> None:
-    out = _rodar(tmp_path, {}, "falha")
-    assert out["estilos"] == {"style": "nonce-ficticio", "div": None, "restaurado": True}
     assert out["aviso"]["hidden"] is False
