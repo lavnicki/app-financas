@@ -41,9 +41,10 @@ resource "google_iam_workload_identity_pool_provider" "github" {
 locals {
   pool        = google_iam_workload_identity_pool.github.name
   subject_url = "principal://iam.googleapis.com/${local.pool}/subject"
-  # Default GitHub OIDC subject. If the repository switches to the immutable subject
-  # (repo:<owner>@<owner_id>/<repo>@<repo_id>:...), change this prefix accordingly.
-  sub_prefix = "repo:${var.github_repository}"
+  # Immutable GitHub OIDC subject: repo:<owner>@<owner_id>/<repo>@<repo_id>:...
+  # Check: gh api repos/OWNER/REPO/actions/oidc/customization/sub (sub_claim_prefix).
+  repo_parts = split("/", var.github_repository)
+  sub_prefix = "repo:${local.repo_parts[0]}@${var.github_owner_id}/${local.repo_parts[1]}@${var.github_repository_id}"
   # Only jobs in the prod environment (owner approval): terraform apply and deploy (ADR-10).
   subject_prod = "${local.subject_url}/${local.sub_prefix}:environment:prod"
   # Only jobs in the plan environment (owner approves each PR run): terraform plan (ADR-10).

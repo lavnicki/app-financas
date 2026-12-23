@@ -15,7 +15,7 @@ Pré-requisitos na máquina do dono: `gcloud` logado com a conta do dono, Terraf
 
 - [ ] 1.1 Criar o projeto dedicado e vincular o billing (`gcloud projects create`,
       `gcloud billing projects link`).
-- [ ] 1.2 Budget de US$ 1: pelo padrão, `gcloud billing budgets create` com 50/90/100% e a
+- [ ] 1.2 Budget de R$ 6 (cerca de US$ 1, na moeda da conta): pelo padrão, `gcloud billing budgets create` com 50/90/100% e a
       previsão de 100% (`infra/README.md`, "Budget").
 - [ ] 1.3 OAuth client do IAP à mão no Google Auth Platform: público External, modo teste,
       *test users* = o dono (os convidados entram depois). Guardar o client id para o passo 6.
@@ -64,6 +64,13 @@ Seguir o `infra/README.md`, "Bootstrap", passos 3 a 5:
       para `pluggy-client-id`, `pluggy-client-secret`, `db-url-app`, `db-url-sync`,
       `db-url-migrator`, `db-url-backup` e `resend-api-key`.
 - [ ] 6.2 `terraform apply` completo, ainda local (o Cloud Run recusa secret sem versão).
+
+- [ ] 6.3 Ligar o client OAuth (1.3) ao IAP do `finapp-web`. Sem isso o app responde 502 "Empty Google
+      Account OAuth client ID(s)/secret(s)". O client precisa da redirect URI
+      `https://iap.googleapis.com/v1/oauth/clientIds/<client id>:handleRedirect`. O dono envia
+      `accessSettings.oauthSettings` (`clientId`, `clientSecret`) com `gcloud iap settings set
+      <arquivo> --project=<projeto> --resource-type=cloud-run --region=us-east1
+      --service=finapp-web` e apaga o arquivo. Conferir: abrir a URL redireciona ao login do Google.
 
 ## 7. GitHub: variáveis e secrets
 
