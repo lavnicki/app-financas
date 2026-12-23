@@ -19,7 +19,7 @@ Hoje não há controle das finanças pessoais: só se olha fatura e extrato. Fal
 **Métricas de sucesso do piloto** (lado do app):
 
 - **M1**: fechar **1 mês real** no app. O mês importado mostra o gasto por categoria, e **≤ 10% das transações** precisam de correção manual de categoria.
-- **M2**: o gasto do mês no app **bate com a soma de fatura + débitos da conta**, sem contagem dupla de pagamento de fatura nem de transferências internas (diferença tolerada: R$ 0,00 depois da conciliação).
+- **M2**: o gasto do mês no app, por competência (o total do relatório, que pode diferir do da tela de Gastos), **bate com a soma de fatura + débitos da conta**, sem contagem dupla de pagamento de fatura nem de transferências internas (diferença tolerada: R$ 0,00 depois da conciliação).
 - **M3**: **custo ≈ zero** além das assinaturas já existentes: só free tiers, com alerta de orçamento em US$ 1/mês na nuvem.
 
 > A métrica "≥ 70% das tarefas viraram PR feito por agente" é da fábrica e está no repositório `fabrica` (`specs/fabrica/spec.md`).
@@ -113,9 +113,9 @@ Como dono, quero que pagamento de fatura e transferências entre minhas contas n
 - **Dado** uma saída numa conta minha e uma entrada de mesmo valor em outra conta minha em datas próximas, **quando** ambas são importadas, **então** o app as marca como transferência interna.
 - **Dado** uma marcação automática errada, **quando** eu a desfaço, **então** a transação volta a contar como gasto/receita e o app não a remarca nas sincronizações seguintes.
 
-**R9 — Parcelas no mês da fatura**
-Como dono, quero que compras parceladas contem como gasto parcela por parcela, no mês da fatura, porque é o que sai do bolso.
-- **Dado** uma compra de R$ 1.200 em 12x, **quando** vejo os gastos, **então** cada mês mostra R$ 100 nessa categoria, no mês da fatura em que a parcela é cobrada.
+**R9 — Compras parceladas, parcela por parcela**
+Como dono, quero que compras parceladas contem como gasto parcela por parcela, e não o valor inteiro no mês da compra. Nas telas, a parcela conta no mês da data do lançamento dela (decisão do dono, 2026-12-23); no relatório, no mês da fatura.
+- **Dado** uma compra de R$ 1.200 em 12x, **quando** vejo os gastos, **então** cada mês mostra R$ 100 nessa categoria, pela data de cada parcela (no relatório, pelo mês da fatura em que ela é cobrada).
 - **Dado** uma parcela, **quando** a vejo, **então** o app mostra "n de N" e a descrição da compra original.
 - **Dado** que categorizo uma parcela, **quando** salvo, **então** a mesma categoria vale para as demais parcelas da mesma compra.
 
@@ -123,7 +123,7 @@ Como dono, quero que compras parceladas contem como gasto parcela por parcela, n
 
 **R13 — Gastos por categoria**
 Como dono, quero ver quanto gastei por categoria em cada mês para entender para onde vai o dinheiro.
-- **Dado** um mês, **quando** abro a tela de gastos, **então** vejo o total gasto, a quebra por categoria e a lista de transações de cada categoria, já sem as movimentações internas (R8) e com as parcelas tratadas como em R9. O mês é o da **data da compra**, em conta corrente e em cartão (decisão do dono, 2026-12-23).
+- **Dado** um mês, **quando** abro a tela de gastos, **então** vejo o total gasto, a quebra por categoria e a lista de transações de cada categoria, já sem as movimentações internas (R8) e com as parcelas tratadas como em R9. O mês é o da **data do lançamento** (a da compra; numa parcela, a da própria parcela, não a da compra original), em conta corrente e em cartão (decisão do dono, 2026-12-23).
 - **Dado** dois meses, **quando** os comparo, **então** vejo a variação por categoria.
 - **Dado** o mês fechado, **quando** comparo, no relatório do mês, o total do app por competência com fatura + débitos da conta, **então** os valores batem (M2).
 
