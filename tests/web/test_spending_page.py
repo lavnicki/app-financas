@@ -188,6 +188,15 @@ def test_mes_e_o_da_compra_e_nao_o_da_fatura(
     nov = client.get("/gastos?mes=2026-11").text
     assert 'id="total">R$ 70,00<' in nov
     assert "depois de hoje" not in nov
+    dados.append(_tx("-100", date(2026, 11, 28), installment_no=2, installment_total=12,
+        competence_month=DEZ))  # fmt: skip
+    dados.append(_tx("-3", date(2027, 1, 5)))
+    assert 'id="total">R$ 170,00<' in client.get("/gastos?mes=2026-11").text  # só a parcela
+    jan = client.get("/gastos?mes=2027-01").text  # mês futuro: total sem gráfico nem nota
+    assert 'id="total">R$ 3,00<' in jan
+    assert 'id="acumulado"' not in jan
+    assert "depois de hoje" not in jan
+    assert "vencimento da fatura" not in dez + nov + jan
     url = f"/gastos/transacoes?categoria={MERCADO}&mes="
     assert "NA FATURA" in client.get(url + "2026-11").text
     assert "NA FATURA" not in client.get(url + "2026-12").text
