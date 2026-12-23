@@ -590,11 +590,25 @@ A-T4 → A-T30;  A-T13d + A-T15b + A-T16 + A-T30 → A-T29
     - `detect`: `SELF_TRANSFER_CATEGORIES` (as quatro "Same person transfer"); a transação livre de conta `checking` com essa categoria que não virou pagamento de fatura nem par ganha `InternalMark(id, "transfer", None)`
   - done when: usuário novo recebe as 24 categorias; quem tinha as 20 ganha só as 4 que faltam, sem voltar uma renomeada, arquivada ou juntada, e a 2ª chamada devolve `False`; homônima do usuário é adotada; homônima que já é outra padrão mantém a sua chave, sem erro; com a conexão pulada, um Pix de mês fechado em Outros vai para "Pix e transferências" e um "Same person transfer" vira interno e sai dos gastos; origens `user`, `rule`, `installment` e `default`, a categoria presente no mapa do usuário e as transações de outro usuário não mudam; com `Outros` já juntada em outra categoria, nada é movido; a 2ª rodada não move nada; a falha da etapa num usuário não impede a importação dele nem a do usuário seguinte; "Same person transfer" sem par é interno na saída e na entrada, com par aponta a outra ponta, em cartão não é marcado, e o desfeito pelo usuário não volta a ser marcado — test: `python scripts/check.py`
 
+- [ ] **A-T34a Tela Parcelas** — covers [R12, NF22, ADR-07] — tier: standard — (depends on A-T10, A-T32e)
+  - files: criar `src/finapp/rules/commitments.py`, `src/finapp/web/routes/installments.py`, `src/finapp/web/templates/installments.html`, `tests/rules/test_commitments.py`, `tests/web/test_installments.py`, `tests/db/test_repos_installments.py`; editar `src/finapp/db/repos/transactions.py`, `src/finapp/web/templates/base.html`, `src/finapp/web/static/app.css`
+  - inputs/outputs:
+    - `rules/commitments.py` (pura): meses `proxima` e `aberta` do cartão, as compras a pagar (nome, valor da parcela, número da próxima parcela, total, quantas faltam, quanto falta, mês em que termina) e a soma por mês, como em `design.md`, "Parcelas a pagar e próxima fatura"
+    - `transactions.list_installments(conn)`: de cartão, ativas, com `installment_total > 1` e número de 1 a total, valor negativo e não internas
+    - `GET /parcelas`: total a pagar; por mês, a barra e o valor (por cartão, se houver mais de um); por compra, a que mais demora a terminar primeiro. Cartão não listado (`missing_since`) fica fora. Aviso de que as parcelas futuras são estimadas. Sem parcelas, uma frase. "Parcelas" entra no menu depois de Gastos; o menu continua cabendo em 390 px
+  - decisão: nesta tarefa, a fatura listada com vencimento em ou depois de hoje conta como a próxima, paga ou não; a A-T34b passa a descontar a paga
+  - done when: compra 3/10 em fatura que vence no mês da próxima mostra 8 parcelas a pagar, e na fatura já vencida, 7; as futuras listadas como `PENDING`, com a data da compra repetida ou com datas futuras, dão o mesmo resultado que só a 3/10; compra terminada e compra cuja última parcela é antiga não aparecem; a diferença de centavos numa parcela não duplica a compra; duas compras iguais no mesmo dia contam duas vezes; virada de ano; cartões com vencimentos diferentes; sem fatura nenhuma; outro usuário não vê as parcelas; a tela não quebra em 390 px nos dois temas (conferência manual, com o resultado no corpo do PR) — test: `python scripts/check.py`
+- [ ] **A-T34b Início: sobra depois da fatura** — covers [R14, NF22] — tier: standard — (depends on A-T34a)
+  - files: editar `src/finapp/rules/commitments.py`, `src/finapp/web/routes/home.py`, `src/finapp/web/routes/installments.py`, `src/finapp/web/templates/home.html`, `src/finapp/web/static/app.css`, `tests/rules/test_commitments.py`, `tests/web/test_home.py`, `tests/web/test_installments.py`
+  - inputs/outputs: em destaque, "Sobra depois da fatura"; linhas "Tenho nas contas" e a fatura de cada cartão (nome, vencimento se conhecido, "estimada" quando for); abaixo, "Faturas seguintes" (com link para `/parcelas`), "Financiamentos" e "Saldo líquido, com toda a dívida". Linhas de valor zero não aparecem; sem cartão com dívida, o destaque é "Tenho nas contas". Os avisos de dado desatualizado e de total parcial continuam. A lista de contas não muda. `rules/networth.py` não muda
+  - decisão: conta corrente negativa entra em "Tenho nas contas" com o sinal
+  - done when: com conta 5.000, cartão 14.000 e fatura listada de 3.200, mostra 1.800 em destaque, 10.800 nas faturas seguintes e −9.000 de saldo líquido; sem fatura listada, a estimativa desconta as parcelas depois da próxima e aparece como estimada; fatura paga antes do vencimento (crédito no cartão, ou só o débito na conta) não é descontada de novo e passa para a seguinte; parcelas acima do `balance` não zeram a fatura; saldo credor soma a favor; dois cartões; cartão sem `balance` deixa o total parcial; em todos os casos sobra − seguintes − financiamentos = saldo líquido — test: `python scripts/check.py`
+
 ## Épicos E2 e E3 (detalhar depois do aceite da E1)
 
 - [ ] **E2-1 Orçamento por categoria** — [R10] — migração `budgets`, `rules/budget.py`, tela Orçamento
 - [ ] **E2-2 Alertas de orçamento por e-mail** — [R11, NF20] — limiares 80%/100% em `notify/alerts.py`
-- [ ] **E2-3 Futuro: parcelas do cartão** — [R12] — tela Futuro usando `project_future`
+- **E2-3 Futuro: parcelas do cartão** — [R12] — substituída pela A-T34a (2026-12-23)
 - [ ] **E2-4 Financiamento** — [R15] — tela e edição manual de `loans` (depende da Q2)
 - [ ] **E2-5 Recorrentes** — [R16] — migração `recurring`, `rules/recurring.py`, confirmar/rejeitar
 - [ ] **E2-6 Previsão de saldo do mês** — [R17] — `rules/forecast.py`
@@ -605,7 +619,7 @@ A-T4 → A-T30;  A-T13d + A-T15b + A-T16 + A-T30 → A-T29
 
 ## Contagem por tier (E1)
 - light: 3 (A-T1, A-T22, A-T31)
-- standard: 27 (A-T5, A-T6, A-T7b, A-T7c, A-T9, A-T12, A-T13q, A-T14, A-T16, A-T17, A-T18, A-T19, A-T20a, A-T20b, A-T21a, A-T21b, A-T24, A-T27a, A-T27b, A-T29, A-T32a, A-T32b, A-T32c, A-T32d, A-T32e, A-T32f, A-T33)
+- standard: 29 (A-T5, A-T6, A-T7b, A-T7c, A-T9, A-T12, A-T13q, A-T14, A-T16, A-T17, A-T18, A-T19, A-T20a, A-T20b, A-T21a, A-T21b, A-T24, A-T27a, A-T27b, A-T29, A-T32a, A-T32b, A-T32c, A-T32d, A-T32e, A-T32f, A-T33, A-T34a, A-T34b)
 - strong: 34 (A-T0, A-T2a, A-T2b, A-T2c, A-T2d, A-T3a, A-T3b, A-T3b2, A-T3c, A-T3d, A-T3e, A-T3e2, A-T3f, A-T3g, A-T3g2, A-T4, A-T10, A-T11, A-T13a, A-T13a1, A-T13a2, A-T13b, A-T13b2, A-T13i, A-T13c, A-T13c2, A-T13d, A-T15a, A-T15b, A-T23a, A-T23b, A-T23c, A-T28c, A-T30)
 - human: 3 (A-T8 execução, A-T25, A-T26)
 
