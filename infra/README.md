@@ -32,7 +32,7 @@ A A-T23 foi dividida em três PRs para caber no limite de 400 linhas (G4):
   `max=1` (também no serviço, com canário), `cpu_idle`; jobs `finapp-sync` e `finapp-migrate` sem retry. Os três com
   `FINAPP_ENV=prod` explícito (#133) e os secrets como variáveis de ambiente. A imagem e o tráfego
   são do CI (A-T24); o Terraform os ignora. `iap_members` → `roles/iap.httpsResourceAccessor`; o
-  `ci-deployer` também passa no IAP, só para o smoke test de `/healthz` e `/readyz`.
+  `ci-deployer` também passa no IAP, só para o smoke test de `/health` e `/ready`.
 - Scheduler (`scheduler.tf`): `finapp-sync` às 06h, 11h, 16h e 21h e `finapp-backup` aos domingos
   às 03h (`America/Sao_Paulo`).
 - Backup (RK3, `backups.tf` + job `finapp-backup`): `finapp backup` roda `pg_dump --format=custom`

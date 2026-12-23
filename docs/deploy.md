@@ -10,7 +10,7 @@ por `workflow_dispatch`, no environment `prod` (aprovação do dono). Até o boo
 2. Build e push da imagem no Artifact Registry; a partir daqui tudo usa o **digest**.
 3. `finapp-migrate` aponta para o digest e executa com `--wait`; falha = nada é implantado.
 4. `finapp-web` é implantado com `--no-traffic --tag canary`.
-5. Smoke test de `/healthz` e `/readyz` na URL `canary`, com ID token da `ci-deployer`
+5. Smoke test de `/health` e `/ready` na URL `canary`, com ID token da `ci-deployer`
    (audience = OAuth client do IAP, secret `IAP_CLIENT_ID`). Se falhar, o job sai com 1 e o tráfego
    **não** se move (a revisão canário fica sem tráfego).
 6. `update-traffic --to-latest` leva 100% para a nova revisão.

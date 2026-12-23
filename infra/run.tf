@@ -179,7 +179,7 @@ resource "google_cloud_run_v2_service_iam_member" "iap_invoker" {
 }
 
 # Who passes IAP: only the invited accounts (the app still checks the users table, R18), plus the
-# CI deployer for the canary smoke test (A-T24): with no user row it only reaches /healthz, /readyz.
+# CI deployer for the canary smoke test (A-T24): with no user row it only reaches /health, /ready.
 resource "google_iap_web_cloud_run_service_iam_member" "members" {
   for_each = merge(
     { for e in toset(var.iap_members) : e => "user:${e}" },

@@ -78,7 +78,7 @@ def test_vale_para_toda_rota_do_app() -> None:
         r = app_client.post(path, headers=cross)
         assert r.status_code == 403
         assert r.headers["x-content-type-options"] == "nosniff"  # cabeçalhos de segurança
-    assert app_client.get("/healthz", headers=cross).status_code == 200
+    assert app_client.get("/health", headers=cross).status_code == 200
     # mesma origem segue até a autenticação (sem IAP no teste, não é o 403 do CSRF)
     r = app_client.post("/rota-que-ainda-nao-existe", headers={"Sec-Fetch-Site": "same-origin"})
     assert r.status_code == 404

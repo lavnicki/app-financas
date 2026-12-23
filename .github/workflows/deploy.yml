@@ -132,7 +132,7 @@ jobs:
           TOKEN: ${{ steps.idtoken.outputs.id_token }}
         run: |
           echo "::add-mask::$TOKEN"
-          for path in /healthz /readyz; do
+          for path in /health /ready; do
             ok=0
             for _ in 1 2 3 4 5 6; do
               # No -L: an IAP redirect to login must not pass. Only 200 counts.

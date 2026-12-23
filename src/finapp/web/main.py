@@ -18,7 +18,7 @@ from finapp.web.csrf import csrf_middleware
 from finapp.web.deps import WEB_DIR, app_settings, current_user
 
 logger = logging.getLogger(__name__)
-READYZ_TIMEOUT = 2.0  # s: com o banco fora, o 503 não espera os 30 s do pool
+READY_TIMEOUT = 2.0  # s: com o banco fora, o 503 não espera os 30 s do pool
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'self'; img-src 'self' data:; base-uri 'self'; frame-ancestors 'none'"
@@ -57,13 +57,13 @@ async def _security_headers(
     return response
 
 
-def healthz() -> dict[str, str]:
+def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-def readyz() -> JSONResponse:
+def ready() -> JSONResponse:
     try:
-        with system_session(timeout=READYZ_TIMEOUT) as conn:
+        with system_session(timeout=READY_TIMEOUT) as conn:
             conn.execute("select 1")
     except (DatabaseError, RuntimeError):  # RuntimeError: pool não iniciado
         return JSONResponse({"status": "unavailable"}, status_code=503)
@@ -75,8 +75,9 @@ def create_app() -> FastAPI:
     # O último registrado fica por fora: a recusa do CSRF também leva os cabeçalhos de segurança.
     app.middleware("http")(csrf_middleware)  # #149: vale para toda rota, inclusive as futuras
     app.middleware("http")(_security_headers)
-    app.get("/healthz")(healthz)  # health fora da autenticação
-    app.get("/readyz")(readyz)
+    # Fora da autenticação; sem terminar em `z`, que o Cloud Run reserva (404 antes do app).
+    app.get("/health")(health)
+    app.get("/ready")(ready)
     app.get("/")(lambda: RedirectResponse("/inicio", status_code=303))
     app.mount("/static", StaticFiles(directory=WEB_DIR / "static"), name="static")
     # Todo módulo de `finapp.web.routes` com `router` (A-T16…A-T21) entra sozinho, e sempre
