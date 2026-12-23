@@ -110,6 +110,16 @@ def test_compras_parecidas_nao_criam_uma_terceira() -> None:
     assert commitments(lancadas + pendentes, JAN, JAN) == so_elas  # a 2ª muda a 1ª de compra
 
 
+def test_parcela_seguinte_nao_depende_de_onde_a_anterior_entrou() -> None:
+    dia, due = date(2026, 11, 5), date(2026, 12, 10)
+    lancadas = [p(1, dia, due), p(1, dia, due, valor="100.10")]
+    # A 2ª cabe nas duas compras; a 3ª, só na de 100,00.
+    pendentes = [p(2, date(2026, 12, 5), valor="100.04"), p(3, date(2027, 1, 5), valor="99.91")]
+    so_elas = commitments(lancadas, JAN, JAN)
+    assert commitments(lancadas + pendentes, JAN, JAN) == so_elas
+    assert (sum(c.due for c in so_elas), by_month(so_elas)[JAN]) == (D("1800.90"), D("200.10"))
+
+
 def test_compras_de_meses_ou_valores_diferentes_nao_se_juntam() -> None:
     a, b = p(1, date(2026, 11, 5), date(2026, 12, 10)), p(3, date(2026, 11, 6), date(2026, 12, 10))
     caro = p(2, date(2026, 12, 5), valor="250")

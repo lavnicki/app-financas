@@ -83,9 +83,10 @@ def _match(
     i: int, parcels: list[Parcel], groups: list[list[Parcel]], owner: dict[int, int], seen: set[int]
 ) -> bool:
     """Põe a parcela `i` numa compra compatível (a de valor mais próximo primeiro), mudando de
-    compra a que estava nela se for preciso, para nenhuma ficar de fora à toa."""
-    cabem = [n for n, g in enumerate(groups) if _same_purchase(g[-1], parcels[i])]
-    for n in sorted(cabem, key=lambda n: abs(groups[n][-1].amount - parcels[i].amount)):
+    compra a que estava nela se for preciso, para nenhuma ficar de fora à toa. A comparação é sempre
+    com a 1ª parcela da compra: assim, cada número se resolve sem depender dos outros."""
+    cabem = [n for n, g in enumerate(groups) if _same_purchase(g[0], parcels[i])]
+    for n in sorted(cabem, key=lambda n: abs(groups[n][0].amount - parcels[i].amount)):
         if n not in seen:
             seen.add(n)
             if n not in owner or _match(owner[n], parcels, groups, owner, seen):
