@@ -150,7 +150,7 @@ main .tx-list button[type].acao { width: auto; min-height: 2.25rem; margin: 0; p
 .editar form { margin: 0 0 0.75rem; }
 
 /* Botões e campos: pílulas do tamanho do texto, nunca blocos da largura da tela */
-main button[type] { width: auto; min-height: 2.5rem; margin: 0; padding: 0.4rem 1.15rem; border-radius: 99rem; font-size: 0.95rem; font-weight: 600; line-height: 1.2; }
+main button[type] { justify-self: start; width: auto; min-height: 2.5rem; margin: 0; padding: 0.4rem 1.15rem; border-radius: 99rem; font-size: 0.95rem; font-weight: 600; line-height: 1.2; }
 main button[type].secondary { background: var(--destaque-fraco); border-color: transparent; color: var(--destaque); }
 main button[type].secondary.outline { background: none; color: var(--texto-2); }
 main button[type].secondary:hover { border-color: var(--destaque); }
