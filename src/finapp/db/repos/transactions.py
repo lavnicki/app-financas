@@ -202,6 +202,18 @@ def list_month(conn: Connection[Any], month: date) -> list[Transaction]:
         ).fetchall()
 
 
+def list_by_date(conn: Connection[Any], month: date) -> list[Transaction]:
+    """Transações com data no mês, qualquer que seja a competência (gráficos por dia, A-T32)."""
+    with conn.cursor(row_factory=class_row(Transaction)) as cur:
+        return cur.execute(
+            "select * from transactions"
+            " where date >= date_trunc('month', %(m)s::date)"
+            " and date < date_trunc('month', %(m)s::date) + interval '1 month'"
+            " order by date, id",
+            {"m": month},
+        ).fetchall()
+
+
 def list_by_purchase_key(conn: Connection[Any], key: str) -> list[Transaction]:
     with conn.cursor(row_factory=class_row(Transaction)) as cur:
         return cur.execute(

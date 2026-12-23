@@ -28,7 +28,7 @@ if (el && window.Chart) {
 """
 
 
-def _spend(tx: Transaction) -> SpendTx:
+def to_spend(tx: Transaction) -> SpendTx:
     return SpendTx(
         tx.category_id, tx.amount, tx.date, tx.competence_month, tx.internal_kind, tx.removed_at
     )
@@ -52,7 +52,7 @@ def transacoes(
     txs = [
         t.model_copy(update={"amount": abs(t.amount)})
         for t in transactions.list_month(conn, month)
-        if t.category_id == categoria and spending.counts(_spend(t), month)
+        if t.category_id == categoria and spending.counts(to_spend(t), month)
     ]
     return templates.TemplateResponse(request, "_tx_list.html", {"txs": txs})
 
@@ -87,13 +87,13 @@ def gastos(
             if t.internal_kind is not None and t.internal_source == "auto" and t.removed_at is None
         ]
         return templates.TemplateResponse(request, "spending.html", ctx)
-    totais = spending.by_category([_spend(t) for t in txs], month)
+    totais = spending.by_category([to_spend(t) for t in txs], month)
     ctx["totais"] = totais
     ctx["total"] = sum((r.total for r in totais), Decimal(0))
     if comparar:
         outro = mes_de(comparar)
         outros = spending.by_category(
-            [_spend(t) for t in transactions.list_month(conn, outro)], outro
+            [to_spend(t) for t in transactions.list_month(conn, outro)], outro
         )
         ctx["comparar"] = outro
         ctx["deltas"] = spending.compare(outros, totais)  # variação do `comparar` para `mes`

@@ -7,6 +7,7 @@ fatura, transferência própria e estorno (valor positivo) ficam fora do total.
 from __future__ import annotations
 
 import datetime as dt
+from calendar import monthrange
 from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
@@ -64,6 +65,21 @@ def by_category(txs: Iterable[SpendTx], month: dt.date) -> list[CategoryTotal]:
             acc[tx.category_id] = (total - tx.amount, n + 1)
     rows = [CategoryTotal(c, t, n) for c, (t, n) in acc.items()]
     return sorted(rows, key=lambda r: (-r.total, str(r.category_id)))
+
+
+def by_day(txs: Iterable[SpendTx], month: dt.date) -> list[Decimal]:
+    """Gasto de cada dia do mês pela data da compra (o dia 1 é o índice 0).
+
+    Não usa a competência: a do cartão é o mês do vencimento da fatura e juntaria no dia 1 as
+    compras do mês anterior. Por isso a soma pode diferir do total de `by_category`.
+    """
+    inicio = month.replace(day=1)
+    dias = [Decimal(0)] * monthrange(inicio.year, inicio.month)[1]
+    for tx in txs:
+        gasto = tx.amount < 0 and tx.internal_kind is None and tx.removed_at is None
+        if gasto and tx.date.replace(day=1) == inicio:
+            dias[tx.date.day - 1] -= tx.amount
+    return dias
 
 
 def compare(a: Iterable[CategoryTotal], b: Iterable[CategoryTotal]) -> list[Delta]:

@@ -13,6 +13,7 @@ from finapp.rules.spending import (
     CategoryTotal,
     SpendTx,
     by_category,
+    by_day,
     compare,
     is_internal_candidate,
 )
@@ -41,6 +42,34 @@ def test_mes_do_cartao_segue_competencia_e_ordena_por_gasto() -> None:
     ]
     r = by_category([tx("-10"), tx("-20", cat=LAZER), tx("-5", cat=None)], MES)
     assert [c.total for c in r] == [20, 10, 5]
+
+
+def test_by_day_usa_a_data_da_compra_e_nao_a_competencia() -> None:
+    dezembro = date(2026, 12, 1)
+    txs = [
+        tx("-80", dia=date(2026, 11, 1), competence_month=dezembro),  # cartão: vence em dezembro
+        tx("-20", dia=date(2026, 11, 30)),
+        tx("-5", dia=date(2026, 11, 30)),
+        tx("-60", dia=date(2026, 10, 28), competence_month=MES),  # compra de outubro
+        tx("-1", dia=date(2026, 11, 2), internal_kind="transfer"),
+        tx("9", dia=date(2026, 11, 2)),
+        tx("-1", dia=date(2026, 11, 2), removed_at=datetime(2026, 11, 3)),
+    ]
+    dias = by_day(txs, date(2026, 11, 15))
+    assert (len(dias), dias[0], dias[29], sum(dias)) == (30, 80, 25, 105)
+
+
+@pytest.mark.parametrize(("mes", "n"), [(date(2027, 2, 1), 28), (date(2028, 2, 1), 29), (MES, 30)])
+def test_by_day_tem_um_valor_por_dia_do_mes(mes: date, n: int) -> None:
+    assert by_day([], mes) == [D(0)] * n
+
+
+def test_by_day_cobre_o_dia_31() -> None:
+    dias = by_day([tx("-7", dia=date(2026, 12, 31))], date(2026, 12, 1))
+    assert (len(dias), dias[30], sum(dias)) == (31, 7, 7)
+    cartao = [tx("-9", dia=date(2027, 1, 31), competence_month=date(2027, 2, 1))]
+    assert by_day(cartao, date(2027, 1, 1))[30] == 9
+    assert sum(by_day(cartao, date(2027, 2, 1))) == 0
 
 
 def test_compare_variacao_e_categoria_ausente() -> None:

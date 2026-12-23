@@ -121,6 +121,10 @@ def test_consultas(conn: psycopg.Connection, conta: uuid.UUID) -> None:
     assert [t.id for t in txs.list_month(conn, date(2026, 11, 15))] == [nov]
     assert [t.id for t in txs.list_month(conn, date(2026, 12, 1))] == [dez]
     assert [t.id for t in txs.list_month(conn, date(2027, 1, 1))] == [parcela]
+    # Pela data da compra, a parcela com competência em janeiro fica no mês em que foi feita.
+    assert {t.id for t in txs.list_by_date(conn, date(2026, 11, 15))} == {nov, parcela}
+    assert [t.id for t in txs.list_by_date(conn, date(2026, 12, 31))] == [dez]
+    assert txs.list_by_date(conn, date(2027, 1, 1)) == []
     assert [t.id for t in txs.list_by_purchase_key(conn, "compra-x")] == [parcela]
     outro = txs.upsert_transaction(conn, conta, _tx("t4", date=date(2026, 12, 3))).id
     txs.set_derived(conn, outro, "mercado exemplo", None, None)  # outro estabelecimento
@@ -167,6 +171,7 @@ def test_outro_usuario(conn: psycopg.Connection, as_app: AsApp, conta: uuid.UUID
     as_app(B)
     assert txs.get_transaction(conn, t) is None
     assert txs.list_month(conn, date(2026, 11, 1)) == []
+    assert txs.list_by_date(conn, date(2026, 11, 1)) == []
     assert txs.active_provider_ids(conn, conta, date(2026, 1, 1)) == set()
     assert txs.mark_removed(conn, conta, {"t1"}) == 0
     assert not txs.set_category(conn, t, None, "user")
