@@ -142,14 +142,25 @@ def _same_purchase(a: Parcel, b: Parcel) -> bool:
     )
 
 
+def _distance(a: Parcel, b: Parcel) -> tuple[bool, Decimal, int]:
+    """Quão longe `b` está da compra de `a`: calendário das faturas, valor e dia do mês."""
+    fora = (
+        a.bill_due is not None
+        and b.bill_due is not None
+        and add_months(a.bill_due, 1 - a.no) != add_months(b.bill_due, 1 - b.no)
+    )
+    return fora, abs(a.amount - b.amount), abs(a.day.day - b.day.day)
+
+
 def _match(
     i: int, parcels: list[Parcel], groups: list[list[Parcel]], owner: dict[int, int], seen: set[int]
 ) -> bool:
-    """Põe a parcela `i` numa compra compatível (a de valor mais próximo primeiro), mudando de
-    compra a que estava nela se for preciso, para nenhuma ficar de fora à toa. A comparação é sempre
-    com a 1ª parcela da compra: assim, cada número se resolve sem depender dos outros."""
+    """Põe a parcela `i` na compra compatível mais próxima que esteja livre; sem nenhuma, muda de
+    compra a que ocupa o lugar, para nenhuma ficar de fora à toa. A comparação é sempre com a 1ª
+    parcela da compra: assim, cada número se resolve sem depender dos outros."""
     cabem = [n for n, g in enumerate(groups) if _same_purchase(g[0], parcels[i])]
-    for n in sorted(cabem, key=lambda n: abs(groups[n][0].amount - parcels[i].amount)):
+    cabem.sort(key=lambda n: (n in owner, _distance(groups[n][0], parcels[i])))
+    for n in cabem:
         if n not in seen:
             seen.add(n)
             if n not in owner or _match(owner[n], parcels, groups, owner, seen):
@@ -159,9 +170,9 @@ def _match(
 
 
 def _group(parcels: Iterable[Parcel]) -> list[list[Parcel]]:
-    """Compras: número repetido é outra compra igual."""
+    """Compras: número repetido é outra compra igual. As já em fatura escolhem primeiro."""
     grupos: list[list[Parcel]] = []
-    ordem = sorted(parcels, key=lambda p: (p.no, p.day, p.amount))
+    ordem = sorted(parcels, key=lambda p: (p.no, p.bill_due is None, p.day, p.amount))
     for no in sorted({p.no for p in ordem}):
         nivel, dono = [p for p in ordem if p.no == no], dict[int, int]()
         novas = [[p] for i, p in enumerate(nivel) if not _match(i, nivel, grupos, dono, set())]

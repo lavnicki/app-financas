@@ -131,7 +131,9 @@ Como dono, quero ver quanto gastei por categoria em cada mês para entender para
 
 **R14 — Visão consolidada**
 Como dono, quero um número que diga "quanto eu tenho de verdade" e o detalhe por conta.
-- **Dado** minhas contas sincronizadas, **quando** abro a tela principal, **então** vejo o **saldo líquido** (contas − faturas em aberto − saldo devedor de financiamentos) e, abaixo, cada conta corrente, cartão e financiamento com seu valor e a data da última atualização.
+- **Dado** minhas contas sincronizadas, **quando** abro a tela principal, **então** vejo cada conta corrente, cartão e financiamento com seu valor e a data da última atualização.
+- **Dado** que devo no cartão, **quando** abro a tela principal, **então** o destaque é **quanto sobra depois da próxima fatura** (contas − próxima fatura de cada cartão); o que fica para as faturas seguintes, os financiamentos e o **saldo líquido** (contas − toda a dívida dos cartões − saldo devedor de financiamentos) aparecem abaixo dele, separados (decisão do dono, 2026-12-23). Quando o valor da próxima fatura ainda não veio do banco, ele é estimado e a tela diz isso.
+- **Dado** que não devo nada em cartão, **quando** abro a tela principal, **então** o destaque é quanto tenho nas contas, e o saldo líquido só aparece à parte se houver financiamento.
 - **Dado** uma conta desatualizada (R5), **quando** vejo o saldo líquido, **então** há um aviso de que ele inclui dado desatualizado.
 
 > Nota: R14 faz parte da E1 (núcleo), apesar da numeração.
@@ -151,7 +153,10 @@ Como dono, quero ser avisado por e-mail quando uma categoria chegar perto do tet
 
 **R12 — Parcelas futuras do cartão**
 Como dono, quero saber quanto já está comprometido nas próximas faturas.
-- **Dado** compras parceladas em andamento, **quando** abro "futuro", **então** vejo, para cada um dos próximos meses, o total de parcelas já comprometido por cartão.
+- **Dado** compras parceladas em andamento, **quando** abro "Parcelas", **então** vejo, para cada um dos próximos meses, o total de parcelas já comprometido por cartão.
+- **Dado** as mesmas compras, **quando** abro "Parcelas", **então** vejo, por compra, a loja, em que parcela está (3 de 10), o valor da parcela, quanto falta pagar e o mês em que termina.
+
+> Nota: R12 foi antecipado para antes da E2 (decisão do dono, 2026-12-23): sem ele, o saldo líquido parecia uma dívida só deste mês.
 
 **R15 — Financiamento**
 Como dono, quero acompanhar meu financiamento/empréstimo.
