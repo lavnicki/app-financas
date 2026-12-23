@@ -1,15 +1,42 @@
-# finapp: opções de visual
+# finapp: opções de visual, segunda rodada
 
-Telas Início e Gastos, com dados fictícios.
+Dados fictícios.
 
-## A. Verde claro
+- [D. Azul e ciano](#d-azul-e-ciano)
+- [E. Preto e verde-limão](#e-preto-e-verde-limão)
 
-![Opção A](opcao-a.png)
+## D. Azul e ciano
 
-## B. Escuro
+### Início
 
-![Opção B](opcao-b.png)
+![D. Azul e ciano, Início](d-inicio.png)
 
-## C. Preto no branco
+### Gastos
 
-![Opção C](opcao-c.png)
+![D. Azul e ciano, Gastos](d-gastos.png)
+
+### Conexões
+
+![D. Azul e ciano, Conexões](d-conexoes.png)
+
+## E. Preto e verde-limão
+
+### Início
+
+![E. Preto e verde-limão, Início](e-inicio.png)
+
+### Gastos
+
+![E. Preto e verde-limão, Gastos](e-gastos.png)
+
+### Conexões
+
+![E. Preto e verde-limão, Conexões](e-conexoes.png)
+
+## Primeira rodada
+
+![A](opcao-a.png)
+
+![B](opcao-b.png)
+
+![C](opcao-c.png)
