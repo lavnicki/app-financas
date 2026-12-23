@@ -65,9 +65,9 @@ nav.menu a[aria-current="page"] { color: var(--destaque); background: var(--dest
   body { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
   nav.menu { position: fixed; inset: auto 0 0 0; z-index: 10; background: var(--barra); border-top: 1px solid var(--linha); padding-bottom: env(safe-area-inset-bottom); }
   nav.menu ul { width: 100%; justify-content: space-around; gap: 0; }
-  nav.menu a { flex-direction: column; gap: 0.2rem; padding: 0.6rem 0.5rem; font-size: 0.8rem; }
+  nav.menu a { flex-direction: column; gap: 0.2rem; padding: 0.6rem 0.15rem; font-size: 0.75rem; }
   nav.menu a[aria-current="page"] { background: none; }
-  nav.menu a svg { box-sizing: content-box; padding: 0.2rem 0.9rem; border-radius: 99rem; }
+  nav.menu a svg { box-sizing: content-box; padding: 0.2rem 0.8rem; border-radius: 99rem; }
   nav.menu a[aria-current="page"] svg { background: var(--destaque-fraco); }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
@@ -199,3 +199,10 @@ main input[type]:not([type="hidden"]), main form select { height: 2.75rem; margi
   .conta .valor { font-size: 0.88rem; letter-spacing: -0.04em; }
   .conta > small { padding-left: 2.65rem; }
 }
+
+/* Parcelas: uma barra por mês e uma linha por compra */
+.mes { display: grid; grid-template-columns: 1fr auto; gap: 0.35rem 1rem; padding: 0.6rem 0; }
+.mes progress { grid-column: 1 / -1; height: 0.4rem; margin: 0; --pico-progress-background-color: var(--trilho); --pico-progress-color: var(--destaque); }
+.mes small { grid-column: 1 / -1; color: var(--texto-2); }
+.compra > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.compra > span:last-child { text-align: right; white-space: nowrap; }
