@@ -132,10 +132,13 @@ Maiúsculas, sem acento, remove prefixos de adquirente/carteira (`PAG*`, `MP*`, 
 
 ### Categoria (ADR-05)
 Ordem: (1) `category_source` `user` (manual) ou `installment` (herdada de outra parcela) → mantém; (2) regra do usuário por `merchant_norm` exato; (3) `provider_category_map` do usuário, depois o global; (4) `Outros`. Corrigir uma transação cria/atualiza a regra (`merchant_norm` → categoria) e reaplica a regra às transações **futuras e às não editadas do mês corrente**. Parcelas da mesma compra (`purchase_key`) recebem a mesma categoria (R9).
+- `Outros` fica para o que o banco não classificou e para as poucas categorias sem equivalente (A-T33). Pix, TED, DOC e as demais transferências vão para "Pix e transferências"; boleto, para "Boletos"; empréstimo e financiamento sem destino mais específico, para "Financiamentos"; serviços em geral e seguros sem destino mais específico, para "Serviços".
+- Categoria padrão nova: `ensure_defaults` cria, para quem já tem as padrão, só as **chaves** que faltam (a renomeada, arquivada ou juntada tem a sua chave e não volta). A rodada então move, em qualquer mês, as transações com origem `map` que estão na própria categoria da chave `outros` e cuja categoria do provedor aponta agora para uma das chaves novas. É a única exceção a "mês fechado não muda": corrige uma classificação do app, não uma escolha do usuário. Origens `user`, `installment`, `rule` e `default`, e a categoria do provedor que está no mapa do usuário, ficam como estão.
 
 ### Movimentação interna (ADR-06)
 - **Pagamento de fatura:** saída da conta corrente do mesmo usuário com |valor| = `total_amount` de uma fatura de cartão do usuário (tolerância R$ 0,00) e data entre `due_date − 10` e `due_date + 3` dias; **ou** categoria do provedor do tipo "pagamento de cartão". Pagamento parcial: casa com a fatura pelo intervalo de datas + categoria do provedor.
 - **Transferência:** saída numa conta do usuário e entrada de mesmo |valor| noutra conta do **mesmo** usuário, em até 3 dias, ainda sem par → `internal_pair_id`.
+- **Transferência para si mesmo:** transação de conta corrente, saída ou entrada, com categoria do provedor "Same person transfer" (e as variantes Cash, PIX e TED) → `transfer`, com `internal_pair_id` nulo se a outra ponta não foi achada (A-T33). O pagamento de fatura e o par vêm antes.
 - O lado do cartão (crédito de "pagamento recebido") também é marcado como interno.
 - Desfazer (`internal_source='user'`, `internal_kind=null`) nunca é remarcado.
 
@@ -232,8 +235,8 @@ Azul quase preto com ciano, da mesma família do site de roadmap do dono, sem co
 - **Consequências:** é determinístico e grátis. A qualidade depende da normalização. Se M1 falhar depois de 2 meses, reavaliar com um LLM (nova ADR).
 
 ### ADR-06: Movimentações internas por casamento de valor e data
-- **Decisão:** as regras estão descritas em "Regras de negócio": fatura por valor exato e janela do vencimento (ou categoria do provedor); transferência com valor exato, contas do mesmo usuário e até 3 dias. Desfazer é definitivo.
-- **Consequências:** pagamento de fatura com valor diferente do total (parcial ou rotativo) depende da categoria do provedor. Os casos sem par aparecem num filtro "possível movimentação interna" para revisão.
+- **Decisão:** as regras estão descritas em "Regras de negócio": fatura por valor exato e janela do vencimento (ou categoria do provedor); transferência com valor exato, contas do mesmo usuário e até 3 dias, ou categoria do provedor "Same person transfer*", mesmo sem a outra conta conectada (decisão do dono, 2026-12-23). Desfazer é definitivo.
+- **Consequências:** pagamento de fatura com valor diferente do total (parcial ou rotativo) depende da categoria do provedor. Se o banco errar e chamar de "Same person" um envio a outra pessoa, o gasto some do total até o usuário o desfazer em "Revisar internas". Os casos sem par aparecem num filtro "possível movimentação interna" para revisão.
 
 ### ADR-07: Competência = mês da fatura; parcelas futuras projetadas, não gravadas
 - **Consequências:** o relatório do mês bate com a fatura (M2); a tela de gastos usa a data do lançamento (R13). As parcelas futuras são uma projeção e mudam se a compra for estornada.

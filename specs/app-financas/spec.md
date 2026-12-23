@@ -96,7 +96,8 @@ Como dono, quero saber quando uma conexão parou de atualizar para não decidir 
 
 **R6 — Categorias padrão e editáveis**
 Como dono, quero começar com uma lista pronta de categorias e poder ajustá-la ao meu jeito.
-- **Dado** um usuário novo, **quando** ele entra pela primeira vez, **então** existe uma lista padrão de categorias (ex.: Mercado, Restaurante, Transporte, Moradia, Saúde, Lazer, Assinaturas, Educação, Outros).
+- **Dado** um usuário novo, **quando** ele entra pela primeira vez, **então** existe uma lista padrão de categorias (ex.: Mercado, Restaurante, Transporte, Moradia, Saúde, Lazer, Assinaturas, Educação, Pix e transferências, Boletos, Financiamentos, Serviços, Outros).
+- **Dado** que o app ganha uma categoria padrão nova, **quando** a próxima sincronização roda, **então** ela aparece para quem já usa o app, e as transações já importadas que o app tinha posto em Outros e que o banco classifica nela mudam para ela, em qualquer mês. O que eu corrigi à mão não muda.
 - **Dado** a lista de categorias, **quando** crio, renomeio ou excluo uma categoria, **então** a mudança vale para todas as minhas telas e relatórios.
 - **Dado** que junto a categoria A na categoria B, **quando** confirmo, **então** todas as transações e regras de A passam para B.
 
@@ -111,6 +112,7 @@ Como dono, quero que as transações já cheguem categorizadas e que o app apren
 Como dono, quero que pagamento de fatura e transferências entre minhas contas não contem como gasto, para não contar o mesmo dinheiro duas vezes.
 - **Dado** um débito na conta corrente que corresponde ao pagamento de uma fatura de cartão meu, **quando** ele é importado, **então** o app o marca como *movimentação interna* e o tira dos totais de gasto e receita.
 - **Dado** uma saída numa conta minha e uma entrada de mesmo valor em outra conta minha em datas próximas, **quando** ambas são importadas, **então** o app as marca como transferência interna.
+- **Dado** uma transação de conta corrente que o banco classifica como transferência para mim mesmo, **quando** ela é importada, **então** o app a marca como transferência interna, mesmo que a outra conta não esteja conectada (decisão do dono, 2026-12-23).
 - **Dado** uma marcação automática errada, **quando** eu a desfaço, **então** a transação volta a contar como gasto/receita e o app não a remarca nas sincronizações seguintes.
 
 **R9 — Compras parceladas, parcela por parcela**
