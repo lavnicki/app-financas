@@ -108,6 +108,8 @@ def test_listar_mostra_ativas_e_arquivadas(client: TestClient, banco: Banco) -> 
     assert r.status_code == 200
     assert "Mercado" in r.text
     assert "<h2>Arquivadas</h2>" in r.text
+    assert r.text.count("<details") == 2  # uma por categoria ativa, sem tabela larga
+    assert "<table" not in r.text
 
 
 def test_criar_e_nome_unico_sem_caixa(client: TestClient, banco: Banco) -> None:

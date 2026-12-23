@@ -7,24 +7,37 @@
 {% endblock %}
 {% block content %}
 <h1>Conexões</h1>
-<p>Dados atualizados 1x por dia pelo provedor.</p>
+{% if conexoes %}
+{% set altura = [conexoes | length * 34, 68] | max %}
+{% set meio = altura / 2 %}
+<section class="painel">
+  <svg class="mapa" viewBox="0 0 330 {{ altura }}" aria-hidden="true">
+    {% for c in conexoes %}{% set y = meio + (loop.index0 - (conexoes | length - 1) / 2) * 34 %}
+    <path{% if c.last_error %} class="falha"{% endif %} d="M112 {{ y }}C142 {{ y }} 142 {{ meio }} 168 {{ meio }}"/>
+    <rect x="1" y="{{ y - 13 }}" width="111" height="26" rx="6"/><text x="56" y="{{ y + 4 }}">{{ (c.institution or "Banco") | truncate(15, True, "…", 0) }}</text>
+    {% endfor %}
+    <path d="M226 {{ meio }}H262"/>
+    <rect x="168" y="{{ meio - 13 }}" width="58" height="26" rx="6"/><text x="197" y="{{ meio + 4 }}">Pluggy</text>
+    <rect class="app" x="262" y="{{ meio - 13 }}" width="67" height="26" rx="6"/><text x="295" y="{{ meio + 4 }}">finapp</text>
+  </svg>
+</section>
+{% endif %}
+<section class="painel">
+  <h2>Bancos</h2>
+  {% for c in conexoes %}
+  <article class="linha">
+    <div>
+      <h3>{{ c.institution or "Banco sem nome" }}</h3>
+      <small>{% if c.last_success_at %}atualizado em {{ c.last_success_at | datahora_br }}{% else %}ainda sem atualização{% endif %}</small>
+      {% if c.status != "UPDATED" %}<small>status na Pluggy: {{ c.status }}</small>{% endif %}
+    </div>
+    <span class="situacao{% if c.last_error %} negativo{% endif %}">{% if c.last_error %}Falha na última atualização{% else %}OK{% endif %}</span>
+  </article>
+  {% else %}
+  <p>Nenhuma conexão ainda.</p>
+  {% endfor %}
+</section>
 <p id="conectar-erro" role="alert" hidden></p>
 <button type="button" id="conectar" data-csp-nonce="{{ nonce }}">Conectar banco</button>
-{% if conexoes %}
-<table>
-  <thead><tr><th>Instituição</th><th>Status</th><th>Última atualização</th><th>Situação</th></tr></thead>
-  <tbody>
-  {% for c in conexoes %}
-    <tr>
-      <td>{{ c.institution or "—" }}</td>
-      <td>{{ c.status }}</td>
-      <td>{{ c.last_success_at | datahora_br if c.last_success_at else "—" }}</td>
-      <td>{% if c.last_error %}Falha na última atualização{% else %}OK{% endif %}</td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
-{% else %}
-<p>Nenhuma conexão ainda.</p>
-{% endif %}
+<p class="nota">Dados atualizados 1x por dia pelo provedor.</p>
 {% endblock %}
