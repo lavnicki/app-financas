@@ -162,6 +162,7 @@ def _f(due: date, total: str | None = "300", close: date | None = None) -> Bill:
         ),  # paga: a seguinte
         # Mesmo valor: o pagamento atrasado da vencida não quita a próxima.
         ([_f(DEZ10), _f(JAN10)], [(HOJE, "300")], (JAN, JAN10, D(300))),
+        ([_f(DEZ10, "-100"), _f(JAN10)], [], (JAN, JAN10, D(300))),  # total credor não é pagamento
         # Sem total, fica em aberto e o crédito não passa para a seguinte.
         ([_f(JAN10, None, DEZ10), _f(FEV10)], [(HOJE, "300")], (JAN, JAN10, None)),
         ([_f(DEZ10, None), _f(JAN10)], [(DEZ10, "300")], (JAN, JAN10, D(300))),
@@ -184,4 +185,3 @@ def test_valor_da_proxima_fatura() -> None:
     assert bill_amount(D(1000), falta, compras) == (D(400), True)
     assert bill_amount(D(500), falta, compras) == (D(500), True)  # o banco não inclui as futuras
     assert bill_amount(D(-100), listada, compras) == (D(0), False)
-    assert bill_amount(D(-100), falta, []) == (D(0), True)

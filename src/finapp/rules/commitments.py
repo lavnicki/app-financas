@@ -115,7 +115,7 @@ def next_bill(
         return NextBill(mes, aberta, None, None)
     pago = sum((v for d, v in credits if desde <= d <= today), Decimal(0))
     for b in fila:
-        abate = Decimal(0) if b.total is None else min(pago, b.total)
+        abate = Decimal(0) if b.total is None else min(pago, max(b.total, Decimal(0)))
         pago = Decimal(0) if b.total is None else pago - abate  # sem total: não sobra crédito
         resto = None if b.total is None else b.total - abate
         if b.due >= today and (resto is None or resto > 0):
