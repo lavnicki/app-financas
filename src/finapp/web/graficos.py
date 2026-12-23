@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
+from itertools import accumulate
 
 LARGURA = 310.0
 ALTURA = 80.0
@@ -46,3 +47,18 @@ def barras(dias: Sequence[Decimal], hoje: int | None = None) -> list[Barra]:
             )
         )
     return saida
+
+
+def curvas(*series: Sequence[Decimal]) -> list[str]:
+    """`points` da soma acumulada de cada série, na mesma escala; o eixo x tem sempre 31 dias."""
+    somas = [list(accumulate(dias)) for dias in series]
+    maior = max((s[-1] for s in somas if s), default=Decimal(0))
+    util = ALTURA - 2 * MINIMO  # margem para o traço não ser cortado
+    return [
+        " ".join(
+            f"{MINIMO + i * (LARGURA - 2 * MINIMO) / 30:.1f},"
+            f"{ALTURA - MINIMO - util * parte(v, maior) / 100:.1f}"
+            for i, v in enumerate(soma)
+        )
+        for soma in somas
+    ]

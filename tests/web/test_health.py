@@ -33,7 +33,7 @@ def test_health_cabecalhos_e_raiz() -> None:
     assert r.headers["referrer-policy"] == "same-origin"
     r = client.get("/", follow_redirects=False)
     assert (r.status_code, r.headers["location"]) == (303, "/inicio")
-    for arquivo in ("pico-2.1.1.min.css", "htmx-2.0.11.min.js", "chart-4.6.3.umd.min.js"):
+    for arquivo in ("pico-2.1.1.min.css", "htmx-2.0.11.min.js"):
         assert client.get(f"/static/{arquivo}").status_code == 200
 
 

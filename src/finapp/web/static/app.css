@@ -96,3 +96,40 @@ nav.menu a[aria-current="page"] { color: var(--destaque); box-shadow: inset 0 -2
 .painel > h2 + .linha { border-top: 0; padding-top: 0; }
 .linha h3 { margin: 0; font-size: 1rem; }
 .linha small { display: block; color: var(--texto-2); }
+
+/* Gastos (A-T32c) */
+.meses { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; }
+.meses h1 { margin: 0; }
+.meses a { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; font-size: 1.6rem; line-height: 1; text-decoration: none; border: 1px solid var(--linha); border-radius: var(--pico-border-radius); }
+.abas { display: flex; gap: 1.25rem; border-bottom: 1px solid var(--linha); }
+.abas a { padding: 0.6rem 0; color: var(--texto-2); text-decoration: none; }
+.abas a[aria-current] { color: var(--destaque); box-shadow: inset 0 -2px var(--destaque); }
+.curva { display: block; width: 100%; height: auto; }
+.curva polyline { fill: none; stroke: var(--destaque); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.curva .antes { stroke: var(--texto-2); stroke-width: 1.25; stroke-dasharray: 3 3; }
+.chave::before { content: ""; display: inline-block; width: 1rem; margin-right: 0.4rem; vertical-align: middle; border-top: 2px solid var(--destaque); }
+.chave.antes::before { border-top: 2px dashed var(--texto-2); }
+.nota { margin: 0.5rem 0 0; color: var(--texto-2); font-size: 0.8rem; }
+.categoria { margin: 0; padding: 0.7rem 0; border: 0; border-top: 1px solid var(--linha); }
+.painel > h2 + .categoria { border-top: 0; padding-top: 0; }
+.categoria summary { display: grid; grid-template-columns: 1fr auto; gap: 0.4rem 1rem; margin: 0; color: var(--texto); }
+.categoria summary::after { display: none; }
+.categoria progress { grid-column: 1 / -1; height: 0.4rem; margin: 0; --pico-progress-background-color: var(--trilho); --pico-progress-color: var(--destaque); }
+.categoria[open] > div { margin-top: 0.75rem; }
+.comparar, .tx-list form { --pico-spacing: 0; }
+.comparar { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0; }
+.comparar > * { flex: 1 1 9rem; width: auto; margin: 0; }
+.comparar + h3 { margin: 1rem 0 0; font-size: 1rem; }
+#comparacao { margin: 0; }
+#comparacao th, #comparacao td { padding-inline: 0; background: none; }
+#comparacao small { display: block; color: var(--texto-2); }
+#comparacao .valor, #comparacao th:last-child { text-align: right; }
+.tx-list { margin: 0; padding: 0; }
+.tx-list li { margin: 0; padding: 0.6rem 0; list-style: none; border-top: 1px solid var(--linha); }
+.tx { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.tx strong { font-weight: 500; overflow-wrap: anywhere; }
+.tx small { display: block; color: var(--texto-2); }
+.tx-list .acao { width: auto; min-height: 2.25rem; margin: 0; padding: 0.25rem 0; background: none; border: 0; color: var(--destaque); font-size: 0.85rem; }
+.tx-list form { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.5rem 0 0; }
+.tx-list form > * { flex: 1 1 7rem; width: auto; margin: 0; }
+.tx-list form > select { flex-basis: 100%; }
