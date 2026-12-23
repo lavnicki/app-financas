@@ -25,9 +25,8 @@ MES = Query(pattern=r"^(19|20)\d{2}-(0[1-9]|1[0-2])$")
 
 
 def to_spend(tx: Transaction) -> SpendTx:
-    return SpendTx(
-        tx.category_id, tx.amount, tx.date, tx.competence_month, tx.internal_kind, tx.removed_at
-    )
+    """Sem a competência: nas telas, o mês é o da data da compra (R13, A-T32f)."""
+    return SpendTx(tx.category_id, tx.amount, tx.date, None, tx.internal_kind, tx.removed_at)
 
 
 @router.get("/gastos/transacoes", response_class=HTMLResponse)
@@ -42,7 +41,7 @@ def transacoes(
     # Gasto positivo, como a tabela e o total; as listas de revisão mostram o valor com sinal.
     txs = [
         t.model_copy(update={"amount": abs(t.amount)})
-        for t in transactions.list_month(conn, month)
+        for t in transactions.list_by_date(conn, month)
         if t.category_id == categoria and spending.counts(to_spend(t), month)
     ]
     return templates.TemplateResponse(request, "_tx_list.html", {"txs": txs})
@@ -51,7 +50,7 @@ def transacoes(
 def _curva(conn: Any, month: date, antes: date) -> dict[str, Any] | None:
     """Compras acumuladas do mês e do anterior; no mês corrente, a comparação para em hoje."""
     hoje = fmt.hoje()
-    if month > hoje:  # fatura futura: ainda não há compras com data no mês
+    if month > hoje:  # mês futuro: não há o que acumular até hoje
         return None
     ate = hoje.day if month == hoje.replace(day=1) else None
     agora, passado = (
@@ -77,7 +76,7 @@ def gastos(
     revisar: Annotated[str | None, Query(pattern="^internas$")] = None,
 ) -> Response:
     month = mes_de(mes)
-    txs = transactions.list_month(conn, month)
+    txs = transactions.list_by_date(conn, month)
     nomes: dict[UUID | None, str] = {
         c.id: c.name for c in categories.list_categories(conn, include_archived=True)
     }
@@ -108,10 +107,11 @@ def gastos(
     if comparar:
         outro = mes_de(comparar)
         outros = spending.by_category(
-            [to_spend(t) for t in transactions.list_month(conn, outro)], outro
+            [to_spend(t) for t in transactions.list_by_date(conn, outro)], outro
         )
         ctx["comparar"] = outro
         ctx["deltas"] = spending.compare(outros, totais)  # variação do `comparar` para `mes`
     ctx["parte"] = graficos.parte
-    ctx["curva"] = _curva(conn, month, antes)
+    ctx["curva"] = curva = _curva(conn, month, antes)
+    ctx["depois_de_hoje"] = ctx["total"] - curva["soma_agora"] if curva else Decimal(0)
     return templates.TemplateResponse(request, "spending.html", ctx)

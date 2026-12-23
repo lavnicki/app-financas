@@ -77,11 +77,6 @@ DADOS = [
 def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     monkeypatch.setattr(
         spending.transactions,
-        "list_month",
-        lambda conn, m: [t for t in DADOS if (t.competence_month or t.date.replace(day=1)) == m],
-    )
-    monkeypatch.setattr(
-        spending.transactions,
         "list_by_date",
         lambda conn, m: [t for t in DADOS if t.date.replace(day=1) == m],
     )
@@ -172,6 +167,30 @@ def test_parametro_invalido_422(client: TestClient) -> None:
     assert client.get("/gastos?revisar=outra").status_code == 422
     for extremo in ("0000-01", "0001-01", "9999-12"):  # as setas sairiam do calendário
         assert client.get(f"/gastos?mes={extremo}").status_code == 422
+
+
+def test_mes_e_o_da_compra_e_nao_o_da_fatura(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dados = [
+        _tx("-70", date(2026, 11, 20), description="NA FATURA", competence_month=DEZ),
+        _tx("-8", date(2026, 12, 2), description="SEM FATURA"),  # cartão, fatura ainda aberta
+        _tx("-5", date(2026, 12, 28), description="PARCELA ADIANTE"),
+    ]
+    monkeypatch.setattr(spending.transactions, "list_by_date",
+        lambda conn, m: [t for t in dados if t.date.replace(day=1) == m])  # fmt: skip
+    monkeypatch.setattr(fmt, "agora", lambda: datetime(2026, 12, 23, 15, 0, tzinfo=UTC))
+    dez = client.get("/gastos?mes=2026-12&comparar=2026-11").text
+    assert 'id="total">R$ 13,00<' in dez  # antes: 83, com a fatura de novembro junto
+    assert "dezembro até o dia 23 <b>R$ 8,00</b>" in dez
+    assert "Mais R$ 5,00 com data depois de hoje." in dez  # 13 = 8 + 5
+    assert "R$ 70,00 → R$ 13,00" in dez
+    nov = client.get("/gastos?mes=2026-11").text
+    assert 'id="total">R$ 70,00<' in nov
+    assert "depois de hoje" not in nov
+    url = f"/gastos/transacoes?categoria={MERCADO}&mes="
+    assert "NA FATURA" in client.get(url + "2026-11").text
+    assert "NA FATURA" not in client.get(url + "2026-12").text
 
 
 def test_setas_de_mes_viram_o_ano_e_mantem_a_revisao(client: TestClient) -> None:
