@@ -142,11 +142,13 @@ Ordem: (1) `category_source` `user` (manual) ou `installment` (herdada de outra 
 ### Parcelas e competência (ADR-07)
 - Cartão: `competence_month` = mês da fatura (`bill_id` → `due_date`). Se a fatura ainda não existir, usa a data de fechamento prevista do cartão.
 - Conta corrente: mês da `date`.
+- A competência serve à conciliação (relatório, M2, NF10) e às parcelas. As telas Início e Gastos usam a `date` do lançamento (a da compra; numa parcela, a da própria parcela; decisão do dono, 2026-12-23): pela competência, o mês corrente somava a fatura que vence nele com as compras ainda sem fatura. Risco: se o banco mandar em `date` a data original em todas as parcelas, elas se juntam no mês da compra; a A-T8 confere e, nesse caso, a tela passa a estimar a data da parcela.
+- A reaplicação de uma correção (R7) continua a cortar por competência, do mês corrente em diante. Assim, corrigir em dezembro também muda, na tela de novembro, a compra do mesmo estabelecimento que está na fatura de dezembro; as compras de faturas já vencidas não mudam.
 - `purchase_key` = hash(`account_id`, `merchant_norm`, valor da parcela, `installment_total`, data da 1ª parcela estimada com o dia limitado a 28), para agrupar as parcelas de uma compra mesmo quando o lançamento cai no fim de um mês curto. Sem identificador do provedor, o histórico pode ser indistinguível: parcelas com a mesma chave e números diferentes são tratadas como uma compra só; com o mesmo número, a chave é ambígua (ver "Rodada de sincronização"). A A-T8 confere se a Pluggy traz a data original da compra em cada parcela, o que tornaria a estimativa desnecessária.
 - Parcelas futuras (R12): o provedor costuma trazer só as parcelas já lançadas. As futuras são **projetadas** a partir de `installment_no`/`installment_total` e não são gravadas como transações.
 
 ### Orçamento e alertas
-Gasto do mês por categoria = soma de `amount < 0` com `internal_kind is null`, `removed_at is null`, `competence_month = mês`. Os alertas usam `dedupe_key = '<categoria>:<AAAA-MM>'` para 80% e 100%.
+Gasto do mês por categoria = soma de `amount < 0` com `internal_kind is null`, `removed_at is null`, data da compra no mês (como em Gastos, R13). Os alertas usam `dedupe_key = '<categoria>:<AAAA-MM>'` para 80% e 100%.
 
 ### Previsão do mês (R17)
 Saldo atual das contas correntes − recorrentes confirmados ainda não ocorridos no mês − faturas com vencimento até o fim do mês ainda não pagas − parcela do financiamento se vencer no mês. O resultado mostra os itens que compõem a conta.
@@ -234,7 +236,7 @@ Azul quase preto com ciano, da mesma família do site de roadmap do dono, sem co
 - **Consequências:** pagamento de fatura com valor diferente do total (parcial ou rotativo) depende da categoria do provedor. Os casos sem par aparecem num filtro "possível movimentação interna" para revisão.
 
 ### ADR-07: Competência = mês da fatura; parcelas futuras projetadas, não gravadas
-- **Consequências:** a tela de gastos bate com a fatura (M2). As parcelas futuras são uma projeção e mudam se a compra for estornada.
+- **Consequências:** o relatório do mês bate com a fatura (M2); a tela de gastos usa a data do lançamento (R13). As parcelas futuras são uma projeção e mudam se a compra for estornada.
 
 ### ADR-08: Front com Jinja2 + HTMX, sem SPA
 - **Contexto:** uma linguagem só, um deploy só, e o padrão do roadmap-site.
