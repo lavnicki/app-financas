@@ -83,7 +83,7 @@ class Mundo:
 
         return self.db(_f)  # type: ignore[no-any-return]
 
-    def conta(self, pid: str, kind: Any, nome: str, saldo: str | None) -> uuid.UUID:
+    def conta(self, pid: str, kind: Any, nome: str | None, saldo: str | None) -> uuid.UUID:
         up = accounts.upsert_account
         valor = D(saldo) if saldo else None
         return self.db(lambda c: up(c, self.c, pid, kind, nome, valor, None, NOW).id)  # type: ignore[no-any-return]
@@ -156,6 +156,18 @@ def test_emprestimo_em_conta_sintetica_conta_uma_vez(mundo: Mundo) -> None:
     mundo.ver(PARCIAL, "Consignado: valor não informado")
     mundo.emprestimo(sint, "L1", "400.00")
     assert mundo.ver("R$ 600,00", nao=(PARCIAL,)).count("Consignado") == 1  # sem duplicar
+
+
+def test_emprestimo_zerado_fica_recolhido_e_sem_nome_nao_mostra_o_id(mundo: Mundo) -> None:
+    pid = "loan:34ce7dc0-ba1e-4f62-8e06-6961718c061f"
+    sint = mundo.conta(pid, "loan", None, None)
+    mundo.emprestimo(sint, "L1", "0.00")
+    html = mundo.ver("Financiamentos zerados (1)", "Financiamento final 061f", nao=(pid, PARCIAL))
+    assert html.index("Corrente") < html.index('class="zerados"') < html.index("final 061f")
+    mundo.emprestimo(sint, "L1", "400.00")
+    mundo.ver("Financiamento final 061f", "-R$ 400,00", nao=("zerados", pid))
+    mundo.emprestimo(sint, "L1", None)  # desconhecido não é zero: continua à vista
+    mundo.ver(PARCIAL, "Financiamento final 061f: valor não informado", nao=("zerados",))
 
 
 def test_conta_real_de_financiamento_sem_emprestimo_e_parcial(mundo: Mundo) -> None:

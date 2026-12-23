@@ -2,16 +2,32 @@
 {% block title %}Início · finapp{% endblock %}
 {% block content %}
 {% set tipos = {"checking": "Conta corrente", "credit_card": "Cartão", "loan": "Financiamento"} %}
+{% set icones = {"checking": "M3 10l9-6 9 6M5 10v8M10 10v8M14 10v8M19 10v8M3 20h18", "credit_card": "M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18M7 15h3", "loan": "M4 11l8-7 8 7v9H4zM10 20v-6h4v6"} %}
+{% macro conta(l) %}
+<details class="conta">
+  <summary>
+    <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="{{ icones[l.tipo] }}"/></svg>
+    <span class="nome"><b>{{ l.nome }}</b>
+      <small>{{ tipos[l.tipo] }}{% if l.proxima %} · vence {{ l.proxima.due_date.strftime("%d/%m") }}{% endif %}</small></span>
+    {% if l.ausente %}<span class="negativo">não listada desde {{ l.ausente | data_br }}</span>
+    {% elif l.valor is none or l.tipo == "checking" %}<span class="valor{% if l.valor is not none and l.valor < 0 %} negativo{% endif %}">{{ l.valor | brl }}</span>
+    {% else %}<span class="valor{% if l.valor > 0 %} negativo{% endif %}">{{ (-l.valor) | brl_sinal }}</span>{% endif %}
+  </summary>
+  <small>{% if l.c.institution %}conexão: {{ l.c.institution }}<br>{% endif %}
+    {% if l.proxima %}próxima fatura: vence em {{ l.proxima.due_date.strftime("%d/%m/%Y") }}, {{ l.proxima.total_amount | brl }}<br>{% endif %}
+    {% if l.c.balance_at and not l.ausente %}atualizado em {{ l.c.balance_at | datahora_br }} · {% endif %}{% if l.c.history_from %}dados desde {{ l.c.history_from.strftime("%d/%m/%Y") }}{% else %}sem lançamentos{% endif %}</small>
+</details>
+{% endmacro %}
 <h1 class="so-leitor">Início</h1>
 {% for c in com_erro %}
 <p class="aviso" role="alert"><span><strong>{{ c.institution or "Conexão" }}</strong> falhou em {{ c.error_since | data_br }}.</span> <a href="/conexoes">Reconectar</a></p>
 {% endfor %}
-<section class="destaque">
+<section class="destaque saldo">
   <h2>Saldo líquido</h2>
   <p class="numero">{{ nw.total | brl }}</p>
   {% if tem or deve %}
   <svg class="proporcao" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true"><rect class="deve" width="100" height="4"/><rect class="tem" width="{{ parte_tem }}" height="4"/></svg>
-  <p class="legenda"><span>Tenho <b>{{ tem | brl }}</b></span> <span>Devo <b class="negativo">{{ deve | brl }}</b></span></p>
+  <dl class="saldos"><div class="tenho"><dt>Tenho</dt><dd>{{ tem | brl }}</dd></div><div class="devo"><dt>Devo</dt><dd>{{ deve | brl }}</dd></div></dl>
   {% endif %}
   {% if stale %}<p role="alert"><small><strong>Atenção:</strong> o saldo líquido inclui dado desatualizado.</small></p>{% endif %}
   {% if nw.partial %}<div role="alert"><p>Total parcial; falta:</p><ul>{% for m in nw.missing %}<li>{{ m }}</li>{% endfor %}</ul></div>{% endif %}
@@ -20,28 +36,22 @@
 {% if linhas %}
 <section class="painel">
   <h2><a href="/gastos">Compras de {{ hoje | mes_nome }}</a> <span class="valor">{{ gasto_mes | brl }}</span></h2>
-  <svg class="barras" viewBox="0 0 310 80" role="img" aria-label="Compras por dia em {{ hoje | mes_nome }}">
-    {% for b in barras %}<rect{% if b.hoje %} class="hoje"{% endif %} x="{{ b.x }}" y="{{ b.y }}" width="{{ b.largura }}" height="{{ b.altura }}" rx="1.5"><title>dia {{ b.dia }}: {{ b.valor | brl }}</title></rect>{% endfor %}
+  <svg class="barras" viewBox="0 0 310 94" role="img" aria-label="Compras por dia em {{ hoje | mes_nome }}">
+    {% for b in barras %}<rect{% if b.hoje %} class="hoje"{% elif b.dia > hoje.day %} class="futuro"{% endif %} x="{{ b.x }}" y="{{ b.y }}" width="{{ b.largura }}" height="{{ b.altura }}" rx="1.5"><title>dia {{ b.dia }}: {{ b.valor | brl }}</title></rect>{% if b.hoje %}<text x="{{ [[b.x + b.largura / 2, 12] | max, 298] | min }}" y="92">hoje</text>{% endif %}{% endfor %}
   </svg>
 </section>
 {% endif %}
 <section class="painel">
   <h2>Contas</h2>
-  {% for l in linhas %}
-  <article class="linha">
-    <div>
-      <h3>{{ l.nome }}</h3>
-      <small>{{ tipos[l.tipo] }}{% if l.c.institution %} · {{ l.c.institution }}{% endif %}</small>
-      {% if l.proxima %}<small>próxima fatura: vence em {{ l.proxima.due_date.strftime("%d/%m/%Y") }}, {{ l.proxima.total_amount | brl }}</small>{% endif %}
-      <small>{% if l.c.balance_at and not l.ausente %}atualizado em {{ l.c.balance_at | datahora_br }} · {% endif %}{% if l.c.history_from %}dados desde {{ l.c.history_from.strftime("%d/%m/%Y") }}{% else %}sem lançamentos{% endif %}</small>
-    </div>
-    {% if l.ausente %}<span class="negativo">não listada desde {{ l.ausente | data_br }}</span>
-    {% elif l.valor is none or l.tipo == "checking" %}<span class="valor{% if l.valor is not none and l.valor < 0 %} negativo{% endif %}">{{ l.valor | brl }}</span>
-    {% else %}<span class="valor{% if l.valor > 0 %} negativo{% endif %}">{{ (-l.valor) | brl_sinal }}</span>{% endif %}
-  </article>
-  {% else %}
+  {% for l in linhas if not l.zerado %}{{ conta(l) }}{% else %}{% if not linhas %}
   <p>Nenhuma conta ainda. <a href="/conexoes">Conectar um banco</a>.</p>
-  {% endfor %}
+  {% endif %}{% endfor %}
+  {% set zerados = linhas | selectattr("zerado") | list %}
+  {% if zerados %}
+  <details class="zerados"><summary>Financiamentos zerados ({{ zerados | length }})</summary>
+    {% for l in zerados %}{{ conta(l) }}{% endfor %}
+  </details>
+  {% endif %}
 </section>
 </div>
 {% endblock %}
