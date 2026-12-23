@@ -9,13 +9,7 @@ from uuid import UUID
 
 import pytest
 
-from finapp.rules.internal import (
-    SELF_TRANSFER_CATEGORIES,
-    BillView,
-    InternalMark,
-    TxView,
-    detect,
-)
+from finapp.rules.internal import BillView, InternalMark, TxView, detect
 
 CORRENTE, POUPANCA, CARTAO, OUTRO_CARTAO, EMPRESTIMO = (UUID(int=n) for n in range(100, 105))
 VENCE = date(2026, 10, 10)
@@ -172,10 +166,10 @@ def test_marca_automatica_anterior_e_recalculada() -> None:
     assert _marcas([antiga]) == set()
 
 
-@pytest.mark.parametrize("categoria", SELF_TRANSFER_CATEGORIES)
+@pytest.mark.parametrize("sufixo", ["", " - Cash", " - PIX", " - TED"])
 @pytest.mark.parametrize("valor", ["-300.00", "300.00"])
-def test_transferencia_para_si_mesmo_sem_a_outra_conta(categoria: str, valor: str) -> None:
-    dia = date(2026, 9, 12)
+def test_transferencia_para_si_mesmo_sem_a_outra_conta(sufixo: str, valor: str) -> None:
+    dia, categoria = date(2026, 9, 12), f"Same person transfer{sufixo}"
     marca = InternalMark(UUID(int=1), "transfer", None)
     assert _marcas([_tx(1, CORRENTE, valor, dia, categoria)]) == {marca}
     assert _marcas([_tx(1, CORRENTE, valor, dia, categoria, source="user")]) == set()

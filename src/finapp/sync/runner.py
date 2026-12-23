@@ -144,10 +144,8 @@ def _restore(stats: RunStats, antes: RunStats) -> None:
 
 def _sync_user(ctx: Ctx, only: UUID | None) -> None:
     ok_antes = ctx.stats.connections_ok
-    todas = connections.list_connections(ctx.conn)
-    for c in todas:
-        if only is not None and c.id != only:
-            continue
+    pedidas = [c for c in connections.list_connections(ctx.conn) if only in (None, c.id)]
+    for c in pedidas:
         antes = replace(ctx.stats)
         try:
             with ctx.conn.transaction():  # savepoint: um erro desfaz só esta conexão
@@ -159,7 +157,7 @@ def _sync_user(ctx: Ctx, only: UUID | None) -> None:
             connections.mark_error(ctx.conn, c.id, ERROR_SYNC, ctx.now)
         if not ok:
             ctx.stats.connections_error += 1
-    movidas = _move_from_outros(ctx) if todas else 0  # A-T33: mesmo com as conexões puladas
+    movidas = _move_from_outros(ctx) if pedidas else 0  # A-T33: mesmo se puladas
     # Só pulou ou falhou e nada foi movido: nada mudou, evita ler tudo.
     if ctx.stats.connections_ok > ok_antes or movidas:
         internal.sync_internal(ctx.conn)  # A-T13i: com tudo de todas as conexões já gravado

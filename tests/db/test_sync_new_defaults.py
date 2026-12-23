@@ -12,7 +12,7 @@ import psycopg
 import pytest
 
 from finapp.db import close_pool, init_pool, user_session
-from finapp.db.repos import categories
+from finapp.db.repos import categories, connections
 from finapp.providers.base import ProviderAccount, ProviderItem, ProviderTransaction
 from finapp.sync import runner, seed
 from finapp.sync.runner import run
@@ -62,8 +62,9 @@ def adm(db_url: str, migrated: list[str]) -> Iterator[psycopg.Connection]:
         close_pool()
 
 
-def _rodada() -> tuple[int, int]:
-    stats = run(Prov(), HOJE, now=dt.datetime.combine(HOJE, dt.time(12), dt.UTC))
+def _rodada(conexao: uuid.UUID | None = None) -> tuple[int, int]:
+    agora = dt.datetime.combine(HOJE, dt.time(12), dt.UTC)
+    stats = run(Prov(), HOJE, now=agora, connection_id=conexao)
     assert stats.connections_error == 0
     return stats.connections_ok, stats.connections_skipped
 
@@ -135,26 +136,17 @@ def test_mapa_do_usuario_e_outro_usuario_nao_mudam(adm: psycopg.Connection) -> N
     _rodada()
     _como_antes(adm)
     with user_session(a) as conn:
-        outros = categories.default_ids(conn)["outros"]
-        categories.upsert_provider_map(conn, "Transfer - PIX", outros)
-        assert seed.move_from_outros(conn) == 4
-        assert seed.move_from_outros(conn) == 0  # idempotente
-    assert _estado(adm, "i1")["pix"][0] == "Outros"
-    assert {e[0] for e in _estado(adm, "i2").values()} == {"Outros"}
-    with user_session(b) as conn:
-        assert seed.move_from_outros(conn) == 5
-
-
-def test_mapa_do_usuario_com_destino_arquivado(adm: psycopg.Connection) -> None:
-    u = _usuario(adm, "i1")
-    _rodada()
-    _como_antes(adm)
-    with user_session(u) as conn:
         minha = categories.create_category(conn, "Minha").id
         categories.upsert_provider_map(conn, "Transfer - PIX", minha)
-        categories.archive_category(conn, minha)
-    assert _rodada() == (0, 1)
-    assert _estado(adm, "i1") == ESPERADO | {"pix": ("Outros", "map", None)}
+        categories.archive_category(conn, minha)  # a linha do mapa fica, com destino arquivado
+        categories.upsert_provider_map(conn, "Bank slip", categories.default_ids(conn)["outros"])
+        [conexao] = connections.list_connections(conn)
+    assert _rodada(conexao.id) == (0, 1)  # só a conexão de A, pulada
+    fica = ("Outros", "map", None)
+    assert _estado(adm, "i1") == ESPERADO | {"pix": fica, "boleto": fica}
+    assert {(e[0], e[2]) for e in _estado(adm, "i2").values()} == {("Outros", None)}
+    with user_session(b) as conn:
+        assert (seed.move_from_outros(conn), seed.move_from_outros(conn)) == (5, 0)  # idempotente
 
 
 def test_falha_da_etapa_nao_para_a_rodada(
