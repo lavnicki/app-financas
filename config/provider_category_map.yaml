@@ -1,6 +1,7 @@
 # Categoria da Pluggy (texto de `transaction.category`) → chave em default_categories.yaml.
 # Fonte: árvore de categorias do guia público "Transaction Categorization" (docs.pluggy.ai).
-# Sem equivalente → outros.
+# Sem equivalente → outros. As linhas das chaves de `sync/seed.py::NOVAS` também valem para o
+# que já foi importado (A-T33).
 
 # Renda
 Income: outras_receitas
@@ -11,9 +12,9 @@ Non-recurring income: outras_receitas
 Salary: salario
 
 # Empréstimos e financiamentos
-Loans and Financing: outros
-Loans: outros
-Financing: outros
+Loans and Financing: financiamentos
+Loans: financiamentos
+Financing: financiamentos
 Late payment and overdraft costs: impostos_taxas
 Interests charged: impostos_taxas
 Real estate financing: moradia
@@ -31,26 +32,26 @@ Pension: investimento
 Proceeds interests and dividends: outras_receitas
 
 # Transferências (as internas são marcadas à parte, R8)
-Same person transfer: outros
-Same person transfer - Cash: outros
-Same person transfer - PIX: outros
-Same person transfer - TED: outros
-Transfers: outros
-Transfer - Bank slip (Boleto): outros
-Transfer - Cash: outros
-Transfer - Check: outros
-Transfer - DOC: outros
-Transfer - Foreign exchange: outros
-Transfer - Internal: outros
-Transfer - PIX: outros
-Transfer - TED: outros
+Same person transfer: pix_transferencias
+Same person transfer - Cash: pix_transferencias
+Same person transfer - PIX: pix_transferencias
+Same person transfer - TED: pix_transferencias
+Transfers: pix_transferencias
+Transfer - Bank slip (Boleto): boletos
+Transfer - Cash: pix_transferencias
+Transfer - Check: pix_transferencias
+Transfer - DOC: pix_transferencias
+Transfer - Foreign exchange: pix_transferencias
+Transfer - Internal: pix_transferencias
+Transfer - PIX: pix_transferencias
+Transfer - TED: pix_transferencias
 Credit card payment: outros
-Third-party transfers: outros
-Bank slip: outros
+Third-party transfers: pix_transferencias
+Bank slip: boletos
 Debt card: outros
-DOC: outros
-PIX: outros
-TED: outros
+DOC: pix_transferencias
+PIX: pix_transferencias
+TED: pix_transferencias
 
 # Obrigações legais
 Legal obligations: outros
@@ -58,7 +59,7 @@ Blocked balances: outros
 Alimony: outros
 
 # Serviços
-Services: outros
+Services: servicos
 Telecommunications: contas
 Internet: contas
 Mobile: contas
@@ -156,8 +157,8 @@ Vehicle ownership taxes and fees: impostos_taxas
 Traffic tickets: impostos_taxas
 
 # Seguros e lazer
-Insurance: outros
-Life insurance: outros
+Insurance: servicos
+Life insurance: servicos
 Home Insurance: moradia
 Health insurance: saude
 Vehicle insurance: transporte

@@ -23,7 +23,7 @@ from finapp.notify import alerts
 from finapp.notify.alerts import Sender
 from finapp.providers.base import DataProvider, ProviderAccount, ProviderItem
 from finapp.sync import accounts as etapas
-from finapp.sync import internal
+from finapp.sync import internal, seed
 from finapp.sync.derive import Deriver
 
 _log = logging.getLogger("finapp.sync.runner")
@@ -144,7 +144,8 @@ def _restore(stats: RunStats, antes: RunStats) -> None:
 
 def _sync_user(ctx: Ctx, only: UUID | None) -> None:
     ok_antes = ctx.stats.connections_ok
-    for c in connections.list_connections(ctx.conn):
+    todas = connections.list_connections(ctx.conn)
+    for c in todas:
         if only is not None and c.id != only:
             continue
         antes = replace(ctx.stats)
@@ -158,8 +159,20 @@ def _sync_user(ctx: Ctx, only: UUID | None) -> None:
             connections.mark_error(ctx.conn, c.id, ERROR_SYNC, ctx.now)
         if not ok:
             ctx.stats.connections_error += 1
-    if ctx.stats.connections_ok > ok_antes:  # só pulou ou falhou: nada mudou, evita ler tudo
+    movidas = _move_from_outros(ctx) if todas else 0  # A-T33: mesmo com as conexões puladas
+    # Só pulou ou falhou e nada foi movido: nada mudou, evita ler tudo.
+    if ctx.stats.connections_ok > ok_antes or movidas:
         internal.sync_internal(ctx.conn)  # A-T13i: com tudo de todas as conexões já gravado
+
+
+def _move_from_outros(ctx: Ctx) -> int:
+    """Num savepoint: uma falha aqui não desfaz a importação nem para a rodada (A-T33)."""
+    try:
+        with ctx.conn.transaction():
+            return seed.move_from_outros(ctx.conn)
+    except Exception:
+        _log.warning("categorias não movidas", extra={"event": "sync.move", "status": "error"})
+        return 0
 
 
 def _sync_connection(ctx: Ctx, c: Connection) -> bool:

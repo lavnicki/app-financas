@@ -143,7 +143,7 @@ def test_primeiro_acesso_cria_categorias_padrao(banco: dict[str, list[Any]]) -> 
     assert banco["sessoes"] == [None, USER] * 3
     # 1º acesso cria; o 2º confirma que já existem; do 3º em diante não chama mais.
     assert banco["defaults"] == [deps.default_categories()] * 2
-    assert len(banco["defaults"][0]) == 20
+    assert len(banco["defaults"][0]) == 24
     assert banco["defaults"][0]["outros"] == "Outros"
 
 

@@ -11,8 +11,11 @@ from uuid import UUID
 import yaml
 
 from finapp.config import config_dir
-from finapp.db.repos import categories, rules
+from finapp.db.repos import categories, rules, transactions
 from finapp.rules import merchant
+
+# Chaves criadas depois da 1ª versão da lista: valem também para o que já foi importado (A-T33).
+NOVAS = frozenset({"pix_transferencias", "boletos", "financiamentos", "servicos"})
 
 
 @cache
@@ -45,3 +48,15 @@ def load(conn: Any) -> Seed:
         global_map={str(p): ids[k] for p, k in mapa if k in ids},
         fallback=ids[categories.FALLBACK_KEY],
     )
+
+
+def move_from_outros(conn: Any) -> int:
+    """Leva às categorias `NOVAS` o que o app tinha posto em Outros (A-T33). O mapa do usuário
+    vence, e a chave que resolve para o fallback (arquivada ou juntada nele) não move nada."""
+    s = load(conn)
+    destinos = {
+        str(p): s.global_map[p]
+        for p, k in _yaml("provider_category_map.yaml").items()
+        if k in NOVAS and p in s.global_map and p not in s.user_map
+    }
+    return transactions.move_mapped(conn, {p: id for p, id in destinos.items() if id != s.fallback})

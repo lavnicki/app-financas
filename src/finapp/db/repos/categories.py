@@ -44,15 +44,20 @@ def lock_categorization(conn: Connection[Any]) -> None:
 
 
 def ensure_defaults(conn: Connection[Any], defaults: Mapping[str, str]) -> bool:
-    """Cria as padrão (chave → nome) só se o usuário não tiver nenhuma; não recria (A-T13).
+    """Cria as padrão (chave → nome) cuja chave o usuário não tem; não recria (A-T13, A-T33).
+    `True` se criou ou adotou alguma.
 
     Uma categoria do usuário com o nome de uma padrão (sem caixa) é adotada como a padrão
-    daquela chave e, se foi arquivada sem junção, volta a ficar ativa. Num savepoint: ou todas
-    as chaves resolvem para uma categoria ativa, ou nada muda (`ValueError`)."""
+    daquela chave e, se foi arquivada sem junção, volta a ficar ativa; a que já é outra padrão
+    mantém a sua chave. Num savepoint: na 1ª criação, ou todas as chaves resolvem para uma
+    categoria ativa, ou nada muda (`ValueError`). Para quem já tem as padrão, a chave nova sem
+    nome livre fica de fora (o mapa dela cai no fallback), para não travar o acesso."""
     with conn.transaction():
         lock_categorization(conn)  # outra sessão do usuário espera e relê
-        ja_tem = conn.execute("select exists (select from categories where is_default)")
-        if (row := ja_tem.fetchone()) is None or row[0]:
+        linhas = conn.execute("select default_key from categories where is_default").fetchall()
+        tem = {chave for (chave,) in linhas}
+        novas = [(nome, chave) for chave, nome in defaults.items() if chave not in tem]
+        if not novas:
             return False
         with conn.cursor() as cur:
             cur.executemany(
@@ -60,13 +65,15 @@ def ensure_defaults(conn: Connection[Any], defaults: Mapping[str, str]) -> bool:
                 " values (nullif(current_setting('app.user_id', true), '')::uuid, %s, true, %s)"
                 " on conflict (user_id, lower(name)) do update set is_default = true,"
                 " default_key = excluded.default_key, archived_at = case"
-                " when categories.merged_into is null then null else categories.archived_at end",
-                [(nome, chave) for chave, nome in defaults.items()],
+                " when categories.merged_into is null then null else categories.archived_at end"
+                " where categories.default_key is null",
+                novas,
             )
-        # Nomes iguais sem caixa (a 2ª chave toma a linha) ou homônima sem destino ativo.
-        if faltam := sorted(set(defaults) - set(default_ids(conn))):
+            mudou = cur.rowcount > 0
+        # Nomes iguais sem caixa (a 2ª chave fica sem linha) ou homônima sem destino ativo.
+        if not tem and (faltam := sorted(set(defaults) - set(default_ids(conn)))):
             raise ValueError("chaves sem categoria ativa: " + ", ".join(faltam))
-    return True
+    return mudou
 
 
 FALLBACK_KEY = "outros"

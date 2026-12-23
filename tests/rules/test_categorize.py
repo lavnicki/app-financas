@@ -99,7 +99,8 @@ def test_categorias_padrao() -> None:
     nomes = (
         "Mercado; Restaurante; Delivery; Transporte; Combustível; Moradia; "
         "Contas (luz/água/internet); Saúde; Educação; Lazer; Assinaturas; Compras; Viagem; "
-        "Impostos e taxas; Pets; Presentes; Investimento (aporte); Salário; Outras receitas; Outros"
+        "Impostos e taxas; Pets; Presentes; Investimento (aporte); Salário; Outras receitas; "
+        "Pix e transferências; Boletos; Financiamentos; Serviços; Outros"
     )
     padrao = _yaml("default_categories.yaml")
     assert "; ".join(padrao.values()) == nomes
@@ -115,3 +116,11 @@ def test_mapa_do_provedor_aponta_para_chaves_padrao() -> None:
     assert mapa["Gas stations"] == "combustivel"
     assert mapa["Food delivery"] == "delivery"
     assert mapa["Credit card payment"] == "outros"
+    assert mapa["Transfer - PIX"] == mapa["Same person transfer"] == "pix_transferencias"
+    assert mapa["Transfer - Bank slip (Boleto)"] == mapa["Bank slip"] == "boletos"
+    assert (mapa["Loans"], mapa["Real estate financing"]) == ("financiamentos", "moradia")
+    assert mapa["Services"] == mapa["Insurance"] == "servicos"
+    assert {p for p, chave in mapa.items() if chave == "outros"} == {
+        "Credit card payment", "Debt card", "Legal obligations", "Blocked balances", "Alimony",
+        "Donations",
+    }  # fmt: skip

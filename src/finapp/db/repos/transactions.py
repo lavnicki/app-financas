@@ -6,6 +6,7 @@ funções próprias, e uma escolha `user` nunca é sobrescrita por regra (R7, R8
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal
@@ -139,6 +140,19 @@ def set_category(
         (category_id, source, tx_id, source, source),
     )
     return cur.rowcount == 1
+
+
+def move_mapped(conn: Connection[Any], destinos: Mapping[str, UUID]) -> int:
+    """Tira de `outros` o que o mapa padrão agora manda para outra categoria (A-T33), em qualquer
+    mês. Só a origem `map` e só a própria linha da chave `outros`: se o usuário a juntou em outra,
+    nada muda. `destinos`: categoria do provedor → id. Idempotente; devolve quantas moveu."""
+    return conn.execute(
+        "update transactions t set category_id = d.id"
+        " from unnest(%s::text[], %s::uuid[]) as d(provedor, id), categories o"
+        " where o.default_key = 'outros' and t.category_id = o.id and t.category_source = 'map'"
+        " and t.provider_category = d.provedor and d.id <> o.id",
+        (list(destinos), list(destinos.values())),
+    ).rowcount
 
 
 def set_internal(

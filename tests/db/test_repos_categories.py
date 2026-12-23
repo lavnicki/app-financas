@@ -45,6 +45,31 @@ def test_categorias_padrao_uma_vez(conn: psycopg.Connection, as_app: AsApp) -> N
     assert set(categories.default_ids(conn).values()).isdisjoint(ids.values())
 
 
+def test_padroes_novas_para_quem_ja_tem_as_antigas(conn: psycopg.Connection, as_app: AsApp) -> None:
+    """A-T33: só as chaves que faltam; renomeada, arquivada e juntada não voltam."""
+    antigas = {"mercado": "Mercado", "lazer": "Lazer", "contas": "Contas", "outros": "Outros"}
+    novas = {"pix": "Pix", "boletos": "Boletos", "servicos": "Serviços"}
+    as_app(A)
+    assert categories.ensure_defaults(conn, antigas)
+    ids = categories.default_ids(conn)
+    assert categories.rename_category(conn, ids["contas"], "BOLETOS")  # nome de uma padrão nova
+    assert categories.archive_category(conn, ids["mercado"])
+    categories.merge_categories(conn, ids["lazer"], ids["contas"])
+    minha = categories.create_category(conn, "serviços").id
+    assert categories.ensure_defaults(conn, antigas | novas)
+    depois = categories.default_ids(conn)
+    assert depois["servicos"] == minha  # adotada
+    assert "boletos" not in depois  # o nome já é de outra padrão, que mantém a sua chave
+    assert depois["contas"] == depois["lazer"] == ids["contas"]
+    assert depois["mercado"] == depois["outros"] == ids["outros"]
+    nomes = [c.name for c in categories.list_categories(conn)]
+    assert nomes == ["BOLETOS", "Outros", "Pix", "serviços"]
+    assert not categories.ensure_defaults(conn, antigas | novas)
+    assert categories.default_ids(conn) == depois
+    as_app(B)
+    assert categories.list_categories(conn, include_archived=True) == []
+
+
 def test_crud(conn: psycopg.Connection, as_app: AsApp) -> None:
     as_app(A)
     c = categories.create_category(conn, "Pets")
