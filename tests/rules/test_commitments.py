@@ -120,6 +120,27 @@ def test_parcela_seguinte_nao_depende_de_onde_a_anterior_entrou() -> None:
     assert (sum(c.due for c in so_elas), by_month(so_elas)[JAN]) == (D("1800.90"), D("200.10"))
 
 
+@pytest.mark.parametrize("repetida", [True, False])
+@pytest.mark.parametrize("pendentes", [True, False])
+def test_compras_iguais_em_faturas_diferentes_nao_se_misturam(
+    repetida: bool, pendentes: bool
+) -> None:
+    """Mesma loja, valor e mês; uma antes e a outra depois do fechamento."""
+
+    def compra(dia: int, primeira: date, lancadas: int) -> list[Parcel]:
+        datas = [add_months(NOV, 0 if repetida else n).replace(day=dia) for n in range(10)]
+        dues = [add_months(primeira, n).replace(day=10) for n in range(lancadas)]
+        dues_ou_nada = dues + [None] * (10 - lancadas if pendentes else 0)
+        return [p(n + 1, datas[n], due) for n, due in enumerate(dues_ou_nada)]
+
+    mar = date(2027, 3, 1)
+    a, b = compra(5, DEZ, 3), compra(20, JAN, 2)
+    juntas = commitments(a + b, mar, mar)
+    assert juntas == commitments(b, mar, mar) + commitments(a, mar, mar)  # a que termina depois
+    assert [(c.next_no, c.due) for c in juntas] == [(3, D(800)), (4, D(700))]
+    assert commitments(b + a, mar, mar) == juntas
+
+
 def test_compras_de_meses_ou_valores_diferentes_nao_se_juntam() -> None:
     a, b = p(1, date(2026, 11, 5), date(2026, 12, 10)), p(3, date(2026, 11, 6), date(2026, 12, 10))
     caro = p(2, date(2026, 12, 5), valor="250")
