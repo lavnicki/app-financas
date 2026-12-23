@@ -548,6 +548,14 @@ A-T4 → A-T30;  A-T13d + A-T15b + A-T16 + A-T30 → A-T29
   - do not touch: `src/`, `tests/`, `.fabrica/policy.toml`
   - done when: os jobs `quality`, `db`, `sensitive` e `size` passam no PR, o log do `size` lista a exclusão e `review` passa no parecer — test: CI verde no PR
 
+- [ ] **A-T32a Visual D: base, menu e botão de tema** — covers [NF22] — tier: standard — (depends on A-T15b)
+  - files: criar `src/finapp/web/static/tema.js`, `tests/web/test_tema.py`; editar `src/finapp/web/static/app.css`, `src/finapp/web/templates/base.html`
+  - inputs/outputs: tokens dos dois temas e ajustes do Pico no `app.css`; menu com ícones (barra no rodapé no celular); botão que alterna `data-theme` entre `dark` e `light`, com o nome do tema de destino
+  - done when: sem escolha gravada (ou com valor inválido, ou sem `localStorage`), vale o escuro; o botão alterna, grava e atualiza o rótulo; as duas paletas definem as mesmas variáveis — test: `pytest tests/web/test_tema.py tests/web/test_health.py -q`
+- [ ] **A-T32b Visual D: Início** — covers [R14, NF22] — tier: standard — (depends on A-T32a) — barra do que tem × deve, gastos por dia do mês e contas em lista
+- [ ] **A-T32c Visual D: Gastos** — covers [R13, NF22] — tier: standard — (depends on A-T32a) — setas de mês, linha acumulada × mês anterior e barras por categoria
+- [ ] **A-T32d Visual D: Conexões e Categorias** — covers [R1, R5, R6, NF22] — tier: standard — (depends on A-T32a) — mapa bancos → Pluggy → finapp e Categorias sem tabela larga no celular
+
 ## Épicos E2 e E3 (detalhar depois do aceite da E1)
 
 - [ ] **E2-1 Orçamento por categoria** — [R10] — migração `budgets`, `rules/budget.py`, tela Orçamento
@@ -563,7 +571,7 @@ A-T4 → A-T30;  A-T13d + A-T15b + A-T16 + A-T30 → A-T29
 
 ## Contagem por tier (E1)
 - light: 3 (A-T1, A-T22, A-T31)
-- standard: 20 (A-T5, A-T6, A-T7b, A-T7c, A-T9, A-T12, A-T13q, A-T14, A-T16, A-T17, A-T18, A-T19, A-T20a, A-T20b, A-T21a, A-T21b, A-T24, A-T27a, A-T27b, A-T29)
+- standard: 24 (A-T5, A-T6, A-T7b, A-T7c, A-T9, A-T12, A-T13q, A-T14, A-T16, A-T17, A-T18, A-T19, A-T20a, A-T20b, A-T21a, A-T21b, A-T24, A-T27a, A-T27b, A-T29, A-T32a, A-T32b, A-T32c, A-T32d)
 - strong: 34 (A-T0, A-T2a, A-T2b, A-T2c, A-T2d, A-T3a, A-T3b, A-T3b2, A-T3c, A-T3d, A-T3e, A-T3e2, A-T3f, A-T3g, A-T3g2, A-T4, A-T10, A-T11, A-T13a, A-T13a1, A-T13a2, A-T13b, A-T13b2, A-T13i, A-T13c, A-T13c2, A-T13d, A-T15a, A-T15b, A-T23a, A-T23b, A-T23c, A-T28c, A-T30)
 - human: 3 (A-T8 execução, A-T25, A-T26)
 
