@@ -1,49 +1,70 @@
 {% extends "base.html" %}
 {% block title %}Gastos · finapp{% endblock %}
-{% block head %}<script src="/static/chart-4.6.3.umd.min.js" defer></script><script src="/gastos/grafico.js" defer></script>{% endblock %}
 {% block content %}
 {% macro nome(id) %}{{ nomes.get(id, "Sem categoria") }}{% endmacro %}
-<h1>Gastos de {{ "%02d/%d"|format(mes.month, mes.year) }}</h1>
-<form method="get" action="/gastos" class="grid">
-  <input type="month" name="mes" value="{{ mes.strftime('%Y-%m') }}" aria-label="Mês">
-  <input type="month" name="comparar" value="{{ comparar.strftime('%Y-%m') if comparar else '' }}" aria-label="Comparar com">
-  <button type="submit">Ver</button>
-</form>
-<p><a href="/gastos?mes={{ mes.strftime('%Y-%m') }}">Por categoria</a> ·
-   <a href="/gastos?revisar=internas&amp;mes={{ mes.strftime('%Y-%m') }}">Revisar internas</a></p>
+{% macro aaaamm(m) %}{{ m.strftime("%Y-%m") }}{% endmacro %}
+{% set extra = "&revisar=internas" if revisar else "" %}
+<div class="meses">
+  <a href="/gastos?mes={{ aaaamm(antes) }}{{ extra }}" aria-label="Mês anterior, {{ antes | mes_nome }}">‹</a>
+  <h1>Gastos de {{ "%02d/%d"|format(mes.month, mes.year) }}</h1>
+  <a href="/gastos?mes={{ aaaamm(depois) }}{{ extra }}" aria-label="Próximo mês, {{ depois | mes_nome }}">›</a>
+</div>
+<p class="abas"><a href="/gastos?mes={{ aaaamm(mes) }}"{% if not revisar %} aria-current="page"{% endif %}>Por categoria</a>
+   <a href="/gastos?revisar=internas&amp;mes={{ aaaamm(mes) }}"{% if revisar %} aria-current="page"{% endif %}>Revisar internas</a></p>
 {% if revisar == "internas" %}
-<h2>Candidatas a movimentação interna</h2>
-<div id="candidatos">{% with txs = candidatos %}{% include "_tx_list.html" %}{% endwith %}</div>
-<h2>Marcações automáticas</h2>
-<div id="automaticas">{% with txs = automaticas %}{% include "_tx_list.html" %}{% endwith %}</div>
+<section class="painel"><h2>Candidatas a movimentação interna</h2>
+<div id="candidatos">{% with txs = candidatos %}{% include "_tx_list.html" %}{% endwith %}</div></section>
+<section class="painel"><h2>Marcações automáticas</h2>
+<div id="automaticas">{% with txs = automaticas %}{% include "_tx_list.html" %}{% endwith %}</div></section>
 {% else %}
-<p>Total: <strong id="total">{{ total | brl }}</strong></p>
-<canvas id="grafico-gastos" data-rotulos="{{ rotulos | tojson | forceescape }}" data-series="{{ series | tojson | forceescape }}"></canvas>
-<table>
-  <thead><tr><th>Categoria</th><th>Total</th></tr></thead>
-  <tbody>
-  {% for r in totais %}
-    <tr>
-      <td><a href="#" hx-get="/gastos/transacoes?mes={{ mes.strftime('%Y-%m') }}{% if r.category_id %}&amp;categoria={{ r.category_id }}{% endif %}" hx-target="#tx-{{ loop.index }}" hx-swap="innerHTML">{{ nome(r.category_id) }}</a>
-        <div id="tx-{{ loop.index }}"></div></td>
-      <td>{{ r.total | brl }}</td>
-    </tr>
-  {% else %}
-    <tr><td colspan="2">Sem gastos no mês.</td></tr>
-  {% endfor %}
-  </tbody>
-</table>
-{% if comparar %}
-<h2>{{ "%02d/%d"|format(comparar.month, comparar.year) }} → {{ "%02d/%d"|format(mes.month, mes.year) }}</h2>
-<table id="comparacao">
-  <thead><tr><th>Categoria</th><th>{{ "%02d/%d"|format(comparar.month, comparar.year) }}</th><th>{{ "%02d/%d"|format(mes.month, mes.year) }}</th><th>Variação</th></tr></thead>
-  <tbody>
-  {% for d in deltas %}
-    <tr><td>{{ nome(d.category_id) }}</td><td>{{ d.a | brl }}</td><td>{{ d.b | brl }}</td>
-      <td>{{ d.change | brl_sinal }}{% if d.pct is not none %} ({{ "%.0f"|format(d.pct) }}%){% endif %}</td></tr>
-  {% endfor %}
-  </tbody>
-</table>
+<section class="destaque">
+  <h2>Total do mês</h2>
+  <p class="numero" id="total">{{ total | brl }}</p>
+</section>
+{% if curva %}
+{% set ate = " até o dia %d"|format(curva.ate) if curva.ate else "" %}
+<section class="painel" id="acumulado">
+  <h2>Compras acumuladas</h2>
+  <svg class="curva" viewBox="0 0 310 80" role="img" aria-label="Compras acumuladas por dia, {{ mes | mes_nome }} e {{ antes | mes_nome }}">
+    <polyline class="antes" points="{{ curva.antes }}"/>
+    <polyline class="agora" points="{{ curva.agora }}"/>
+  </svg>
+  <p class="legenda"><span class="chave agora">{{ mes | mes_nome }}{{ ate }} <b>{{ curva.soma_agora | brl }}</b></span>
+    <span class="chave antes">{{ antes | mes_nome }}{{ ate }} <b>{{ curva.soma_antes | brl }}</b></span></p>
+  <p class="nota">Pela data da compra. O total do mês usa o vencimento da fatura e pode ser diferente.</p>
+</section>
 {% endif %}
+<section class="painel">
+  <h2>Categorias</h2>
+  {% for r in totais %}
+  <details class="categoria" hx-get="/gastos/transacoes?mes={{ aaaamm(mes) }}{% if r.category_id %}&amp;categoria={{ r.category_id }}{% endif %}" hx-trigger="toggle once" hx-target="#tx-{{ loop.index }}" hx-swap="innerHTML">
+    <summary><span>{{ nome(r.category_id) }}</span> <span class="valor">{{ r.total | brl }}</span>
+      <progress value="{{ parte(r.total, total) }}" max="100" aria-label="Parte do total"></progress></summary>
+    <div id="tx-{{ loop.index }}"></div>
+  </details>
+  {% else %}
+  <p>Sem gastos no mês.</p>
+  {% endfor %}
+</section>
+<section class="painel">
+  <h2>Comparar meses</h2>
+  <form method="get" action="/gastos" class="comparar">
+    <input type="hidden" name="mes" value="{{ aaaamm(mes) }}">
+    <input type="month" name="comparar" required value="{{ aaaamm(comparar or antes) }}" aria-label="Comparar com">
+    <button type="submit">Comparar</button>
+  </form>
+  {% if comparar %}
+  <h3>{{ "%02d/%d"|format(comparar.month, comparar.year) }} → {{ "%02d/%d"|format(mes.month, mes.year) }}</h3>
+  <table id="comparacao">
+    <thead><tr><th>Categoria</th><th>Variação</th></tr></thead>
+    <tbody>
+    {% for d in deltas %}
+      <tr><td>{{ nome(d.category_id) }}<small>{{ d.a | brl }} → {{ d.b | brl }}</small></td>
+        <td class="valor">{{ d.change | brl_sinal }}{% if d.pct is not none %} ({{ "%.0f"|format(d.pct) }}%){% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>
 {% endif %}
 {% endblock %}

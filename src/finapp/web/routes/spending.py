@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Annotated, Any
 from uuid import UUID
@@ -13,30 +14,19 @@ from finapp.db.repos import categories, transactions
 from finapp.db.repos.transactions import Transaction
 from finapp.rules import spending
 from finapp.rules.spending import SpendTx
+from finapp.web import format as fmt
+from finapp.web import graficos
 from finapp.web.deps import db_session, templates
 from finapp.web.format import mes_de
 
 router = APIRouter()
-MES = Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
-# O CSP bloqueia script inline: o gráfico lê os dados dos atributos `data-*` do canvas.
-GRAFICO_JS = """\
-const el = document.getElementById("grafico-gastos");
-if (el && window.Chart) {
-  const rotulos = JSON.parse(el.dataset.rotulos), series = JSON.parse(el.dataset.series);
-  new Chart(el, {type: "bar", data: {labels: rotulos, datasets: series}});
-}
-"""
+MES = Query(pattern=r"^(19|20)\d{2}-(0[1-9]|1[0-2])$")
 
 
 def to_spend(tx: Transaction) -> SpendTx:
     return SpendTx(
         tx.category_id, tx.amount, tx.date, tx.competence_month, tx.internal_kind, tx.removed_at
     )
-
-
-@router.get("/gastos/grafico.js")
-def grafico_js() -> Response:
-    return Response(GRAFICO_JS, media_type="text/javascript")
 
 
 @router.get("/gastos/transacoes", response_class=HTMLResponse)
@@ -57,6 +47,26 @@ def transacoes(
     return templates.TemplateResponse(request, "_tx_list.html", {"txs": txs})
 
 
+def _curva(conn: Any, month: date, antes: date) -> dict[str, Any] | None:
+    """Compras acumuladas do mês e do anterior; no mês corrente, a comparação para em hoje."""
+    hoje = fmt.hoje()
+    if month > hoje:  # fatura futura: ainda não há compras com data no mês
+        return None
+    ate = hoje.day if month == hoje.replace(day=1) else None
+    agora, passado = (
+        spending.by_day([to_spend(t) for t in transactions.list_by_date(conn, m)], m)
+        for m in (month, antes)
+    )
+    linha_agora, linha_antes = graficos.curvas(agora[:ate], passado)
+    return {
+        "ate": ate,
+        "agora": linha_agora,
+        "antes": linha_antes,
+        "soma_agora": sum(agora[:ate], Decimal(0)),
+        "soma_antes": sum(passado[:ate], Decimal(0)),
+    }
+
+
 @router.get("/gastos", response_class=HTMLResponse)
 def gastos(
     request: Request,
@@ -70,7 +80,10 @@ def gastos(
     nomes: dict[UUID | None, str] = {
         c.id: c.name for c in categories.list_categories(conn, include_archived=True)
     }
-    ctx: dict[str, Any] = {"mes": month, "revisar": revisar, "nomes": nomes}
+    antes = (month - timedelta(days=1)).replace(day=1)
+    depois = (month + timedelta(days=31)).replace(day=1)
+    ctx: dict[str, Any] = {"mes": month, "antes": antes, "depois": depois}
+    ctx |= {"revisar": revisar, "nomes": nomes}
     if revisar == "internas":
         ctx["candidatos"] = [
             t
@@ -97,7 +110,6 @@ def gastos(
         )
         ctx["comparar"] = outro
         ctx["deltas"] = spending.compare(outros, totais)  # variação do `comparar` para `mes`
-    series = [{"label": str(month)[:7], "data": [float(r.total) for r in totais]}]
-    rotulos = [nomes.get(r.category_id, "Sem categoria") for r in totais]
-    ctx["rotulos"], ctx["series"] = rotulos, series
+    ctx["parte"] = graficos.parte
+    ctx["curva"] = _curva(conn, month, antes)
     return templates.TemplateResponse(request, "spending.html", ctx)

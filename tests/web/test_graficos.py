@@ -57,3 +57,10 @@ def test_tem_menos_deve_e_o_saldo_liquido() -> None:
     tem, deve = tem_e_deve(itens)
     assert (tem, deve) == (D(1020), D(750))
     assert tem - deve == net_worth(itens, NOW).total
+
+
+def test_curvas_na_mesma_escala_e_com_eixo_de_31_dias() -> None:
+    a, b = graficos.curvas([D(50), D(50)], [D(0)] * 30 + [D(200)])
+    assert a.split() == ["2.0,59.0", "12.2,40.0"]
+    assert (b.split()[0], b.split()[-1]) == ("2.0,78.0", "308.0,2.0")
+    assert graficos.curvas([], [D(0)]) == ["", "2.0,78.0"]

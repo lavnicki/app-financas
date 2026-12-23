@@ -56,6 +56,16 @@ def datahora_br(valor: datetime) -> str:
     return local(valor).strftime("%d/%m/%Y %H:%M")
 
 
+MESES = (
+    "janeiro", "fevereiro", "março", "abril", "maio", "junho",
+    "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
+)  # fmt: skip
+
+
+def mes_nome(valor: date) -> str:
+    return MESES[valor.month - 1]
+
+
 def mes_de(valor: str | None) -> date:
     """`AAAA-MM` (já validado) → dia 1; sem valor, o mês corrente no fuso local."""
     if valor:

@@ -2,7 +2,6 @@
 {% block title %}Início · finapp{% endblock %}
 {% block content %}
 {% set tipos = {"checking": "Conta corrente", "credit_card": "Cartão", "loan": "Financiamento"} %}
-{% set meses = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"] %}
 <h1 class="so-leitor">Início</h1>
 {% for c in com_erro %}
 <p class="aviso" role="alert"><span><strong>{{ c.institution or "Conexão" }}</strong> falhou em {{ c.error_since | data_br }}.</span> <a href="/conexoes">Reconectar</a></p>
@@ -19,8 +18,8 @@
 </section>
 {% if linhas %}
 <section class="painel">
-  <h2><a href="/gastos">Compras de {{ meses[hoje.month - 1] }}</a> <span class="valor">{{ gasto_mes | brl }}</span></h2>
-  <svg class="barras" viewBox="0 0 310 80" role="img" aria-label="Compras por dia em {{ meses[hoje.month - 1] }}">
+  <h2><a href="/gastos">Compras de {{ hoje | mes_nome }}</a> <span class="valor">{{ gasto_mes | brl }}</span></h2>
+  <svg class="barras" viewBox="0 0 310 80" role="img" aria-label="Compras por dia em {{ hoje | mes_nome }}">
     {% for b in barras %}<rect{% if b.hoje %} class="hoje"{% endif %} x="{{ b.x }}" y="{{ b.y }}" width="{{ b.largura }}" height="{{ b.altura }}" rx="1.5"><title>dia {{ b.dia }}: {{ b.valor | brl }}</title></rect>{% endfor %}
   </svg>
 </section>

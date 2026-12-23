@@ -25,7 +25,11 @@ WEB_DIR = Path(__file__).resolve().parent
 _env = jinja2.Environment(loader=jinja2.FileSystemLoader(WEB_DIR / "templates"), autoescape=True)
 templates = Jinja2Templates(env=_env)
 _env.filters.update(
-    brl=fmt.brl, brl_sinal=fmt.brl_sinal, data_br=fmt.data_br, datahora_br=fmt.datahora_br
+    brl=fmt.brl,
+    brl_sinal=fmt.brl_sinal,
+    data_br=fmt.data_br,
+    datahora_br=fmt.datahora_br,
+    mes_nome=fmt.mes_nome,
 )
 
 

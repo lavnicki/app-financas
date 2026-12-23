@@ -81,6 +81,11 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
         lambda conn, m: [t for t in DADOS if (t.competence_month or t.date.replace(day=1)) == m],
     )
     monkeypatch.setattr(
+        spending.transactions,
+        "list_by_date",
+        lambda conn, m: [t for t in DADOS if t.date.replace(day=1) == m],
+    )
+    monkeypatch.setattr(
         spending.categories,
         "list_categories",
         lambda conn, include_archived=False: [_cat(MERCADO, "Mercado"), _cat(LAZER, "Lazer")],
@@ -100,7 +105,7 @@ def test_total_exclui_internas_e_estornos(client: TestClient) -> None:
     assert "R$ 900,00" not in r.text
     assert "Mercado" in r.text
     assert "Lazer" in r.text
-    assert 'src="/static/chart-4.6.3.umd.min.js"' in r.text
+    assert "chart" not in r.text.lower()  # gráficos em SVG do servidor (A-T32c)
     assert "hx-get=" in r.text
 
 
@@ -162,9 +167,31 @@ def test_mes_padrao_e_o_de_sao_paulo(client: TestClient, monkeypatch: pytest.Mon
     assert "Gastos de 11/2026" in client.get("/gastos").text
 
 
-def test_parametro_invalido_422_e_grafico_js(client: TestClient) -> None:
+def test_parametro_invalido_422(client: TestClient) -> None:
     assert client.get("/gastos?mes=2026-13").status_code == 422
     assert client.get("/gastos?revisar=outra").status_code == 422
-    r = client.get("/gastos/grafico.js")
-    assert r.status_code == 200
-    assert "new Chart" in r.text
+    for extremo in ("0000-01", "0001-01", "9999-12"):  # as setas sairiam do calendário
+        assert client.get(f"/gastos?mes={extremo}").status_code == 422
+
+
+def test_setas_de_mes_viram_o_ano_e_mantem_a_revisao(client: TestClient) -> None:
+    r = client.get("/gastos?mes=2026-12").text
+    assert 'href="/gastos?mes=2026-11"' in r
+    assert 'href="/gastos?mes=2027-01"' in r
+    assert 'href="/gastos?mes=2025-12"' in client.get("/gastos?mes=2026-01").text
+    rev = client.get("/gastos?revisar=internas&mes=2026-12").text
+    assert 'href="/gastos?mes=2026-11&amp;revisar=internas"' in rev
+
+
+def test_acumulado_para_em_hoje_e_some_no_mes_futuro(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fmt, "agora", lambda: datetime(2026, 12, 3, 15, 0, tzinfo=UTC))
+    r = client.get("/gastos?mes=2026-12").text
+    # dezembro: 200 + 30; novembro até o dia 3: só os 100 do dia 3 (a de 07/12 é futura)
+    assert "dezembro até o dia 3 <b>R$ 230,00</b>" in r
+    assert "novembro até o dia 3 <b>R$ 100,00</b>" in r
+    assert len(r.split('class="agora" points="')[1].split('"')[0].split()) == 3
+    passado = client.get("/gastos?mes=2026-11").text
+    assert "novembro <b>R$ 172,00</b>" in passado  # mês fechado: soma inteira
+    assert 'id="acumulado"' not in client.get("/gastos?mes=2027-01").text

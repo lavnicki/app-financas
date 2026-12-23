@@ -92,7 +92,8 @@ def test_paletas_definem_as_mesmas_variaveis() -> None:
 def test_base_aplica_o_tema_antes_da_pintura_e_sem_estilo_inline() -> None:
     html = templates.get_template("base.html").render(request=None)
     assert 'data-theme="dark"' in html
-    assert '<script src="/static/tema.js"></script>' in html  # sem defer
+    cabeca = html.split("</head>")[0]
+    assert '<script src="/static/tema.js"></script>' in cabeca  # sem defer, antes do corpo
     assert '<button type="button" id="tema" hidden>' in html
     assert "style=" not in html
     assert "<style" not in html
