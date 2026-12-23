@@ -552,9 +552,21 @@ A-T4 → A-T30;  A-T13d + A-T15b + A-T16 + A-T30 → A-T29
   - files: criar `src/finapp/web/static/tema.js`, `tests/web/test_tema.py`; editar `src/finapp/web/static/app.css`, `src/finapp/web/templates/base.html`
   - inputs/outputs: tokens dos dois temas e ajustes do Pico no `app.css`; menu com ícones (barra no rodapé no celular); botão que alterna `data-theme` entre `dark` e `light`, com o nome do tema de destino
   - done when: sem escolha gravada (ou com valor inválido, ou sem `localStorage`), vale o escuro; o botão alterna, grava e atualiza o rótulo; as duas paletas definem as mesmas variáveis — test: `pytest tests/web/test_tema.py tests/web/test_health.py -q`
-- [ ] **A-T32b Visual D: Início** — covers [R14, NF22] — tier: standard — (depends on A-T32a) — barra do que tem × deve, gastos por dia do mês e contas em lista
-- [ ] **A-T32c Visual D: Gastos** — covers [R13, NF22] — tier: standard — (depends on A-T32a) — setas de mês, linha acumulada × mês anterior e barras por categoria
-- [ ] **A-T32d Visual D: Conexões e Categorias** — covers [R1, R5, R6, NF22] — tier: standard — (depends on A-T32a) — mapa bancos → Pluggy → finapp e Categorias sem tabela larga no celular
+- [ ] **A-T32b Visual D: Início** — covers [R14, NF22] — tier: standard — (depends on A-T32a)
+  - files: criar `src/finapp/web/graficos.py`, `tests/web/test_graficos.py`; editar `src/finapp/rules/spending.py` (`by_day`), `src/finapp/db/repos/transactions.py` (`list_by_date`), `src/finapp/web/routes/home.py`, `src/finapp/web/routes/spending.py` (`_spend` → `to_spend`), `src/finapp/web/templates/home.html`, `src/finapp/web/static/app.css` e testes
+  - inputs/outputs: barra do que tem × deve (`tem - deve` = saldo líquido); compras do mês corrente por dia, em SVG gerado no servidor; contas em lista, com a dívida em sinal negativo
+  - decisão: os gráficos por dia usam a **data da compra**, não a competência (a do cartão é o mês do vencimento da fatura e juntaria as compras no dia 1). A soma pode diferir do total por categoria, e o rótulo diz "Compras de <mês>"
+  - done when: `by_day` ignora internas, estornos e removidas e cobre meses de 28 a 31 dias; uma compra de 31/01 com competência 01/02 conta no dia 31 de janeiro e fica fora de fevereiro, na regra e na consulta; Início sem nenhuma conta abre com o link para conectar um banco; as barras dos dias têm contraste de pelo menos 3:1 com o painel nos dois temas — test: `pytest tests/rules/test_spending.py tests/web/test_graficos.py tests/web/test_home.py tests/db/test_repos_transactions.py -q`
+- [ ] **A-T32c Visual D: Gastos** — covers [R13, NF22] — tier: standard — (depends on A-T32b)
+  - files: editar `src/finapp/web/graficos.py` (`curvas`), `src/finapp/web/format.py` (`mes_nome`), `src/finapp/web/deps.py`, `src/finapp/web/routes/spending.py`, `src/finapp/web/templates/{spending,_tx_row,home}.html`, `src/finapp/web/static/app.css` e testes; remover o Chart.js e `/gastos/grafico.js`
+  - inputs/outputs: setas de mês; compras acumuladas do mês × mês anterior, pela data da compra; categorias em barras (`<progress>`, parte do total) que abrem as transações; comparação de meses em duas colunas
+  - decisão: no mês corrente, as duas somas param no dia de hoje; em mês futuro (fatura a vencer) o gráfico não aparece. `mes` aceita anos de 1900 a 2099
+  - done when: total, revisão de internas, correção e comparação continuam iguais; nenhuma tela usa Chart.js — test: `pytest tests/web -q`
+- [ ] **A-T32d Visual D: Conexões e Categorias** — covers [R1, R5, R6, NF22] — tier: standard — (depends on A-T32a)
+  - files: editar `src/finapp/web/templates/connections.html`, `src/finapp/web/templates/categories.html`, `src/finapp/web/static/app.css`, `tests/web/test_connections.py`, `tests/web/test_categories.py`
+  - inputs/outputs: mapa em SVG dos bancos → Pluggy → finapp (decorativo: a situação de cada conexão também vem em texto, numa lista); em Categorias, cada linha abre renomear, juntar e arquivar em `<details>`, sem tabela
+  - decisão: só apresentação; rotas, formulários, nomes de campos, confirmações e o fluxo do Pluggy Connect não mudam
+  - done when: conexão com falha aparece com traço diferente no mapa e "Falha na última atualização" na lista; sem conexões não há mapa — test: `pytest tests/web/test_connections.py tests/web/test_categories.py -q`; e, num navegador a 390 px, nas duas telas e nos dois temas, `document.documentElement.scrollWidth <= innerWidth` (conferência manual, com o resultado no corpo do PR)
 
 ## Épicos E2 e E3 (detalhar depois do aceite da E1)
 
