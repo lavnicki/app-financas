@@ -63,6 +63,19 @@ def test_pagina_carrega_scripts_e_botao(client: TestClient) -> None:
     assert "cspNonce" in js
 
 
+def test_css_do_modal_so_em_conexoes_e_casa_com_o_bundle(client: TestClient) -> None:
+    # #186: a CSP bloqueia o <style> do modal; o `connect.css` repõe as mesmas classes.
+    assert '<link rel="stylesheet" href="/static/connect.css">' in client.get("/conexoes").text
+    assert "connect.css" not in client.get("/inicio").text
+    css = client.get("/static/connect.css")
+    assert (css.status_code, css.headers["content-type"][:8]) == (200, "text/css")
+    bundle = BUNDLE.read_text(encoding="utf-8")
+    sufixos = set(re.findall(r'\[(?:class|id)[*$]="_([a-z-]+)"\]', css.text))
+    assert sufixos >= {"modal", "modal-overlay", "container", "prerender-frame", "visible"}
+    for nome in sufixos:
+        assert f"}}_{nome}" in bundle or f"containerCssClassName('{nome}')" in bundle, nome
+
+
 def test_csp_com_nonce_novo_e_sem_inseguros(client: TestClient) -> None:
     r1, r2 = client.get("/conexoes"), client.get("/conexoes")
     for r in (r1, r2):
