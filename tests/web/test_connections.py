@@ -133,3 +133,27 @@ def test_ultima_atualizacao_no_fuso_de_sao_paulo(
     )  # fmt: skip
     monkeypatch.setattr(repo, "list_connections", lambda conn: [c])
     assert "31/12/2025 23:30" in client.get("/conexoes").text
+
+
+def _conexao(nome: str, erro: str | None = None) -> repo.Connection:
+    return repo.Connection(
+        id=uuid4(), user_id=USER, provider="fake", provider_item_id="i", institution=nome,
+        status="LOGIN_ERROR" if erro else "UPDATED", provider_updated_at=None, error_since=None,
+        error_notified_at=None, last_success_at=None, last_error=erro,
+    )  # fmt: skip
+
+
+def test_mapa_marca_a_conexao_com_falha_e_a_lista_diz_em_texto(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert 'class="mapa"' not in client.get("/conexoes").text  # sem conexões não há mapa
+    lista = [_conexao("Banco Azul"), _conexao("Banco <Verde>", erro="detalhe interno")]
+    monkeypatch.setattr(repo, "list_connections", lambda conn: lista)
+    html = client.get("/conexoes").text
+    mapa = html.split('class="mapa"')[1].split("</svg>")[0]
+    assert (mapa.count("<path"), mapa.count('class="falha"')) == (3, 1)
+    assert html.count("Falha na última atualização") == 1
+    assert "status na Pluggy: LOGIN_ERROR" in html
+    assert "detalhe interno" not in html
+    assert "<Verde>" not in html
+    assert "<table" not in html
