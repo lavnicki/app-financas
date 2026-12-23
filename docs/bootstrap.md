@@ -88,7 +88,7 @@ Criar por último: a variável `GCP_WIF_PROVIDER` liga o `infra.yml` e o `deploy
 ## 8. Primeiro deploy e o dono como usuário
 
 - [ ] 8.1 Rodar o `deploy` por `workflow_dispatch` na `main` e aprovar no environment `prod`
-      (migração, canário, smoke em `/healthz` e `/readyz`, tráfego e jobs).
+      (migração, canário, smoke em `/health` e `/ready`, tráfego e jobs).
 - [ ] 8.2 O dono como usuário (A-T30), numa execução avulsa do job `finapp-migrate`, que já roda
       com a `db-url-migrator` (o entrypoint da imagem é `finapp`; `--args` troca o `migrate`
       só nesta execução): `gcloud run jobs execute finapp-migrate --region us-east1 --wait
@@ -98,7 +98,7 @@ Criar por último: a variável `GCP_WIF_PROVIDER` liga o `infra.yml` e o `deploy
 ## 9. Verificação (critério de pronto da A-T25)
 
 - [ ] 9.1 Pelo celular, abrir o app, passar pelo IAP e ver a tela Início vazia.
-- [ ] 9.2 `/readyz` responde 200: o smoke do `deploy` (8.1) já confere `/healthz` e `/readyz` na
+- [ ] 9.2 `/ready` responde 200: o smoke do `deploy` (8.1) já confere `/health` e `/ready` na
       revisão nova; para conferir depois, `curl` com o token de
       `gcloud auth print-identity-token --audiences=<client id do IAP>` (sem token, o IAP devolve
       302 ou 401).

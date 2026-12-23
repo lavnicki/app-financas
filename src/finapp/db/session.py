@@ -83,7 +83,7 @@ def system_session(timeout: float | None = None) -> Iterator[Connection[Any]]:
     """Transação sem `app.user_id` (o RLS não deixa ver linha de usuário nenhum).
 
     Só para `sync_runs`, `finapp_user_by_email`, `finapp_sync_user_ids` (pool do sync) e o
-    `SELECT 1` do `/readyz`. `timeout` (segundos) limita a espera por uma conexão do pool;
+    `SELECT 1` do `/ready`. `timeout` (segundos) limita a espera por uma conexão do pool;
     sem ele vale o do pool.
     """
     kwargs: dict[str, float] = {} if timeout is None else {"timeout": timeout}

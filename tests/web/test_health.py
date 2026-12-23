@@ -1,4 +1,4 @@
-"""`/healthz`, `/readyz`, cabeçalhos, redirecionamento e registro automático das rotas (A-T15)."""
+"""`/health`, `/ready`, cabeçalhos, redirecionamento e registro automático das rotas (A-T15)."""
 
 from __future__ import annotations
 
@@ -23,8 +23,8 @@ from finapp.web.deps import CurrentUser, app_settings, current_user
 client = TestClient(main.app)  # sem `with`: o lifespan (pool do banco) não roda
 
 
-def test_healthz_cabecalhos_e_raiz() -> None:
-    r = client.get("/healthz")
+def test_health_cabecalhos_e_raiz() -> None:
+    r = client.get("/health")
     assert (r.status_code, r.json()) == (200, {"status": "ok"})
     assert r.headers["content-security-policy"].startswith("default-src 'self'")
     assert "unsafe" not in r.headers["content-security-policy"]
@@ -35,6 +35,14 @@ def test_healthz_cabecalhos_e_raiz() -> None:
     assert (r.status_code, r.headers["location"]) == (303, "/inicio")
     for arquivo in ("pico-2.1.1.min.css", "htmx-2.0.11.min.js", "chart-4.6.3.umd.min.js"):
         assert client.get(f"/static/{arquivo}").status_code == 200
+
+
+def test_nenhuma_rota_termina_em_z() -> None:
+    # O Cloud Run reserva caminhos terminados em `z`: `/healthz` recebia 404 do Google, sem
+    # chegar ao app, e o smoke do deploy falhava.
+    caminhos = [str(getattr(r, "path", "")) for r in main.app.routes]
+    assert {"/health", "/ready"} <= set(caminhos)
+    assert [c for c in caminhos if c.rstrip("/").endswith("z")] == []
 
 
 def test_erro_nao_tratado_sai_como_500_generico_com_cabecalhos() -> None:
@@ -54,7 +62,7 @@ def test_erro_nao_tratado_sai_como_500_generico_com_cabecalhos() -> None:
     ("erro", "status"),
     [(None, 200), (DatabaseError("x"), 503), (RuntimeError("pool não iniciado"), 503)],
 )
-def test_readyz(monkeypatch: pytest.MonkeyPatch, erro: Exception | None, status: int) -> None:
+def test_ready(monkeypatch: pytest.MonkeyPatch, erro: Exception | None, status: int) -> None:
     feitas: list[str] = []
 
     @contextmanager
@@ -64,7 +72,7 @@ def test_readyz(monkeypatch: pytest.MonkeyPatch, erro: Exception | None, status:
         yield type("Conn", (), {"execute": lambda self, q: feitas.append(q)})()
 
     monkeypatch.setattr(main, "system_session", sessao)
-    assert client.get("/readyz").status_code == status
+    assert client.get("/ready").status_code == status
     assert feitas == ([] if erro else ["select 1"])
 
 
@@ -111,17 +119,17 @@ def test_modulo_em_routes_e_registrado_sozinho(app_com_sonda: FastAPI) -> None:
     assert "https://" not in r.text  # nada de CDN
 
 
-def test_readyz_com_banco_fora_responde_503_rapido(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_ready_com_banco_fora_responde_503_rapido(monkeypatch: pytest.MonkeyPatch) -> None:
     """Pool real sem banco atrás: o 503 sai no timeout curto, não nos 30 s do `getconn`."""
     import time
 
     from finapp.db import close_pool, init_pool
 
-    monkeypatch.setattr(main, "READYZ_TIMEOUT", 0.5)
+    monkeypatch.setattr(main, "READY_TIMEOUT", 0.5)
     init_pool("postgresql://u:p@127.0.0.1:1/x?connect_timeout=1")  # porta fechada
     try:
         t0 = time.monotonic()
-        r = client.get("/readyz")
+        r = client.get("/ready")
         assert r.status_code == 503
         assert time.monotonic() - t0 < 5
     finally:
