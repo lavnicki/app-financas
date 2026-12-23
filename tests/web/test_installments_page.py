@@ -104,6 +104,12 @@ def test_cartoes_de_mesmo_nome_se_distinguem_no_mes_e_na_compra(
     assert "Cartão Azul (0001): R$ 7,00 · Cartão Azul (0002): R$ 50,00" in html
     assert "por mês · Cartão Azul (0001)" in html
     assert "por mês · Cartão Azul (0002)" in html
+    dados["contas"][0].provider_account_id = "azul-1234"
+    dados["contas"][1].provider_account_id = "verde-1234"  # mesmo final: mostra mais do id
+    html = _html()
+    assert "<small>Cartão Azul (e-1234): R$ 50,00</small>" in html
+    assert "por mês · Cartão Azul (l-1234)" in html
+    assert "por mês · Cartão Azul (e-1234)" in html
 
 
 def test_fatura_provisoria_vale_como_sem_fatura_e_o_setimo_mes_recolhe(

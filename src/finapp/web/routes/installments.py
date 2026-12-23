@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import Counter, defaultdict
+from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 from typing import Annotated, Any
@@ -25,11 +25,20 @@ def hoje() -> date:
 
 
 def rotulos(contas: list[accounts.AccountView]) -> dict[UUID, str]:
-    """Nome de cada cartão; os homônimos levam o fim do id do banco, que não muda."""
-    nomes = {c.id: c.name or "Cartão" for c in contas if c.kind == "credit_card"}
-    vezes = Counter(nomes.values())
-    fim = {c.id: c.provider_account_id[-4:] for c in contas}
-    return {k: n if vezes[n] == 1 else f"{n} ({fim[k]})" for k, n in nomes.items()}
+    """Nome de cada cartão; os homônimos levam o fim do id do banco (que não muda), com ao menos
+    4 caracteres e tantos quantos bastem para distinguir todos."""
+    grupos = defaultdict(list)
+    for c in contas:
+        if c.kind == "credit_card":
+            grupos[c.name or "Cartão"].append(c)
+    saida = {}
+    for nome, iguais in grupos.items():
+        ids, n = [c.provider_account_id for c in iguais], 4
+        while len({i[-n:] for i in ids}) < len(set(ids)):
+            n += 1
+        for c in iguais:
+            saida[c.id] = nome if len(iguais) == 1 else f"{nome} ({c.provider_account_id[-n:]})"
+    return saida
 
 
 def por_cartao(conn: Any, dia: date) -> dict[UUID, list[Commitment]]:
