@@ -1,7 +1,6 @@
 # Categoria da Pluggy (texto de `transaction.category`) → chave em default_categories.yaml.
 # Fonte: árvore de categorias do guia público "Transaction Categorization" (docs.pluggy.ai).
-# Sem equivalente → outros. As linhas das chaves de `sync/seed.py::NOVAS` também valem para o
-# que já foi importado (A-T33).
+# Sem equivalente → outros.
 
 # Renda
 Income: outras_receitas

@@ -122,7 +122,6 @@ def test_outras_origens_nao_mudam(adm: psycopg.Connection, origem: str) -> None:
 
 
 def test_propria_com_categoria_corrigida_vira_interna(adm: psycopg.Connection) -> None:
-    """R8: a marca independe da categoria; a correção (categoria e origem) fica."""
     _usuario(adm, "i1")
     _rodada()
     _como_antes(adm)
@@ -144,6 +143,18 @@ def test_mapa_do_usuario_e_outro_usuario_nao_mudam(adm: psycopg.Connection) -> N
     assert {e[0] for e in _estado(adm, "i2").values()} == {"Outros"}
     with user_session(b) as conn:
         assert seed.move_from_outros(conn) == 5
+
+
+def test_mapa_do_usuario_com_destino_arquivado(adm: psycopg.Connection) -> None:
+    u = _usuario(adm, "i1")
+    _rodada()
+    _como_antes(adm)
+    with user_session(u) as conn:
+        minha = categories.create_category(conn, "Minha").id
+        categories.upsert_provider_map(conn, "Transfer - PIX", minha)
+        categories.archive_category(conn, minha)
+    assert _rodada() == (0, 1)
+    assert _estado(adm, "i1") == ESPERADO | {"pix": ("Outros", "map", None)}
 
 
 def test_falha_da_etapa_nao_para_a_rodada(

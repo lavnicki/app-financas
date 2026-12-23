@@ -51,12 +51,8 @@ def load(conn: Any) -> Seed:
 
 
 def move_from_outros(conn: Any) -> int:
-    """Leva às categorias `NOVAS` o que o app tinha posto em Outros (A-T33). O mapa do usuário
-    vence, e a chave que resolve para o fallback (arquivada ou juntada nele) não move nada."""
-    s = load(conn)
-    destinos = {
-        str(p): s.global_map[p]
-        for p, k in _yaml("provider_category_map.yaml").items()
-        if k in NOVAS and p in s.global_map and p not in s.user_map
-    }
-    return transactions.move_mapped(conn, {p: id for p, id in destinos.items() if id != s.fallback})
+    """Leva às categorias `NOVAS` o que o app tinha posto em Outros (A-T33), menos o que resolve
+    para o fallback (chave arquivada ou juntada nele)."""
+    s, mapa = load(conn), _yaml("provider_category_map.yaml").items()
+    destinos = {p: s.global_map[p] for p, k in mapa if k in NOVAS and p in s.global_map}
+    return transactions.move_mapped(conn, {p: c for p, c in destinos.items() if c != s.fallback})

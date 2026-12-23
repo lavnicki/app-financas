@@ -144,13 +144,15 @@ def set_category(
 
 def move_mapped(conn: Connection[Any], destinos: Mapping[str, UUID]) -> int:
     """Tira de `outros` o que o mapa padrão agora manda para outra categoria (A-T33), em qualquer
-    mês. Só a origem `map` e só a própria linha da chave `outros`: se o usuário a juntou em outra,
-    nada muda. `destinos`: categoria do provedor → id. Idempotente; devolve quantas moveu."""
+    mês. Só a origem `map` e a própria linha da chave `outros` (juntada em outra, nada muda). O que
+    tem linha no mapa do usuário fica, mesmo com o destino arquivado. Devolve quantas moveu."""
     return conn.execute(
         "update transactions t set category_id = d.id"
         " from unnest(%s::text[], %s::uuid[]) as d(provedor, id), categories o"
         " where o.default_key = 'outros' and t.category_id = o.id and t.category_source = 'map'"
-        " and t.provider_category = d.provedor and d.id <> o.id",
+        " and t.provider_category = d.provedor and d.id <> o.id"
+        " and not exists (select from provider_category_map m"
+        " where m.user_id = t.user_id and m.provider_category = t.provider_category)",
         (list(destinos), list(destinos.values())),
     ).rowcount
 
