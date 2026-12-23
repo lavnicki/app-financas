@@ -183,6 +183,15 @@ def test_setas_de_mes_viram_o_ano_e_mantem_a_revisao(client: TestClient) -> None
     assert 'href="/gastos?mes=2026-11&amp;revisar=internas"' in rev
 
 
+def test_setas_param_nos_limites_do_calendario(client: TestClient) -> None:
+    for mes, vizinho, fora in (("1900-01", "1900-02", "1899-12"), ("2099-12", "2099-11", "2100-")):
+        r = client.get(f"/gastos?mes={mes}")
+        assert r.status_code == 200
+        assert f'href="/gastos?mes={vizinho}"' in r.text
+        assert f'name="comparar" required value="{vizinho}"' in r.text
+        assert fora not in r.text
+
+
 def test_acumulado_para_em_hoje_e_some_no_mes_futuro(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -191,7 +200,8 @@ def test_acumulado_para_em_hoje_e_some_no_mes_futuro(
     # dezembro: 200 + 30; novembro até o dia 3: só os 100 do dia 3 (a de 07/12 é futura)
     assert "dezembro até o dia 3 <b>R$ 230,00</b>" in r
     assert "novembro até o dia 3 <b>R$ 100,00</b>" in r
-    assert len(r.split('class="agora" points="')[1].split('"')[0].split()) == 3
+    for serie in ("agora", "antes"):  # as duas linhas param no mesmo dia
+        assert len(r.split(f'class="{serie}" points="')[1].split('"')[0].split()) == 3
     passado = client.get("/gastos?mes=2026-11").text
     assert "novembro <b>R$ 172,00</b>" in passado  # mês fechado: soma inteira
     assert 'id="acumulado"' not in client.get("/gastos?mes=2027-01").text
