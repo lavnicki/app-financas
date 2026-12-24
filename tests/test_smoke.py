@@ -191,12 +191,15 @@ def test_sync_pluggy_sem_credenciais_falha(monkeypatch: pytest.MonkeyPatch) -> N
     assert main(["sync"]) == 1
 
 
-# `migrate`, `user`, `sync`, `report` e `dev` estão implementados (A-T2, A-T30, A-T13a1, A-T21b/29).
-@pytest.mark.parametrize("comando", ["dump-shape"])
-def test_cli_devolve_nao_implementado(comando: str, capsys: pytest.CaptureFixture[str]) -> None:
-    codigo = main([comando])
-    assert codigo != 0
-    assert "não implementado" in capsys.readouterr().err
+def test_dump_shape_sem_credenciais_nao_grava(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for nome in ("FINAPP_PLUGGY_CLIENT_ID", "FINAPP_PLUGGY_CLIENT_SECRET", "FINAPP_SECRETS_DIR"):
+        monkeypatch.delenv(nome, raising=False)
+    monkeypatch.setenv("FINAPP_DB_URL", "")
+    assert main(["dump-shape", "--item", "x", "--out", str(tmp_path / "saida")]) == 1
+    assert "faltam as credenciais" in capsys.readouterr().err
+    assert not (tmp_path / "saida").exists()
 
 
 @pytest.mark.parametrize(

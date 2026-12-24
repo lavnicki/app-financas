@@ -37,8 +37,6 @@ SERVE_APP = "finapp.web.main:app"
 SERVE_HOST = "0.0.0.0"  # noqa: S104 (dentro do contêiner, o tráfego chega pela rede do Cloud Run)
 SERVE_PORT = 8080
 
-NAO_IMPLEMENTADO = 2
-
 # `--provider fake`: as fixtures fictícias do repositório, achadas a partir deste arquivo (ou de
 # `FINAPP_FIXTURES_DIR`), não do diretório atual.
 FIXTURES_ENV = "FINAPP_FIXTURES_DIR"
@@ -222,6 +220,40 @@ def _sync(args: argparse.Namespace) -> int:
     return 0  # conexão com erro não é falha do job: fica em `last_error` e vira aviso (R5)
 
 
+DUMP_SHAPE_DIAS = 730  # pede dois anos: o que voltar mostra o tamanho do histórico (Q2)
+
+
+def _dump_shape(args: argparse.Namespace) -> int:
+    # Roda na máquina do dono, sem banco. Só a forma vai para o disco; na saída, só contagens.
+    from finapp.providers.pluggy import PluggyError, PluggyProvider
+    from finapp.providers.shape import collect, shape
+
+    os.environ.setdefault("FINAPP_DB_URL", "")  # obrigatória em `Settings`, sem uso aqui
+    settings = _settings("dump-shape")
+    if settings is None:
+        return 1
+    if not settings.pluggy_client_id or not settings.pluggy_client_secret:
+        print("finapp dump-shape: faltam as credenciais da Pluggy", file=sys.stderr)
+        return 1
+    hoje = datetime.now(BRASILIA).date()
+    try:
+        with PluggyProvider(settings.pluggy_client_id, settings.pluggy_client_secret) as pluggy:
+            brutos = collect(pluggy, args.item, hoje - timedelta(days=DUMP_SHAPE_DIAS))
+    except PluggyError as exc:  # mensagem fixa, sem dados (NF3)
+        print(f"finapp dump-shape: {exc}", file=sys.stderr)
+        return 1
+    try:
+        args.out.mkdir(parents=True, exist_ok=True)
+        for nome, registros in brutos.items():
+            texto = json.dumps(shape(registros), ensure_ascii=False, indent=2, sort_keys=True)
+            (args.out / f"{nome}.json").write_text(texto + "\n", encoding="utf-8")
+            print(f"finapp dump-shape: {nome}: {len(registros)} registro(s)")
+    except OSError:
+        print("finapp dump-shape: não foi possível gravar em --out", file=sys.stderr)
+        return 1
+    return 0
+
+
 def _backup() -> int:
     # O job conecta como `finapp_backup` (`FINAPP_DB_URL` = `db-url-backup`). Só nome e tamanho.
     from finapp import backup
@@ -359,6 +391,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif nome == "sync":
             sub.add_argument("--connection", type=UUID, help="só esta conexão (id local)")
             sub.add_argument("--provider", choices=("fake", "pluggy"), default="pluggy")
+        elif nome == "dump-shape":
+            sub.add_argument(
+                "--item", action="append", required=True, help="id do item (repetível)"
+            )
+            sub.add_argument("--out", type=Path, default=Path("dump-shape"), help="pasta de saída")
 
     args = parser.parse_args(argv)
     if args.comando == "migrate":
@@ -373,10 +410,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _serve()
     if args.comando == "dev":
         return _dev()
-    if args.comando == "backup":
-        return _backup()
-    print(f"finapp {args.comando}: não implementado", file=sys.stderr)
-    return NAO_IMPLEMENTADO
+    if args.comando == "dump-shape":
+        return _dump_shape(args)
+    return _backup()
 
 
 if __name__ == "__main__":

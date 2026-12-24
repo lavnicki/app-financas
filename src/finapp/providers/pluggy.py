@@ -168,15 +168,39 @@ class PluggyProvider:
         self._enviar("DELETE", _caminho_item(item_id), vazio_ok=True)
 
     def list_transactions(self, account_id: str, since: dt.date) -> list[ProviderTransaction]:
+        return self._transacoes(account_id, since, to_transaction)
+
+    def raw_accounts(self, item_id: str) -> list[Json]:
+        """Os métodos `raw_*` devolvem o JSON sem normalizar; só o `dump-shape` os usa (A-T8)."""
+        return self._brutos("/accounts", {"itemId": item_id})
+
+    def raw_transactions(self, account_id: str, since: dt.date) -> list[Json]:
+        return self._transacoes(account_id, since, _registro)
+
+    def raw_bills(self, account_id: str) -> list[Json]:
+        return self._brutos("/bills", {"accountId": account_id})
+
+    def raw_loans(self, item_id: str) -> list[Json]:
+        return self._brutos("/loans", {"itemId": item_id})
+
+    def _brutos(self, url: str, params: dict[str, str]) -> list[Json]:
+        corpo = self._enviar("GET", url, params=params)
+        return _converter(partial(_lista, corpo, _registro))
+
+    def _transacoes[T](
+        self, account_id: str, since: dt.date, converter: Callable[[Json], T]
+    ) -> list[T]:
         """`GET /v2/transactions` com cursor: segue o `next` até `null` (ADR-03)."""
         url = "/v2/transactions"
         destino = f"{str(self._http.base_url).rstrip('/')}{url}"
         params: dict[str, str] | None = {"accountId": account_id, "dateFrom": since.isoformat()}
-        saida: list[ProviderTransaction] = []
+        saida: list[T] = []
         visitados: set[str] = set()
         while True:
             corpo = self._enviar("GET", url, params=params)
-            txs, proxima, after = _converter(partial(_pagina, corpo, account_id, destino))
+            txs, proxima, after = _converter(
+                partial(_pagina, corpo, account_id, destino, converter)
+            )
             saida.extend(txs)
             if proxima is None or after is None:
                 return saida
@@ -225,14 +249,20 @@ def _lista[T](corpo: Json, converter: Callable[[Json], T]) -> list[T]:
     return [converter(r) for r in brutos]
 
 
-def _pagina(
-    corpo: Json, account_id: str, destino: str
-) -> tuple[list[ProviderTransaction], str | None, str | None]:
+def _registro(raw: Json) -> Json:
+    if not isinstance(raw, dict):
+        raise TypeError
+    return raw
+
+
+def _pagina[T](
+    corpo: Json, account_id: str, destino: str, converter: Callable[[Json], T]
+) -> tuple[list[T], str | None, str | None]:
     """Converte uma página; valida o `next` antes de qualquer nova chamada."""
     brutos = corpo["results"]
     if not isinstance(brutos, list):
         raise TypeError
-    txs = [to_transaction(r) for r in brutos]
+    txs = [converter(r) for r in brutos]
     proxima = corpo["next"]
     if proxima is None:
         return txs, None, None

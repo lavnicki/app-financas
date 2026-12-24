@@ -56,6 +56,7 @@ flowchart LR
 | `db/migrations/*.sql` | Schema versionado em SQL puro, numerado, com RLS em todas as tabelas | NF17 |
 | `providers/base.py` | Interface `DataProvider` (Protocol) e modelos Pydantic neutros (`ProviderAccount`, `ProviderTransaction`, `ProviderBill`, `ProviderLoan`) | NF1 |
 | `providers/pluggy.py` | **Único** módulo que fala com a Pluggy (httpx). Converte JSON da Pluggy → modelos neutros | R1–R4, NF1 |
+| `providers/shape.py` | Forma dos dados do provedor, sem valores (A-T8) | RK2 |
 | `providers/fake.py` | Provider fictício com fixtures JSON (`tests/fixtures/pluggy/`). Usado em testes e no modo local | G2, NF18 |
 | `sync/runner.py` | Orquestra uma rodada: usuários → conexões → buscar → gravar raw → normalizar → regras → alertas | R2–R5, NF6 |
 | `sync/accounts.py`, `derive.py`, `internal.py`, `purchases.py`, `seed.py` | Etapas da rodada: faturas e empréstimos; derivados e categoria; movimentações internas; compras parceladas; categorias padrão | R2, R4, R6–R9, R14 |
@@ -75,7 +76,7 @@ flowchart LR
 | `users.py`, `db/admin.py` | Gestão de usuários pelo CLI: convite e listagem (exclusão e exportação são da E3) | R18, R21 |
 | `backup.py` | `pg_dump` semanal para o bucket de backups | RK3 |
 | `logging.py` | Logs estruturados. O filtro confere os caracteres da mensagem e as chaves e os valores de `extra` (tipo e formato); usar mensagem fixa, sem dado, é obrigação de quem chama | NF15 |
-| `cli.py` | `finapp sync`, `migrate`, `serve`, `dev` (modo local com provider fake), `user invite/list`, `report`, `backup` | R18, R21 |
+| `cli.py` | `finapp sync`, `migrate`, `serve`, `dev` (modo local com provider fake), `user invite/list`, `report`, `dump-shape`, `backup` | R18, R21 |
 | `infra/` (raiz) | Terraform: projeto, APIs, SAs, WIF, Cloud Run service + jobs, Scheduler, secrets (só containers), IAP, budget | ADR-01, ADR-10 |
 
 ## Modelo de dados (Postgres)
@@ -293,7 +294,7 @@ Azul quase preto com ciano, da mesma família do site de roadmap do dono, sem co
 | # | Risco | Mitigação | Dono |
 |---|---|---|---|
 | RK1 | A Pluggy não permite que terceiros autorizem o próprio Meu Pluggy no app do dono (Q3) | Perguntar antes da E3. Plano B: E3 com import OFX/CSV para convidados | Dono |
-| RK2 | Formato real da Pluggy diferente das fixtures (parcelas, `billId`, sinais de valor) | O dono roda `finapp dev --provider pluggy --dump-shape` localmente, que exporta **só a estrutura** (chaves e tipos, sem valores) e alimenta as fixtures | Dono + tarefa T de contrato |
+| RK2 | Formato real da Pluggy diferente das fixtures (parcelas, `billId`, sinais de valor) | O dono roda `finapp dump-shape --item <id>` localmente, que exporta **só a estrutura** (chaves e tipos, sem valores) e alimenta as fixtures | Dono + tarefa T de contrato |
 | RK3 | O free tier do Supabase muda ou pausa o projeto | Job 4x/dia, backup semanal (`pg_dump` pelo job para um bucket GCS) | Fábrica (tarefa) |
 | RK4 | Bug de RLS expõe dados entre usuários | RLS forçado + teste por tabela como gate + revisão `strong` de toda migração | Fábrica + dono |
 | RK5 | Convidados sem 2FA na conta Google | Pedir 2FA no convite. O dono é obrigado a ter | Dono |
