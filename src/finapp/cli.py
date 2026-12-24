@@ -174,27 +174,23 @@ def _report(args: argparse.Namespace) -> int:
     return 0
 
 
-def _provider(nome: str, settings: Settings, comando: str = "sync") -> DataProvider | None:
+def _provider(nome: str, settings: Settings) -> DataProvider | None:
     if nome == "fake":
         from finapp.providers.fake import FakeProvider
 
         if settings.env == "prod":  # fail-closed: sem FINAPP_ENV, vale prod
             print(
-                f"finapp {comando}: --provider fake recusado em prod "
-                "(defina FINAPP_ENV=dev ou test)",
+                "finapp sync: --provider fake recusado em prod (defina FINAPP_ENV=dev ou test)",
                 file=sys.stderr,
             )
             return None
         fixtures = _fake_fixtures()
         if not fixtures.is_dir():
-            print(
-                f"finapp {comando}: fixtures não encontradas (defina {FIXTURES_ENV})",
-                file=sys.stderr,
-            )
+            print(f"finapp sync: fixtures não encontradas (defina {FIXTURES_ENV})", file=sys.stderr)
             return None
         return FakeProvider(fixtures)
     if not settings.pluggy_client_id or not settings.pluggy_client_secret:
-        print(f"finapp {comando}: faltam as credenciais da Pluggy", file=sys.stderr)
+        print("finapp sync: faltam as credenciais da Pluggy", file=sys.stderr)
         return None
     from finapp.providers.pluggy import PluggyProvider
 
@@ -229,19 +225,20 @@ DUMP_SHAPE_DIAS = 730  # pede dois anos: o que voltar mostra o tamanho do histó
 
 def _dump_shape(args: argparse.Namespace) -> int:
     # Roda na máquina do dono, sem banco. Só a forma vai para o disco; na saída, só contagens.
-    from finapp.providers.pluggy import PluggyError
+    from finapp.providers.pluggy import PluggyError, PluggyProvider
     from finapp.providers.shape import collect, shape
 
     os.environ.setdefault("FINAPP_DB_URL", "")  # obrigatória em `Settings`, sem uso aqui
     settings = _settings("dump-shape")
     if settings is None:
         return 1
-    provider = _provider(args.provider, settings, "dump-shape")
-    if provider is None:
+    if not settings.pluggy_client_id or not settings.pluggy_client_secret:
+        print("finapp dump-shape: faltam as credenciais da Pluggy", file=sys.stderr)
         return 1
     hoje = datetime.now(BRASILIA).date()
     try:
-        brutos = collect(provider, args.item, hoje - timedelta(days=DUMP_SHAPE_DIAS))
+        with PluggyProvider(settings.pluggy_client_id, settings.pluggy_client_secret) as pluggy:
+            brutos = collect(pluggy, args.item, hoje - timedelta(days=DUMP_SHAPE_DIAS))
     except PluggyError as exc:  # mensagem fixa, sem dados (NF3)
         print(f"finapp dump-shape: {exc}", file=sys.stderr)
         return 1
@@ -399,7 +396,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "--item", action="append", required=True, help="id do item (repetível)"
             )
             sub.add_argument("--out", type=Path, default=Path("dump-shape"), help="pasta de saída")
-            sub.add_argument("--provider", choices=("fake", "pluggy"), default="pluggy")
 
     args = parser.parse_args(argv)
     if args.comando == "migrate":

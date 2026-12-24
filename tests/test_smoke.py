@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import uuid
 from pathlib import Path
@@ -192,34 +191,13 @@ def test_sync_pluggy_sem_credenciais_falha(monkeypatch: pytest.MonkeyPatch) -> N
     assert main(["sync"]) == 1
 
 
-def _dump_shape(tmp_path: Path, *args: str) -> int:
-    return main(["dump-shape", "--out", str(tmp_path / "saida"), *args])
-
-
-def test_dump_shape_grava_so_a_forma_e_dispensa_o_banco(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setenv("FINAPP_ENV", "test")
-    monkeypatch.setenv("FINAPP_DB_URL", "")
-    monkeypatch.delenv("FINAPP_DB_URL")
-    assert _dump_shape(tmp_path, "--item", "item-exemplo-1", "--provider", "fake") == 0
-    arquivos = {p.stem: json.loads(p.read_text("utf-8")) for p in (tmp_path / "saida").iterdir()}
-    nomes = {"accounts", "transactions_checking", "transactions_card", "bills", "loans"}
-    assert set(arquivos) == nomes
-    assert all(len(forma) == 1 for forma in arquivos.values())  # todo endpoint trouxe registros
-    assert arquivos["accounts"][0]["id"] == "str"
-    out = capsys.readouterr()
-    assert len(out.out.splitlines()) == len(nomes)
-    assert "exemplo" not in out.out + out.err
-
-
 def test_dump_shape_sem_credenciais_nao_grava(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     for nome in ("FINAPP_PLUGGY_CLIENT_ID", "FINAPP_PLUGGY_CLIENT_SECRET", "FINAPP_SECRETS_DIR"):
         monkeypatch.delenv(nome, raising=False)
     monkeypatch.setenv("FINAPP_DB_URL", "")
-    assert _dump_shape(tmp_path, "--item", "x") == 1
+    assert main(["dump-shape", "--item", "x", "--out", str(tmp_path / "saida")]) == 1
     assert "faltam as credenciais" in capsys.readouterr().err
     assert not (tmp_path / "saida").exists()
 
