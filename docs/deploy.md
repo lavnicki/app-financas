@@ -1,8 +1,9 @@
 # Deploy (ADR-12, F-ADR-05)
 
 O workflow `.github/workflows/deploy.yml` roda depois do `ci` verde na `main` (`workflow_run`) ou
-por `workflow_dispatch`, no environment `prod` (aprovação do dono). Até o bootstrap (A-T25) criar
-`vars.GCP_WIF_PROVIDER`, ele é pulado.
+por `workflow_dispatch`, no environment `prod` (aprovação do dono). Sem
+`vars.GCP_WIF_PROVIDER` ele é pulado (é como se desliga o deploy). Cada merge na `main` abre um deploy à
+espera de aprovação, inclusive o que só muda documentação: nesse caso, rejeite ou cancele a execução.
 
 ## Passos
 

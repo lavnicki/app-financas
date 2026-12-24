@@ -1,40 +1,50 @@
 # Handoff — onde paramos
 
-Atualizado em 2026-12-13. A próxima sessão (humana ou agente) lê este arquivo primeiro.
+Atualizado em 2026-12-24. A próxima sessão (humana ou agente) lê este arquivo primeiro.
 
 ## Estado
 
-- **Fábrica** (`lavnicki/fabrica`, tag `v0.1.4`): F-T1 a F-T11 concluídas (`specs/fabrica/tasks.md` lá).
-- **Este app**: só a F-T10 (adoção da fábrica) entrou, no PR #2. Nenhuma tarefa A-T* começou.
-- Os dois repositórios são **privados** e devem continuar assim.
+- **App no ar** desde 2026-12-23, só para o dono, com o primeiro banco conectado. Versão em produção: `2ad44bc` (#300).
+- **E1 (núcleo):** mergeada, de A-T0 a A-T34c, menos a A-T8 (o `finapp dump-shape` ainda não existe). Faltam também a A-T26 e a validação da restauração do backup, última pendência da A-T25.
+- **Fábrica:** tag `v0.2.2` (`.fabrica/version`), nível 2 com dono delegado (`.fabrica/levels.md`).
+- **Repositórios** `app-financas` e `fabrica` públicos desde 2026-12-18. Nada real entra em código, issue, PR ou log (#177).
 
-## Próximo passo
+## Próximos passos
 
-A-T1 "Esqueleto do pacote e Postgres local" (`specs/app-financas/tasks.md`, tier light), seguindo o `runbook-orca.md` da fábrica.
-Depois dela, A-T2, A-T5, A-T22 e A-T28 ficam liberadas.
+| # | O quê | Quem | Onde |
+|---|---|---|---|
+| 1 | Conferir na tela as categorias novas ("Outros" só com o que o banco não classificou), a aba Parcelas e a sobra depois da fatura | Dono | A-T33, A-T34 |
+| 2 | A-T8: construir o `finapp dump-shape`; depois o dono exporta só a estrutura da conta real, para conferir fuso, lista de categorias, parcelas e financiamento | Fábrica, depois dono | #96, #98, Q2 do `spec.md` |
+| 3 | Validar a restauração do backup num projeto Supabase descartável | Dono + sessão principal | #258, `docs/backup.md` |
+| 4 | Corrigir a competência da compra no cartão ainda sem fatura, que afeta o `/relatorio`; antes de medir M1 e M2 | Fábrica | #293 |
+| 5 | A-T26: usar um mês inteiro e registrar M1, M2 e NF7, só em percentuais e diferenças | Dono | `tasks.md` |
+| 6 | Achados menores do bootstrap e das telas | Fábrica | #282 |
 
-## Pendências do dono (antes da A-T1)
+A E2 (orçamento, alertas, recorrentes, previsão) só é detalhada depois do aceite da E1.
 
-1. **Bloqueante — permissão dos agentes no Orca.** A configuração `agentPermissionDefault = "full-access"` faz o Codex abrir em "YOLO mode" (sem sandbox), por cima do `.codex/config.toml` deste repositório. Trocar nas Configurações do Orca, pelo menos para `codex` e `claude`, e conferir que o terminal do Codex não mostra mais "YOLO mode" (runbook, passo C2).
-2. **Teste manual da F-T3:** confirmar que o Claude Code se recusa a ler um `.env`.
-3. **Nível de autonomia:** decidir se o app sobe ao nível 1 e se o PR #2 conta como 1ª concordância em `.fabrica/levels.md`.
-4. **FQ7 (antes do nível 2):** GitHub Free em repositório privado não tem branch protection nem auto-merge. Hoje os gates só ficam vermelhos no PR e o dono só faz merge com tudo verde. Decidir entre GitHub Pro ou merge feito por um workflow que confira todos os gates. Tornar o repositório público está fora, porque os dois ficam privados.
+## A confirmar
+
+- **Pluggy:** o período de teste termina por volta de 2027-01-07. Falta confirmar se o conector Meu Pluggy continua grátis depois disso.
+- **E3:** falta a resposta da Pluggy sobre terceiros autorizarem o próprio Meu Pluggy (Q3, RK1).
+
+## Decisões do dono que mudaram a spec em 2026-12-23
+
+- O mês, em Início e Gastos, é o da **data da compra**; só o relatório segue a competência (R13, A-T32f).
+- O destaque do Início é **quanto sobra depois da próxima fatura**, não o saldo líquido (R14, A-T34c).
+- A tela Parcelas (R12) foi antecipada da E2.
+- "Same person transfer" conta como movimentação interna, mesmo sem a outra conta conectada (R8, A-T33).
 
 ## Preparar uma máquina nova
 
-1. `gh auth login` e clonar `lavnicki/fabrica` e `lavnicki/app-financas` em `D:\projects\` (outro caminho exige ajustar os comandos do runbook).
-2. Em cada repositório: `git config user.email "54651169+lavnicki@users.noreply.github.com"` (o GitHub recusa push com o e-mail privado).
-3. Na `fabrica`: criar o venv, `pip install -e ".[dev]"` e `pre-commit install`.
-4. Orca: `orca repo add` neste repositório e marcar o caminho dele como confiável no `config.toml` do Codex gerenciado pelo Orca (`%APPDATA%\orca\codex-accounts\<id>\home`). Ver "Antes de tudo" no runbook.
-5. Fazer a pendência 1 acima também nessa máquina.
+1. `gh auth login` e clonar `fabrica` e `app-financas` lado a lado. A `fabrica` fica na tag de `.fabrica/version`.
+2. Em cada repositório, usar o e-mail noreply do GitHub em `git config user.email` (o GitHub recusa push com o e-mail privado).
+3. Criar o venv de cada um com `pip install -e ".[dev]"`; na `fabrica`, também `pre-commit install`.
+4. Orca: registrar este repositório e marcá-lo como confiável no Codex ("Antes de tudo" no `runbook-orca.md`). O Codex não pode abrir em "YOLO mode" (passo C2).
+5. Testes de banco: Docker. `psql` e Terraform podem rodar por contêiner (`postgres:17`, `hashicorp/terraform:1.9.8`).
 
-## Como o revisor (Codex) trabalha
+## Como o revisor trabalha
 
-- Roda sem rede e grava o parecer em `.review/pr-<n>.md` (pasta fora do git).
-- Quem o lançou publica: `gh pr review <n> --comment --body-file .review/pr-<n>.md`.
-- Prompts longos vão em `.review/prompt-*.md`, e o Orca recebe só uma instrução curta apontando para o arquivo.
-- O gate G3 só aceita review feito no commit atual do PR (`commit_id == head.sha`), por outra identidade.
-
-## Bugs já encontrados
-
-Ver `LEARNINGS.md` da fábrica: YAML inválido na action `pr-size` (v0.1.1), G3 comparando datas em vez de commit (v0.1.2) e parecer com CRLF não reconhecido (v0.1.3).
+- Roda numa sessão nova, com modelo diferente do construtor, e grava o parecer em `.review/pr-<n>.md` (fora do git).
+- Quem o lançou publica com `gh pr review <n> --comment --body-file .review/pr-<n>.md`, **antes** de enviar o commit do ciclo seguinte: um `CHANGES_REQUESTED` publicado sobre o commit novo reprova o `review` dele e trava o `merge-check`.
+- O G3 só aceita parecer feito no commit atual do PR.
+- PRs paralelos que tocam o mesmo diretório: atualizar com a `main` e revisar de novo antes do merge. Em 2026-12-18, #199 e #200 passaram cada um sobre uma base antiga e quebraram a `main` juntos.
