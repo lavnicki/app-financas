@@ -20,7 +20,7 @@ Hoje não há controle das finanças pessoais: só se olha fatura e extrato. Fal
 
 - **M1**: fechar **1 mês real** no app. O mês importado mostra o gasto por categoria, e **≤ 10% das transações** precisam de correção manual de categoria.
 - **M2**: o gasto do mês no app, por competência (o total do relatório, que pode diferir do da tela de Gastos), **bate com a soma de fatura + débitos da conta**, sem contagem dupla de pagamento de fatura nem de transferências internas (diferença tolerada: R$ 0,00 depois da conciliação).
-- **M3**: **custo ≈ zero** além das assinaturas já existentes: só free tiers, com alerta de orçamento em US$ 1/mês na nuvem.
+- **M3**: **custo ≈ zero** além das assinaturas já existentes: só free tiers, com alerta de orçamento em R$ 6/mês (cerca de US$ 1) na nuvem.
 
 > A métrica "≥ 70% das tarefas viraram PR feito por agente" é da fábrica e está no repositório `fabrica` (`specs/fabrica/spec.md`).
 
@@ -31,6 +31,8 @@ Hoje não há controle das finanças pessoais: só se olha fatura e extrato. Fal
 | **E1 — Núcleo** | Conexão e sincronização, transações, categorização com aprendizado, movimentações internas, parcelas, visão consolidada | Só o dono | R1–R9, R13, R14, R22 |
 | **E2 — Planejamento** | Orçamento por categoria, alertas por e-mail, visões de futuro | Só o dono | R10–R12, R15–R17 |
 | **E3 — Usuários** | Contas de usuário para a noiva e outros (5–10), grupo "casa", privacidade/LGPD | 5–10 | R18–R21 |
+
+**Situação em 2026-12-24:** a E1 está no ar, com o R12 antecipado da E2; falta medir M1 e M2 num mês inteiro (A-T26).
 
 O critério M1 depende só da **E1**. E2 e E3 fazem parte do MVP, mas só começam depois de M1 atingido.
 
@@ -238,7 +240,7 @@ Como usuário, quero saber o que é guardado e poder apagar tudo.
 - **NF22**: web responsivo, utilizável em celular e desktop (D4).
 
 ### Custo
-- **NF23**: custo mensal de infraestrutura ≈ **R$ 0** (free tiers), com alerta de orçamento em US$ 1/mês. Se algum requisito exigir custo, ele volta para decisão do dono antes de ser construído.
+- **NF23**: custo mensal de infraestrutura ≈ **R$ 0** (free tiers), com alerta de orçamento em R$ 6/mês (cerca de US$ 1). Se algum requisito exigir custo, ele volta para decisão do dono antes de ser construído.
 
 ## Rastreabilidade das dores
 
@@ -266,7 +268,7 @@ Como usuário, quero saber o que é guardado e poder apagar tudo.
 | Q3 | Outras pessoas podem autorizar o próprio Meu Pluggy no app de desenvolvedor do dono (P5)? A doc não responde | Dono: perguntar no Discord/suporte da Pluggy antes da E3 |
 | Q4 | ~~Estratégia de categorização~~ **Respondida**: categoria da Pluggy mapeada + regras aprendidas por estabelecimento normalizado (design, ADR-05) | Fechada |
 | Q5 | ~~Stack~~ **Respondida**: Python/FastAPI no Cloud Run + IAP, Supabase Postgres com RLS, Resend (design, ADR-01..04, ADR-09) | Fechada |
-| Q6 | Lista final de categorias padrão (R6) | Fase 3 ou E1: proposta + aprovação do dono |
+| Q6 | ~~Lista final de categorias padrão (R6)~~ **Respondida**: `config/default_categories.yaml`, com as quatro categorias acrescentadas na A-T33 (2026-12-23) | Fechada |
 | Q7 | ~~Critério de transferência interna~~ **Respondida**: valor exato, até 3 dias (design, ADR-06) | Fechada |
 | Q8 | Investimentos: quando entram e se o Meu Pluggy os cobre | Pós-MVP |
 | Q9 | Modelo de negócio se for vender (custo de Open Finance por usuário, LGPD completa) | Fora do piloto |
@@ -279,12 +281,12 @@ Como usuário, quero saber o que é guardado e poder apagar tudo.
 | F2-2 | Categorias: lista padrão + editável (criar, renomear, juntar) |
 | F2-3 | Correção de categoria aprende e aplica às futuras parecidas, e nunca sobrescreve escolha manual |
 | F2-4 | Pagamento de fatura e transferências entre contas próprias são detectados e excluídos do gasto, com desfazer |
-| F2-5 | Parcelas contam no mês da fatura (regime de caixa) |
+| F2-5 | ~~Parcelas contam no mês da fatura (regime de caixa)~~ → revisada em 2026-12-23: nas telas, contam na data do lançamento; no relatório, no mês da fatura (R9, R13) |
 | F2-6 | Histórico inicial: 12 meses (ou o máximo disponível) |
 | F2-7 | Orçamento por teto mensal por categoria |
 | F2-8 | Visões de futuro: parcelas do cartão, financiamento, recorrentes e previsão de saldo |
 | F2-9 | Alertas por e-mail em 80% e 100% do teto, mais aviso de falha de conexão |
-| F2-10 | Tela principal: saldo líquido + detalhe por conta |
+| F2-10 | ~~Tela principal: saldo líquido + detalhe por conta~~ → revisada em 2026-12-23: o destaque é quanto sobra depois da próxima fatura; o saldo líquido fica abaixo (R14) |
 | F2-11 | ~~Sincronização a cada 4–6 h~~ → revisada na Fase 3: 1x/dia (limite do Meu Pluggy), sem botão de atualizar |
 | F2-12 | Acesso com login Google + 2º fator (via IAP). Dados em nuvem free tier, com criptografia e isolamento no banco |
 | F2-13 | 5–10 usuários convidados, dados individuais + grupo "casa" opcional com compartilhamento seletivo |

@@ -1,7 +1,7 @@
 # App de finanças pessoais — Design
 
 > Fase 3 do SDD: **como** atender `spec.md`.
-> Reaproveita padrões já provados em `D:\projects\linkedin-job-agent` (Cloud Run + IAP, Cloud Run Job + Scheduler, Terraform com WIF sem chave, gates de CI) e `D:\projects\roadmap-site` (Jinja2, pipeline *fail-closed*).
+> Reaproveita padrões já provados em `linkedin-job-agent` (Cloud Run + IAP, Cloud Run Job + Scheduler, Terraform com WIF sem chave, gates de CI) e `roadmap-site` (Jinja2, pipeline *fail-closed*).
 > ADRs do job-agent citados como `JA-ADR-NNNN`.
 
 ## Visão geral
@@ -18,7 +18,9 @@ flowchart LR
         JOB[Cloud Run Job<br/>finapp-sync]
         MIG[Cloud Run Job<br/>finapp-migrate]
         SM[(Secret Manager<br/>Pluggy, DB, Resend)]
-        BUD[Budget alert<br/>US$ 1]
+        BKP[Cloud Run Job<br/>finapp-backup<br/>semanal]
+        GCS[(Cloud Storage<br/>dumps)]
+        BUD[Budget alert<br/>R$ 6]
     end
     subgraph SB["Supabase (free)"]
         PG[(Postgres<br/>RLS por app.user_id<br/>Data API desligada)]
@@ -34,18 +36,21 @@ flowchart LR
     JOB -- por usuário --> PL
     JOB -- upsert + categorizar + alertas --> PG
     JOB --> RS
-    GH -- build, migrate, deploy --> MIG & APP & JOB
+    GH -- build, migrate, deploy --> MIG & APP & JOB & BKP
     MIG --> PG
-    SM -. montado em runtime .-> APP & JOB & MIG
+    SCH --> BKP
+    PG -- pg_dump --> BKP --> GCS
+    SM -. montado em runtime .-> APP & JOB & MIG & BKP
 ```
 
-**Ideia central:** um único pacote Python (`finapp`) com três pontos de entrada, que são o app web, o job de sincronização e o job de migração. Toda regra de negócio (categorização, movimentação interna, parcelas, orçamento, alertas) é **pura** (sem I/O) e testada à parte. Só dois módulos tocam a rede (`providers/pluggy.py` e `notify/resend.py`) e só um toca o banco (`db/`).
+**Ideia central:** um único pacote Python (`finapp`) com quatro pontos de entrada: o app web e os jobs de sincronização, migração e backup. Toda regra de negócio (categorização, movimentação interna, parcelas, orçamento, alertas) é **pura** (sem I/O) e testada à parte. Cada destino externo tem um módulo só: `providers/pluggy.py` (Pluggy), `notify/resend.py` (e-mail), `web/auth.py` (certificados do IAP) e `backup.py` (token da service account e Cloud Storage). O acesso ao banco passa por `db/`; a exceção é o `backup.py`, que chama o `pg_dump` com o papel `finapp_backup`, só de leitura.
 
 ## Componentes
 
 | Caminho (`src/finapp/`) | Responsabilidade | Requisitos |
 |---|---|---|
 | `web/` | FastAPI: rotas, templates Jinja2, HTMX. Valida o JWT do IAP, resolve o usuário e abre a transação com `app.user_id` | R6–R22 |
+| `web/csrf.py` | Recusa método que muda estado vindo de outro site | R19 |
 | `web/auth.py` | Verifica `x-goog-iap-jwt-assertion` (audiência = backend do IAP), mapeia e-mail → `users.id`. E-mail fora da tabela → 403 | R18, R22, NF14 |
 | `db/` | **Único** acesso ao banco: pool `psycopg`, `user_session(user_id)` (transação + `SET LOCAL`), repositórios por agregado | NF17, R19 |
 | `db/migrations/*.sql` | Schema versionado em SQL puro, numerado, com RLS em todas as tabelas | NF17 |
@@ -53,16 +58,24 @@ flowchart LR
 | `providers/pluggy.py` | **Único** módulo que fala com a Pluggy (httpx). Converte JSON da Pluggy → modelos neutros | R1–R4, NF1 |
 | `providers/fake.py` | Provider fictício com fixtures JSON (`tests/fixtures/pluggy/`). Usado em testes e no modo local | G2, NF18 |
 | `sync/runner.py` | Orquestra uma rodada: usuários → conexões → buscar → gravar raw → normalizar → regras → alertas | R2–R5, NF6 |
+| `sync/accounts.py`, `derive.py`, `internal.py`, `purchases.py`, `seed.py` | Etapas da rodada: faturas e empréstimos; derivados e categoria; movimentações internas; compras parceladas; categorias padrão | R2, R4, R6–R9, R14 |
 | `rules/merchant.py` | Normalização de descrição → `merchant_norm` (pura) | R7 |
 | `rules/categorize.py` | Ordem de decisão da categoria (pura) | R6, R7 |
 | `rules/internal.py` | Detecção de pagamento de fatura e transferência entre contas próprias (pura) | R8, NF9 |
 | `rules/installments.py` | Mês de competência e agrupamento de parcelas (pura) | R9, R12 |
-| `rules/budget.py` | Gasto × teto, limiares de alerta (pura) | R10, R11 |
-| `rules/recurring.py` | Sugestão de recorrentes (pura) | R16 |
-| `rules/forecast.py` | Previsão de saldo do mês (pura) | R17 |
+| `rules/spending.py` | Gastos por categoria e por dia (pura) | R13 |
+| `rules/networth.py` | Saldo líquido (pura) | R14 |
+| `rules/commitments.py` | Parcelas a pagar e próxima fatura (pura) | R12, R14 |
+| `rules/report.py` | Relatório do mês: M1, M2 e conciliação (pura) | R7, R13, NF10 |
+| `rules/budget.py` | **E2, ainda não existe.** Gasto × teto, limiares de alerta (pura) | R10, R11 |
+| `rules/recurring.py` | **E2, ainda não existe.** Sugestão de recorrentes (pura) | R16 |
+| `rules/forecast.py` | **E2, ainda não existe.** Previsão de saldo do mês (pura) | R17 |
 | `notify/resend.py` | **Único** módulo que envia e-mail | R5, R11 |
 | `notify/alerts.py` | Decide o que enviar e grava em `alert_log` (sem repetir) | R5, R11, NF20 |
-| `cli.py` | `finapp sync`, `finapp migrate`, `finapp user invite/delete/export`, `finapp dev` (modo local com provider fake) | R18, R21 |
+| `users.py`, `db/admin.py` | Gestão de usuários pelo CLI: convite e listagem (exclusão e exportação são da E3) | R18, R21 |
+| `backup.py` | `pg_dump` semanal para o bucket de backups | RK3 |
+| `logging.py` | Logs estruturados. O filtro confere os caracteres da mensagem e as chaves e os valores de `extra` (tipo e formato); usar mensagem fixa, sem dado, é obrigação de quem chama | NF15 |
+| `cli.py` | `finapp sync`, `migrate`, `serve`, `dev` (modo local com provider fake), `user invite/list`, `report`, `backup` | R18, R21 |
 | `infra/` (raiz) | Terraform: projeto, APIs, SAs, WIF, Cloud Run service + jobs, Scheduler, secrets (só containers), IAP, budget | ADR-01, ADR-10 |
 
 ## Modelo de dados (Postgres)
@@ -171,7 +184,7 @@ Gasto do mês por categoria = soma de `amount < 0` com `internal_kind is null`, 
 Saldo atual das contas correntes − recorrentes confirmados ainda não ocorridos no mês − faturas com vencimento até o fim do mês ainda não pagas − parcela do financiamento se vencer no mês. O resultado mostra os itens que compõem a conta.
 
 ## Front-end (ADR-08)
-Jinja2 + HTMX, com CSS *classless* responsivo (Pico.css, servido localmente, sem CDN). Os gráficos são SVG gerado no servidor, sem JS (a A-T32c remove o Chart.js, usado na primeira versão de Gastos). Sem `innerHTML` com dado do usuário: o escape do Jinja fica ligado e a CSP é estrita. Telas: **Início** (o que sobra depois da fatura, saldo líquido e contas), **Gastos** (mês, categorias, transações, corrigir), **Parcelas** (por mês e por compra), **Orçamento**, **Futuro** (financiamento, recorrentes, previsão), **Conexões**, **Categorias**, **Casa** (E3), **Conta** (exportar/excluir).
+Jinja2 + HTMX, com CSS *classless* responsivo (Pico.css, servido localmente, sem CDN). Os gráficos são SVG gerado no servidor, sem JS. Sem `innerHTML` com dado do usuário: o escape do Jinja fica ligado e a CSP é estrita. Telas: **Início** (o que sobra depois da fatura, saldo líquido e contas), **Gastos** (mês, categorias, transações, corrigir), **Parcelas** (por mês e por compra), **Conexões**, **Categorias** e o relatório do mês (`/relatorio`). Previstas: **Orçamento** e **Futuro** (financiamento, recorrentes, previsão), na E2; **Casa** e **Conta** (exportar/excluir), na E3.
 
 ### Visual (escolhido pelo dono em 2026-12-23, opção D)
 Azul quase preto com ciano, da mesma família do site de roadmap do dono, sem copiá-lo. Números em fonte monoespaçada do sistema (sem fonte baixada). As cores ficam em variáveis no `app.css`, que redefine as do Pico; nenhuma cor fixa nos templates. Dívida e erro em coral, sempre com sinal ou texto junto (nunca só a cor).
@@ -193,29 +206,29 @@ Azul quase preto com ciano, da mesma família do site de roadmap do dono, sem co
 | Terraform | `fmt -check`, `validate`, plan em PR (resumo sem valores, como no roadmap-site) |
 
 ## Observabilidade
-- Logs estruturados JSON no Cloud Logging, **sem** valores, descrições de transação, e-mails ou ids do provedor (há um filtro de log e um teste para isso).
+- Logs estruturados JSON no Cloud Logging, **sem** valores, descrições de transação, e-mails ou ids do provedor (regra de quem chama: mensagem fixa, sem dado; o filtro de log, com teste, confere os caracteres da mensagem e as chaves e os valores de `extra`, mas não reconhece um dado escrito na mensagem, então não garante isso sozinho).
 - `sync_runs` com contagens. A tela **Conexões** mostra a última sincronização por conexão (R3/R5).
 - Alerta do Cloud Monitoring (grátis) para falha do job `finapp-sync` ou nenhuma execução com sucesso em 26 h → e-mail ao dono.
 
 ## Segurança e governança
-- **Projeto GCP dedicado** `finapp-*` (ADR-01), com budget de US$ 1 e alerta.
+- **Projeto GCP dedicado** `finapp-*` (ADR-01), com budget de R$ 6 por mês (cerca de US$ 1; a conta de faturamento é em BRL) e alerta.
 - **Acesso:** IAP com OAuth client próprio (criado à mão, como em JA-ADR-0022), público *External* em modo de teste com os convidados como *test users*, e `roles/iap.httpsResourceAccessor` por e-mail convidado. O app também valida o JWT e confere `users`.
-- **Segredos** no Secret Manager, montados em runtime: `pluggy-client-id`, `pluggy-client-secret`, `db-url-app`, `db-url-sync`, `db-url-migrator`, `resend-api-key`. O Terraform cria só os containers; os valores são colocados pelo dono à mão (JA-ADR-0017). **Agentes nunca recebem esses valores.**
+- **Segredos** no Secret Manager, montados em runtime: `pluggy-client-id`, `pluggy-client-secret`, `db-url-app`, `db-url-sync`, `db-url-migrator`, `db-url-backup`, `resend-api-key`. O Terraform cria só os containers; os valores são colocados pelo dono à mão (JA-ADR-0017). **Agentes nunca recebem esses valores.**
 - **CI/CD sem chave:** WIF preso ao repositório e à `main` (deploy/apply). Os PRs só rodam testes, com Postgres local e dados fictícios.
 - **Banco:** TLS obrigatório, RLS forçado, `finapp_app` sem BYPASSRLS, Data API do Supabase desligada, `anon`/`authenticated` sem grants.
-- **LGPD mínima (R21):** termo de consentimento na primeira entrada (versão gravada em `users.consent_at`). `finapp user export` e uma tela de exportação (CSV). A exclusão apaga as linhas do usuário em cascata e revoga as conexões na Pluggy (`DELETE item`).
+- **LGPD mínima (R21; E3, ainda não existe):** termo de consentimento na primeira entrada (versão gravada em `users.consent_at`). `finapp user export` e uma tela de exportação (CSV). A exclusão apaga as linhas do usuário em cascata e revoga as conexões na Pluggy (`DELETE item`).
 
 ## Estimativa de custo (30 dias, até 10 usuários)
 | Item | Uso | Custo |
 |---|---|---|
 | Cloud Run service | Algumas centenas de requisições/dia, escala a zero | Free tier |
-| Cloud Run Jobs | 4 execuções/dia × ~1 min + migrações | Free tier |
-| Cloud Scheduler | 1 job | Free (3 jobs grátis) |
-| Secret Manager | 6 segredos, poucos acessos | ~US$ 0 |
+| Cloud Run Jobs | 4 execuções/dia × ~1 min + migrações + backup semanal | Free tier |
+| Cloud Scheduler | 2 jobs (sync e backup) | Free (3 jobs grátis) |
+| Secret Manager | 7 segredos, poucos acessos | ~US$ 0 |
 | Artifact Registry | 1 imagem (< 0,5 GB) | Free tier |
 | Supabase | < 50 MB de dados | Free (projeto mantido ativo pelo job diário) |
 | Resend | < 100 e-mails/mês | Free |
-| **Total** | | **≈ US$ 0**, com alerta em US$ 1 |
+| **Total** | | **≈ US$ 0**, com alerta em R$ 6 (cerca de US$ 1) |
 
 ## ADRs
 
@@ -286,4 +299,4 @@ Azul quase preto com ciano, da mesma família do site de roadmap do dono, sem co
 | RK5 | Convidados sem 2FA na conta Google | Pedir 2FA no convite. O dono é obrigado a ter | Dono |
 | RK6 | Detecção de movimentação interna falha (pagamento parcial, Pix para si mesmo noutro banco não conectado) | Filtro de revisão + desfazer. Medir no fechamento do mês (M2) | Fábrica |
 | RK7 | IAP em modo de teste exige reconsentimento periódico dos convidados | Aceitável para ≤ 10 usuários. Reavaliar se incomodar | Dono |
-| RK8 | Custo inesperado no GCP | Budget com alerta em US$ 1, `max_instance_count=1` | Dono |
+| RK8 | Custo inesperado no GCP | Budget com alerta em R$ 6 (cerca de US$ 1), `max_instance_count=1` | Dono |
