@@ -58,7 +58,7 @@ def client(db: psycopg.Connection[Any]) -> Iterator[TestClient]:
     for u in (A, B):
         db.execute(
             "insert into users (id, email) values (%s, %s) on conflict do nothing",
-            (u, f"{u}@x.com"),
+            (u, f"{u}@example.com"),
         )
     ov = main.app.dependency_overrides
     ov[app_settings] = lambda: Settings(env="prod", db_url="x")

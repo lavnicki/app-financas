@@ -196,7 +196,7 @@ EXCECOES: list[tuple[Callable[[], Any], str]] = [
     (lambda: _exc_info(PluggyError(DESC), KeyError(EMAIL)), f"{FRAMES}PluggyError: {R}"),
     (lambda: _exc_info(ExceptionGroup(EMAIL, [ValueError(DESC)])), f"{FRAMES}ExceptionGroup: {R}"),
     (
-        lambda: _exc_info(ERRO_EXOTICO(DESC), None, "/srv/fulana@example.org", "fulana silva"),
+        lambda: _exc_info(ERRO_EXOTICO(DESC), None, "/srv/fulana@exemplo.test", "fulana silva"),
         f"\n  em {R}:10 em {R}\n  em pluggy.py:20 em _enviar\n{R}: {R}",
     ),
 ]  # fmt: skip
