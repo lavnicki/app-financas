@@ -65,7 +65,7 @@ def _texto(valor: str) -> str:
 
 def _unir(formas: list[Any]) -> Any:
     """Junta as formas de um mesmo lugar: une as chaves, e tipos diferentes viram `a|b`."""
-    formas = [g for f in formas for g in (f[UM_DE] if UM_DE in f else [f])]
+    formas = [g for f in formas for g in (f[UM_DE] if isinstance(f, dict) and UM_DE in f else [f])]
     dicts = [f for f in formas if isinstance(f, dict)]
     listas = [f for f in formas if isinstance(f, list)]
     tipos = {t for f in formas if isinstance(f, str) for t in f.split("|")}
