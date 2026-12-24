@@ -5,7 +5,7 @@ Atualizado em 2026-12-24. A próxima sessão (humana ou agente) lê este arquivo
 ## Estado
 
 - **App no ar** desde 2026-12-23, só para o dono, com o primeiro banco conectado. Versão em produção: `2ad44bc` (#300).
-- **E1 (núcleo):** mergeada, de A-T0 a A-T34c, menos a A-T8 (o `finapp dump-shape` ainda não existe). Faltam também a A-T26 e a validação da restauração do backup, última pendência da A-T25.
+- **E1 (núcleo):** mergeada, de A-T0 a A-T34c, menos a A-T8 (o `finapp dump-shape` está pronto; falta rodar com a conta real). Faltam também a A-T26 e a validação da restauração do backup, última pendência da A-T25.
 - **Fábrica:** tag `v0.2.2` (`.fabrica/version`), nível 2 com dono delegado (`.fabrica/levels.md`).
 - **Repositórios** `app-financas` e `fabrica` públicos desde 2026-12-18. Nada real entra em código, issue, PR ou log (#177).
 
@@ -14,7 +14,7 @@ Atualizado em 2026-12-24. A próxima sessão (humana ou agente) lê este arquivo
 | # | O quê | Quem | Onde |
 |---|---|---|---|
 | 1 | Conferir na tela as categorias novas (em "Outros" fica o que não tem regra do usuário nem mapeamento, mais o que foi escolhido à mão), a aba Parcelas e a sobra depois da fatura | Dono | A-T33, A-T34 |
-| 2 | A-T8: construir o `finapp dump-shape`; depois o dono exporta só a estrutura da conta real, para conferir fuso, lista de categorias, parcelas e financiamento | Fábrica, depois dono | #96, #98, Q2 do `spec.md` |
+| 2 | A-T8: o dono roda `finapp dump-shape --item <id>` na própria máquina e exporta só a estrutura da conta real, para conferir fuso, lista de categorias, parcelas e financiamento | Dono, depois sessão principal | A-T8, #96, #98, Q2 do `spec.md` |
 | 3 | Validar a restauração do backup num projeto Supabase descartável | Dono + sessão principal | #258, `docs/backup.md` |
 | 4 | Corrigir a competência da compra no cartão ainda sem fatura, que afeta o `/relatorio`; antes de medir M1 e M2 | Fábrica | #293 |
 | 5 | A-T26: usar um mês inteiro e registrar M1, M2 e NF7, só em percentuais e diferenças | Dono | `tasks.md` |

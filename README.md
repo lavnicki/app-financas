@@ -70,6 +70,7 @@ No PowerShell, use `$env:FINAPP_DB_URL = "..."`. O usuário e a senha `finapp` s
 | `finapp sync [--connection <id>] [--provider fake\|pluggy]` | Uma rodada de sincronização |
 | `finapp report --month AAAA-MM --user <e-mail>` | Relatório do mês |
 | `finapp user invite <e-mail> [--owner]`, `finapp user list` | Usuários |
+| `finapp dump-shape --item <id>` | Grava em `dump-shape/` só a forma (chaves e tipos) dos dados da Pluggy, sem valores e sem banco |
 | `finapp backup` | `pg_dump` para o bucket de backups |
 
 ## Checks
