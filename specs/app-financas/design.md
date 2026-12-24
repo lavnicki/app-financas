@@ -74,7 +74,7 @@ flowchart LR
 | `notify/alerts.py` | Decide o que enviar e grava em `alert_log` (sem repetir) | R5, R11, NF20 |
 | `users.py`, `db/admin.py` | Gestão de usuários pelo CLI: convite e listagem (exclusão e exportação são da E3) | R18, R21 |
 | `backup.py` | `pg_dump` semanal para o bucket de backups | RK3 |
-| `logging.py` | Logs estruturados. O filtro só confere os caracteres da mensagem e as chaves de `extra`; usar mensagem fixa, sem dado, é obrigação de quem chama | NF15 |
+| `logging.py` | Logs estruturados. O filtro confere os caracteres da mensagem e as chaves e os valores de `extra` (tipo e formato); usar mensagem fixa, sem dado, é obrigação de quem chama | NF15 |
 | `cli.py` | `finapp sync`, `migrate`, `serve`, `dev` (modo local com provider fake), `user invite/list`, `report`, `backup` | R18, R21 |
 | `infra/` (raiz) | Terraform: projeto, APIs, SAs, WIF, Cloud Run service + jobs, Scheduler, secrets (só containers), IAP, budget | ADR-01, ADR-10 |
 
@@ -206,7 +206,7 @@ Azul quase preto com ciano, da mesma família do site de roadmap do dono, sem co
 | Terraform | `fmt -check`, `validate`, plan em PR (resumo sem valores, como no roadmap-site) |
 
 ## Observabilidade
-- Logs estruturados JSON no Cloud Logging, **sem** valores, descrições de transação, e-mails ou ids do provedor (regra de quem chama: mensagem fixa, sem dado; o filtro de log, com teste, só confere caracteres e chaves de `extra`, então não garante isso sozinho).
+- Logs estruturados JSON no Cloud Logging, **sem** valores, descrições de transação, e-mails ou ids do provedor (regra de quem chama: mensagem fixa, sem dado; o filtro de log, com teste, confere os caracteres da mensagem e as chaves e os valores de `extra`, mas não reconhece um dado escrito na mensagem, então não garante isso sozinho).
 - `sync_runs` com contagens. A tela **Conexões** mostra a última sincronização por conexão (R3/R5).
 - Alerta do Cloud Monitoring (grátis) para falha do job `finapp-sync` ou nenhuma execução com sucesso em 26 h → e-mail ao dono.
 
