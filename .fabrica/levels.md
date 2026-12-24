@@ -13,7 +13,7 @@ Nível atual: 2
 
 ## Concordâncias seguidas
 
-Concordâncias seguidas: 132
+Concordâncias seguidas: 101
 
 Contadas até 2026-12-14: #5, #6, #8, #9, #16, #13, #20, #14 e #15. Nenhum apontamento do revisor foi recusado; o #13 chegou ao 4º ciclo (`needs-human`) e o dono delegou a correção à sessão principal, sem discordar do revisor.
 
@@ -21,7 +21,7 @@ Contadas até 2026-12-15: #21 (divisão da A-T3).
 
 Contadas em 2026-12-16, todas por merge delegado (FR12) depois de o coordenador seguir o revisor (o #53 foi mergeado em 2026-12-15 e entrou na contagem em 2026-12-16): #53, #34, #55, #35, #58, #36, #37, #62, #64, #38, #67, #39, #70, #40 e #73. Nenhum apontamento foi recusado. Minors e o major do #36 viraram issues de follow-up (#54, #59, #60, #61, #65, #66, #68, #69, #72, #74). Os 4º ciclos (#35, #38) e a reespecificação do #64 foram decisões delegadas registradas nos PRs.
 
-Contadas em 2026-12-24, de uma vez, pelo registro dos PRs: 107 PRs mergeados depois do #73, até o #303, com o comentário "Decisão delegada: merge" e último parecer `REVIEW: APPROVED`. Ficaram de fora o #100 e o #126, reespecificados no #103 e no #127 depois do 3º ciclo; o GitHub os mostra como mergeados porque os PRs novos partiram dos branches deles. É uma contagem de merges em que o coordenador seguiu o revisor. Os comentários marcam os lotes de auditoria, mas nenhum resultado de auditoria do dono foi registrado.
+Contadas em 2026-12-24, de uma vez, pelo registro dos PRs. O contador zerou no #94 (2026-12-16): o coordenador recusou o blocker do ciclo 1, que contava as fixtures no G4, e registrou a discordância com o revisor. Depois dele, até o #303, são 101 PRs mergeados com o comentário "Decisão delegada: merge" e último parecer `REVIEW: APPROVED`. Ficaram de fora o #100 e o #126, reespecificados no #103 e no #127 depois do 3º ciclo; o GitHub os mostra como mergeados porque os PRs novos partiram dos branches deles. Achado adiado para follow-up sem contestar o mérito (como um blocker do #215, que foi para o #113) não contou como discordância. Os comentários marcam os lotes de auditoria, mas nenhum resultado de auditoria do dono foi registrado.
 
 Conta os PRs seguidos em que o dono concordou com o revisor. Zera a cada discordância. Chegando a 10, o dono pode decidir subir ao nível 2. Regressão em produção vinda de PR auto-aprovado desce um nível, com uma linha no histórico.
 
