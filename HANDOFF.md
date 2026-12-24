@@ -13,7 +13,7 @@ Atualizado em 2026-12-24. A próxima sessão (humana ou agente) lê este arquivo
 
 | # | O quê | Quem | Onde |
 |---|---|---|---|
-| 1 | Conferir na tela as categorias novas ("Outros" só com o que o banco não classificou), a aba Parcelas e a sobra depois da fatura | Dono | A-T33, A-T34 |
+| 1 | Conferir na tela as categorias novas (em "Outros" fica o que não tem regra do usuário nem mapeamento, mais o que foi escolhido à mão), a aba Parcelas e a sobra depois da fatura | Dono | A-T33, A-T34 |
 | 2 | A-T8: construir o `finapp dump-shape`; depois o dono exporta só a estrutura da conta real, para conferir fuso, lista de categorias, parcelas e financiamento | Fábrica, depois dono | #96, #98, Q2 do `spec.md` |
 | 3 | Validar a restauração do backup num projeto Supabase descartável | Dono + sessão principal | #258, `docs/backup.md` |
 | 4 | Corrigir a competência da compra no cartão ainda sem fatura, que afeta o `/relatorio`; antes de medir M1 e M2 | Fábrica | #293 |

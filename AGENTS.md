@@ -51,7 +51,7 @@
 | `notify/alerts.py` | Decide o que enviar e grava em `alert_log` (sem repetir) | R5, R11, NF20 |
 | `users.py`, `db/admin.py` | Gestão de usuários pelo CLI: convite e listagem (exclusão e exportação são da E3) | R18, R21 |
 | `backup.py` | `pg_dump` semanal para o bucket de backups | RK3 |
-| `logging.py` | Logs estruturados, só com texto fixo de uma allowlist | NF15 |
+| `logging.py` | Logs estruturados. O filtro só confere os caracteres da mensagem e as chaves de `extra`; usar mensagem fixa, sem dado, é obrigação de quem chama | NF15 |
 | `cli.py` | `finapp sync`, `migrate`, `serve`, `dev` (modo local com provider fake), `user invite/list`, `report`, `backup` | R18, R21 |
 | `infra/` (raiz) | Terraform: projeto, APIs, SAs, WIF, Cloud Run service + jobs, Scheduler, secrets (só containers), IAP, budget | ADR-01, ADR-10 |
 

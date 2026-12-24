@@ -2,8 +2,12 @@
 
 O workflow `.github/workflows/deploy.yml` roda depois do `ci` verde na `main` (`workflow_run`) ou
 por `workflow_dispatch`, no environment `prod` (aprovação do dono). Sem
-`vars.GCP_WIF_PROVIDER` ele é pulado (é como se desliga o deploy). Cada merge na `main` abre um deploy à
-espera de aprovação, inclusive o que só muda documentação: nesse caso, rejeite ou cancele a execução.
+`vars.GCP_WIF_PROVIDER` ele é pulado, mas não remova a variável para suspender um deploy: o `infra.yml`
+depende dela e também deixaria de rodar o plan e o apply. Para suspender, rejeite a execução no `prod`.
+
+Cada merge na `main` abre um deploy à espera de aprovação, inclusive o que só muda documentação. O deploy
+publica o SHA inteiro, então só rejeite se a diferença entre o SHA **em produção** e o candidato for só
+documentação; um deploy anterior pode ter falhado ou sido cancelado, e a correção dele ainda não saiu.
 
 ## Passos
 
