@@ -53,7 +53,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeAdmin:
 
 @pytest.mark.parametrize(
     ("bruto", "esperado"),
-    [("Dono@Example.COM", "dono@example.com"), ("  a.b@sub.example.com \n", "a.b@sub.example.com")],
+    [("Dono@Example.COM", "dono@example.com"), ("  a.b@exemplo.test \n", "a.b@exemplo.test")],
 )
 def test_normaliza_email(bruto: str, esperado: str) -> None:
     assert users.normalize_email(bruto) == esperado
