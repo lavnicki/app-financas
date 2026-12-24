@@ -27,6 +27,7 @@
 | Caminho (`src/finapp/`) | Responsabilidade | Requisitos |
 |---|---|---|
 | `web/` | FastAPI: rotas, templates Jinja2, HTMX. Valida o JWT do IAP, resolve o usuário e abre a transação com `app.user_id` | R6–R22 |
+| `web/csrf.py` | Recusa método que muda estado vindo de outro site | R19 |
 | `web/auth.py` | Verifica `x-goog-iap-jwt-assertion` (audiência = backend do IAP), mapeia e-mail → `users.id`. E-mail fora da tabela → 403 | R18, R22, NF14 |
 | `db/` | **Único** acesso ao banco: pool `psycopg`, `user_session(user_id)` (transação + `SET LOCAL`), repositórios por agregado | NF17, R19 |
 | `db/migrations/*.sql` | Schema versionado em SQL puro, numerado, com RLS em todas as tabelas | NF17 |
@@ -34,16 +35,24 @@
 | `providers/pluggy.py` | **Único** módulo que fala com a Pluggy (httpx). Converte JSON da Pluggy → modelos neutros | R1–R4, NF1 |
 | `providers/fake.py` | Provider fictício com fixtures JSON (`tests/fixtures/pluggy/`). Usado em testes e no modo local | G2, NF18 |
 | `sync/runner.py` | Orquestra uma rodada: usuários → conexões → buscar → gravar raw → normalizar → regras → alertas | R2–R5, NF6 |
+| `sync/accounts.py`, `derive.py`, `internal.py`, `purchases.py`, `seed.py` | Etapas da rodada: faturas e empréstimos; derivados e categoria; movimentações internas; compras parceladas; categorias padrão | R2, R4, R6–R9, R14 |
 | `rules/merchant.py` | Normalização de descrição → `merchant_norm` (pura) | R7 |
 | `rules/categorize.py` | Ordem de decisão da categoria (pura) | R6, R7 |
 | `rules/internal.py` | Detecção de pagamento de fatura e transferência entre contas próprias (pura) | R8, NF9 |
 | `rules/installments.py` | Mês de competência e agrupamento de parcelas (pura) | R9, R12 |
-| `rules/budget.py` | Gasto × teto, limiares de alerta (pura) | R10, R11 |
-| `rules/recurring.py` | Sugestão de recorrentes (pura) | R16 |
-| `rules/forecast.py` | Previsão de saldo do mês (pura) | R17 |
+| `rules/spending.py` | Gastos por categoria e por dia (pura) | R13 |
+| `rules/networth.py` | Saldo líquido (pura) | R14 |
+| `rules/commitments.py` | Parcelas a pagar e próxima fatura (pura) | R12, R14 |
+| `rules/report.py` | Relatório do mês: M1, M2 e conciliação (pura) | R7, R13, NF10 |
+| `rules/budget.py` | **E2, ainda não existe.** Gasto × teto, limiares de alerta (pura) | R10, R11 |
+| `rules/recurring.py` | **E2, ainda não existe.** Sugestão de recorrentes (pura) | R16 |
+| `rules/forecast.py` | **E2, ainda não existe.** Previsão de saldo do mês (pura) | R17 |
 | `notify/resend.py` | **Único** módulo que envia e-mail | R5, R11 |
 | `notify/alerts.py` | Decide o que enviar e grava em `alert_log` (sem repetir) | R5, R11, NF20 |
-| `cli.py` | `finapp sync`, `finapp migrate`, `finapp user invite/delete/export`, `finapp dev` (modo local com provider fake) | R18, R21 |
+| `users.py`, `db/admin.py` | Gestão de usuários pelo CLI: convite e listagem (exclusão e exportação são da E3) | R18, R21 |
+| `backup.py` | `pg_dump` semanal para o bucket de backups | RK3 |
+| `logging.py` | Logs estruturados. O filtro só confere os caracteres da mensagem e as chaves de `extra`; usar mensagem fixa, sem dado, é obrigação de quem chama | NF15 |
+| `cli.py` | `finapp sync`, `migrate`, `serve`, `dev` (modo local com provider fake), `user invite/list`, `report`, `backup` | R18, R21 |
 | `infra/` (raiz) | Terraform: projeto, APIs, SAs, WIF, Cloud Run service + jobs, Scheduler, secrets (só containers), IAP, budget | ADR-01, ADR-10 |
 
 ## Comandos
