@@ -1,11 +1,11 @@
-# Strings fictícias liberadas no G2 (scan-sensitive). Uma por linha; a linha que contém a string é ignorada.
-# Domínio reservado para teste (RFC 2606), nas variações de caixa usadas pelos testes de e-mail.
+# Fictitious strings allowed in G2 (scan-sensitive). One per line; the line that contains the string is ignored.
+# Domain reserved for tests (RFC 2606), in the letter-case variations used by the e-mail tests.
 @exemplo.test
 @Exemplo.test
 @exemplo.TEST
-# E-mail "noreply" do GitHub (identidade de commit, não é dado pessoal).
+# GitHub "noreply" e-mail (commit identity, not personal data).
 @users.noreply.github.com
-# SHA-256 do bundle do Pluggy Connect 2.10.1 (A-T20b): hash, não dado; tem algarismos que passam no Luhn.
+# SHA-256 of the Pluggy Connect 2.10.1 bundle (A-T20b): a hash, not data; it has digits that pass Luhn.
 e2ea5b28d2fa85bd29351666963f7b849973388280599c170686647594476096
-# Remetente de teste do Resend (ADR-09): endereço do serviço, não é dado pessoal.
+# Resend's test sender (ADR-09): the service's address, not personal data.
 @resend.dev

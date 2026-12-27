@@ -1,50 +1,50 @@
-# Handoff — onde paramos
+# Handoff — where we stopped
 
-Atualizado em 2026-12-24. A próxima sessão (humana ou agente) lê este arquivo primeiro.
+Updated on 2026-12-24. The next session (human or agent) reads this file first.
 
-## Estado
+## State
 
-- **App no ar** desde 2026-12-23, só para o dono, com o primeiro banco conectado. Versão em produção: `2ad44bc` (#300).
-- **E1 (núcleo):** mergeada, de A-T0 a A-T34c, menos a A-T8 (o `finapp dump-shape` está pronto; falta rodar com a conta real). Faltam também a A-T26 e a validação da restauração do backup, última pendência da A-T25.
-- **Fábrica:** tag `v0.2.2` (`.fabrica/version`), nível 2 com dono delegado (`.fabrica/levels.md`).
-- **Repositórios** `app-financas` e `fabrica` públicos desde 2026-12-18. Nada real entra em código, issue, PR ou log (#177).
+- **App live** since 2026-12-23, for the owner only, with the first bank connected. Version in production: `2ad44bc` (#300).
+- **E1 (core):** merged, from A-T0 to A-T34c, except A-T8 (`finapp dump-shape` is ready; it still has to be run with the real account). Also missing: A-T26 and validating the backup restore, the last pending item of A-T25.
+- **Factory:** tag `v0.2.2` (`.fabrica/version`), level 2 with a delegated owner (`.fabrica/levels.md`).
+- **Repositories** `app-financas` and `fabrica` public since 2026-12-18. Nothing real goes into code, issues, PRs or logs (#177).
 
-## Próximos passos
+## Next steps
 
-| # | O quê | Quem | Onde |
+| # | What | Who | Where |
 |---|---|---|---|
-| 1 | Conferir na tela as categorias novas (em "Outros" fica o que não tem regra do usuário nem mapeamento, mais o que foi escolhido à mão), a aba Parcelas e a sobra depois da fatura | Dono | A-T33, A-T34 |
-| 2 | A-T8: o dono roda `finapp dump-shape --item <id>` na própria máquina e exporta só a estrutura da conta real, para conferir fuso, lista de categorias, parcelas e financiamento | Dono, depois sessão principal | A-T8, #96, #98, Q2 do `spec.md` |
-| 3 | Validar a restauração do backup num projeto Supabase descartável | Dono + sessão principal | #258, `docs/backup.md` |
-| 4 | Corrigir a competência da compra no cartão ainda sem fatura, que afeta o `/relatorio`; antes de medir M1 e M2 | Fábrica | #293 |
-| 5 | A-T26: usar um mês inteiro e registrar M1, M2 e NF7, só em percentuais e diferenças | Dono | `tasks.md` |
-| 6 | Achados menores do bootstrap e das telas | Fábrica | #282 |
+| 1 | Check on screen the new categories ("Outros" keeps what has no user rule and no mapping, plus what was chosen by hand), the Parcelas tab and what is left after the card bill | Owner | A-T33, A-T34 |
+| 2 | A-T8: the owner runs `finapp dump-shape --item <id>` on their own machine and exports only the structure of the real account, to check time zone, category list, installments and loan | Owner, then main session | A-T8, #96, #98, Q2 in `spec.md` |
+| 3 | Validate the backup restore in a disposable Supabase project | Owner + main session | #258, `docs/backup.md` |
+| 4 | Fix the competence month of a card purchase that has no bill yet, which affects `/relatorio`; before measuring M1 and M2 | Factory | #293 |
+| 5 | A-T26: use the app for a full month and record M1, M2 and NF7, only as percentages and differences | Owner | `tasks.md` |
+| 6 | Minor findings from the bootstrap and the screens | Factory | #282 |
 
-A E2 (orçamento, alertas, recorrentes, previsão) só é detalhada depois do aceite da E1.
+E2 (budget, alerts, recurring, forecast) is only detailed after E1 is accepted.
 
-## A confirmar
+## To confirm
 
-- **Pluggy:** o período de teste termina por volta de 2027-01-07. Falta confirmar se o conector Meu Pluggy continua grátis depois disso.
-- **E3:** falta a resposta da Pluggy sobre terceiros autorizarem o próprio Meu Pluggy (Q3, RK1).
+- **Pluggy:** the trial period ends around 2027-01-07. It still has to be confirmed whether the Meu Pluggy connector stays free after that.
+- **E3:** Pluggy's answer about third parties authorizing their own Meu Pluggy is still missing (Q3, RK1).
 
-## Decisões do dono que mudaram a spec em 2026-12-23
+## Owner decisions that changed the spec on 2026-12-23
 
-- O mês, em Início e Gastos, é o da **data da compra**; só o relatório segue a competência (R13, A-T32f).
-- O destaque do Início é **quanto sobra depois da próxima fatura**, não o saldo líquido (R14, A-T34c).
-- A tela Parcelas (R12) foi antecipada da E2.
-- "Same person transfer" conta como movimentação interna, mesmo sem a outra conta conectada (R8, A-T33).
+- The month, in Início and Gastos, is the one of the **purchase date**; only the report follows the competence month (R13, A-T32f).
+- The highlight on Início is **how much is left after the next card bill**, not the net balance (R14, A-T34c).
+- The Parcelas screen (R12) was brought forward from E2.
+- "Same person transfer" counts as an internal movement, even without the other account connected (R8, A-T33).
 
-## Preparar uma máquina nova
+## Preparing a new machine
 
-1. `gh auth login` e clonar `fabrica` e `app-financas` lado a lado. A `fabrica` fica na tag de `.fabrica/version`.
-2. Em cada repositório, usar o e-mail noreply do GitHub em `git config user.email` (o GitHub recusa push com o e-mail privado).
-3. Criar o venv de cada um com `pip install -e ".[dev]"`; na `fabrica`, também `pre-commit install`.
-4. Orca: registrar este repositório e marcá-lo como confiável no Codex ("Antes de tudo" no `runbook-orca.md`). O Codex não pode abrir em "YOLO mode" (passo C2).
-5. Testes de banco: Docker. `psql` e Terraform podem rodar por contêiner (`postgres:17`, `hashicorp/terraform:1.9.8`).
+1. `gh auth login` and clone `fabrica` and `app-financas` side by side. `fabrica` stays at the tag in `.fabrica/version`.
+2. In each repository, use the GitHub noreply e-mail in `git config user.email` (GitHub refuses a push with the private e-mail).
+3. Create each venv with `pip install -e ".[dev]"`; in `fabrica`, also `pre-commit install`.
+4. Orca: register this repository and mark it as trusted in Codex ("Before anything else" in `runbook-orca.md`). Codex must not open in "YOLO mode" (step C2).
+5. Database tests: Docker. `psql` and Terraform can run in a container (`postgres:17`, `hashicorp/terraform:1.9.8`).
 
-## Como o revisor trabalha
+## How the reviewer works
 
-- Roda numa sessão nova, com modelo diferente do construtor, e grava o parecer em `.review/pr-<n>.md` (fora do git).
-- Quem o lançou publica com `gh pr review <n> --comment --body-file .review/pr-<n>.md`, **antes** de enviar o commit do ciclo seguinte: um `CHANGES_REQUESTED` publicado sobre o commit novo reprova o `review` dele e trava o `merge-check`.
-- O G3 só aceita parecer feito no commit atual do PR.
-- PRs paralelos que tocam o mesmo diretório: atualizar com a `main` e revisar de novo antes do merge. Em 2026-12-18, #199 e #200 passaram cada um sobre uma base antiga e quebraram a `main` juntos.
+- It runs in a new session, with a model different from the builder's, and writes the report to `.review/pr-<n>.md` (outside git).
+- Whoever launched it publishes the report with `gh pr review <n> --comment --body-file .review/pr-<n>.md`, **before** pushing the next cycle's commit: a `CHANGES_REQUESTED` published on the new commit fails its `review` check and blocks `merge-check`.
+- G3 only accepts a report made on the PR's current commit.
+- Parallel PRs that touch the same directory: update with `main` and review again before merging. On 2026-12-18, #199 and #200 each passed on an old base and together broke `main`.

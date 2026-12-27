@@ -1,7 +1,7 @@
 """Acesso administrativo a `users` (A-T30): só `finapp.users` e `finapp.cli` usam este módulo.
 
 Conexão própria, fora do pool do app, como `finapp_migrator` (exceção administrativa do
-design, "Papéis do Postgres"): a 0006 dá INSERT e a 0001 (`p_login_lookup`) dá SELECT em
+design, "Postgres roles"): a 0006 dá INSERT e a 0001 (`p_login_lookup`) dá SELECT em
 `users` a esse papel; o RLS continua forçado e `app.user_id` fica vazio.
 """
 

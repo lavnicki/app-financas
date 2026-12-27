@@ -1,4 +1,4 @@
-# Categorias padrão (R6): chave estável → nome. A chave não muda; o usuário pode renomear.
+# Default categories (R6): stable key → name. The key does not change; the user can rename it.
 mercado: Mercado
 restaurante: Restaurante
 delivery: Delivery

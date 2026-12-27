@@ -1,104 +1,104 @@
 # infra
 
-Terraform do lado Google Cloud do finapp (ADR-01, ADR-04, ADR-10, ADR-11). Região `us-east1`.
+Terraform for finapp's Google Cloud side (ADR-01, ADR-04, ADR-10, ADR-11). Region `us-east1`.
 
-A A-T23 foi dividida em três PRs para caber no limite de 400 linhas (G4):
+A-T23 was split into three PRs to fit the 400-line limit (G4):
 
-| Parte | Arquivos |
+| Part | Files |
 |---|---|
-| A-T23a | `versions`, `variables`, `apis`, `state`, `registry`, `secrets`, `service_accounts`, `wif`, `terraform.tfvars.example`, este README, job `terraform` do CI |
-| A-T23b | `iam` (WIF → SAs, papéis do `tf-plan`/`tf-apply`, cada SA só com os seus secrets), `run` (`finapp-web` com IAP, jobs `finapp-sync` e `finapp-migrate`), `scheduler`, `outputs` |
+| A-T23a | `versions`, `variables`, `apis`, `state`, `registry`, `secrets`, `service_accounts`, `wif`, `terraform.tfvars.example`, this README, CI job `terraform` |
+| A-T23b | `iam` (WIF → SAs, `tf-plan`/`tf-apply` roles, each SA with only its own secrets), `run` (`finapp-web` with IAP, jobs `finapp-sync` and `finapp-migrate`), `scheduler`, `outputs` |
 | A-T23c | `monitoring`, `budget`, `scripts/plan_summary.py`, `.github/workflows/infra.yml` |
 
-## O que este root cria
+## What this root creates
 
-- APIs do projeto (nunca desligadas ao sair da lista).
-- Bucket do state (`prevent_destroy`, versionado, a versão ativa e mais 10 arquivadas).
-- Artifact Registry `finapp` (uma imagem para o web e os jobs).
-- Secrets, **só os containers**: `pluggy-client-id`, `pluggy-client-secret`, `db-url-app`,
-  `db-url-sync`, `db-url-migrator`, `db-url-backup`, `resend-api-key`. Os valores são colocados
-  pelo dono, no próprio terminal (`gcloud secrets versions add <id> --data-file=-`); agentes nunca os recebem.
+- Project APIs (never turned off when they leave the list).
+- State bucket (`prevent_destroy`, versioned, the live version and 10 more archived).
+- Artifact Registry `finapp` (one image for the web app and the jobs).
+- Secrets, **containers only**: `pluggy-client-id`, `pluggy-client-secret`, `db-url-app`,
+  `db-url-sync`, `db-url-migrator`, `db-url-backup`, `resend-api-key`. The values are set
+  by the owner, in their own terminal (`gcloud secrets versions add <id> --data-file=-`); agents never receive them.
 - Service accounts: `finapp-web`, `finapp-sync`, `finapp-migrate`, `finapp-backup`,
   `scheduler-invoker`, `ci-deployer`, `tf-plan`, `tf-apply`.
-- Workload Identity Federation para o GitHub Actions, presa aos ids numéricos do repositório e do
-  dono. Apply e deploy só de jobs no environment `prod`, plan só no environment `plan` (os dois com
-  aprovação do dono).
-- IAM (`iam.tf`): `tf-plan` lê o state e só grava/apaga o `.tflock`; `ci-deployer` empurra a
-  imagem, faz deploy e age como as SAs de runtime; papel `finappSecretsAdmin` (secrets e o IAM
-  deles, sem ler valores). Os papéis de projeto do `tf-plan`/`tf-apply` vêm do bootstrap (passo 4).
-  Cada SA de runtime lê só os seus secrets (`secret_readers`): web `db-url-app` + Pluggy (token do
-  Connect); sync `db-url-sync` + Pluggy + `resend-api-key`; migrate só `db-url-migrator`.
-- Cloud Run (`run.tf`): `finapp-web` com IAP direto no serviço (sem load balancer), `min=0`,
-  `max=1` (também no serviço, com canário), `cpu_idle`; jobs `finapp-sync` e `finapp-migrate` sem retry. Os três com
-  `FINAPP_ENV=prod` explícito (#133) e os secrets como variáveis de ambiente. A imagem e o tráfego
-  são do CI (A-T24); o Terraform os ignora. `iap_members` → `roles/iap.httpsResourceAccessor`; o
-  `ci-deployer` também passa no IAP, só para o smoke test de `/health` e `/ready`.
-- Scheduler (`scheduler.tf`): `finapp-sync` às 06h, 11h, 16h e 21h e `finapp-backup` aos domingos
-  às 03h (`America/Sao_Paulo`).
-- Backup (RK3, `backups.tf` + job `finapp-backup`): `finapp backup` roda `pg_dump --format=custom`
-  (schema `public`) e grava `AAAA-MM-DD.dump` no bucket `<projeto>-finapp-backups` (privado; a SA
-  `finapp-backup` só cria objetos; dumps com mais de 57 dias são apagados: ficam 8 semanais, até 9 por um dia).
-  A SA lê só `db-url-backup`. A imagem do job é atualizada pelo `deploy.yml` como as demais.
-  Sem permissão de sobrescrever (proteção contra adulteração), uma segunda execução manual no mesmo
-  dia falha com 403: apague o dump do dia antes, com a conta do dono. Nenhum alerta do Monitoring
-  cobre o backup (NF23: custo por condição); confira as execuções do job no console.
-- Monitoring (NF21): e-mail ao dono se o `finapp-sync` falhar ou não tiver sucesso em 26 h (uma
-  condição só: o Monitoring cobra por condição, conferir os preços, NF23). Budget: veja abaixo.
+- Workload Identity Federation for GitHub Actions, tied to the numeric ids of the repository and of the
+  owner. Apply and deploy only from jobs in the `prod` environment, plan only in the `plan` environment (both with
+  the owner's approval).
+- IAM (`iam.tf`): `tf-plan` reads the state and only writes/deletes the `.tflock`; `ci-deployer` pushes the
+  image, deploys and acts as the runtime SAs; role `finappSecretsAdmin` (secrets and their
+  IAM, without reading values). The project roles of `tf-plan`/`tf-apply` come from the bootstrap (step 4).
+  Each runtime SA reads only its own secrets (`secret_readers`): web `db-url-app` + Pluggy (Connect
+  token); sync `db-url-sync` + Pluggy + `resend-api-key`; migrate only `db-url-migrator`.
+- Cloud Run (`run.tf`): `finapp-web` with IAP directly on the service (no load balancer), `min=0`,
+  `max=1` (on the service too, with a canary), `cpu_idle`; jobs `finapp-sync` and `finapp-migrate` without retry. All three with
+  an explicit `FINAPP_ENV=prod` (#133) and the secrets as environment variables. The image and the traffic
+  belong to CI (A-T24); Terraform ignores them. `iap_members` → `roles/iap.httpsResourceAccessor`; the
+  `ci-deployer` also goes through IAP, only for the smoke test of `/health` and `/ready`.
+- Scheduler (`scheduler.tf`): `finapp-sync` at 06h, 11h, 16h and 21h and `finapp-backup` on Sundays
+  at 03h (`America/Sao_Paulo`).
+- Backup (RK3, `backups.tf` + job `finapp-backup`): `finapp backup` runs `pg_dump --format=custom`
+  (schema `public`) and writes `YYYY-MM-DD.dump` to the bucket `<project>-finapp-backups` (private; the
+  `finapp-backup` SA only creates objects; dumps older than 57 days are deleted: 8 weekly ones remain, up to 9 for a day).
+  The SA reads only `db-url-backup`. The job's image is updated by `deploy.yml` like the others.
+  Without permission to overwrite (protection against tampering), a second manual run on the same
+  day fails with 403: delete that day's dump first, with the owner's account. No Monitoring alert
+  covers the backup (NF23: cost per condition); check the job's runs in the console.
+- Monitoring (NF21): e-mail to the owner if `finapp-sync` fails or has no success within 26 h (a single
+  condition: Monitoring charges per condition, check the prices, NF23). Budget: see below.
 
-## Variáveis
+## Variables
 
-Veja `terraform.tfvars.example`. O `terraform.tfvars` real nunca é versionado: localmente fica só na
-máquina do dono; no CI vêm de variáveis e secrets do GitHub (secrets como `TF_VAR_*`, só no plan):
+See `terraform.tfvars.example`. The real `terraform.tfvars` is never tracked: locally it stays only on the
+owner's machine; in CI the values come from GitHub variables and secrets (secrets as `TF_VAR_*`, only in the plan):
 
-| Variável do repositório (não é segredo) | Uso |
+| Repository variable (not a secret) | Use |
 |---|---|
-| `GCP_WIF_PROVIDER` | output `workload_identity_provider`; enquanto não existe, `plan` e `apply` são pulados |
-| `TF_PLAN_SA`, `TF_APPLY_SA` | e-mails das SAs `tf-plan` e `tf-apply` (output `service_accounts`) |
+| `GCP_WIF_PROVIDER` | output `workload_identity_provider`; while it does not exist, `plan` and `apply` are skipped |
+| `TF_PLAN_SA`, `TF_APPLY_SA` | e-mails of the `tf-plan` and `tf-apply` SAs (output `service_accounts`) |
 
-| Secret (nos environments `plan` e `prod`) | Uso |
+| Secret (in the `plan` and `prod` environments) | Use |
 |---|---|
-| `GCP_PROJECT_ID`, `TF_STATE_BUCKET` | `project_id`; `state_bucket_name` e o bucket do backend |
-| `TF_IAP_MEMBERS` | `iap_members` em HCL/JSON, ex.: `["dono@exemplo.test"]` |
+| `GCP_PROJECT_ID`, `TF_STATE_BUCKET` | `project_id`; `state_bucket_name` and the backend's bucket |
+| `TF_IAP_MEMBERS` | `iap_members` in HCL/JSON, e.g. `["dono@exemplo.test"]` |
 | `TF_ALERT_EMAIL` | `alert_email` |
-| `TF_BILLING_ACCOUNT_ID` | `billing_account_id` (opcional; vazio = sem budget pelo Terraform) |
+| `TF_BILLING_ACCOUNT_ID` | `billing_account_id` (optional; empty = no budget through Terraform) |
 
-## Bootstrap (A-T25, feito pelo dono)
+## Bootstrap (A-T25, done by the owner)
 
-1. Criar o projeto dedicado e vincular o billing.
-2. No GitHub, criar o environment `prod` com revisor obrigatório (o dono) e *deployment branches*
-   restritas a `main`. O provider do WIF também recusa tokens do `prod` com `ref` diferente de
-   `refs/heads/main` (defesa em profundidade, ADR-10). Criar também o environment `plan` com
-   revisor obrigatório: o plan do PR roda a versão do PR com acesso ao state, só após aprovação.
-3. Primeiro apply com state local e a conta do dono: comentar o bloco `backend "gcs"`,
-   `terraform init` e `terraform apply` só da base (`-target` em `google_project_service.this`,
+1. Create the dedicated project and link billing.
+2. On GitHub, create the `prod` environment with a required reviewer (the owner) and *deployment branches*
+   restricted to `main`. The WIF provider also refuses `prod` tokens with a `ref` other than
+   `refs/heads/main` (defense in depth, ADR-10). Also create the `plan` environment with a
+   required reviewer: a PR's plan runs the PR's version with access to the state, only after approval.
+3. First apply with local state and the owner's account: comment out the `backend "gcs"` block,
+   `terraform init` and `terraform apply` only for the base (`-target` on `google_project_service.this`,
    `google_storage_bucket.tfstate`, `google_secret_manager_secret.this`,
-   `google_service_account.this`, `google_project_iam_custom_role.secrets_admin` e
-   `google_iam_workload_identity_pool_provider.github`). Criar o service agent do IAP:
-   `gcloud beta services identity create --service=iap.googleapis.com`. Gravar os valores dos
-   secrets; só então o `terraform apply` completo (o Cloud Run recusa secret sem versão).
-4. Papéis de projeto, só pelo dono (`tf-apply` sem `projectIamAdmin` não concede papel de projeto,
-   nem a si): `gcloud projects add-iam-policy-binding <projeto> --member=serviceAccount:<sa> --role=…`
+   `google_service_account.this`, `google_project_iam_custom_role.secrets_admin` and
+   `google_iam_workload_identity_pool_provider.github`). Create the IAP service agent:
+   `gcloud beta services identity create --service=iap.googleapis.com`. Write the values of the
+   secrets; only then the full `terraform apply` (Cloud Run refuses a secret without a version).
+4. Project roles, only by the owner (`tf-apply` without `projectIamAdmin` cannot grant a project role,
+   not even to itself): `gcloud projects add-iam-policy-binding <project> --member=serviceAccount:<sa> --role=…`
    - `tf-plan`: `roles/viewer`, `roles/iam.securityReviewer`.
    - `tf-apply`: `roles/iam.serviceAccountAdmin`, `roles/iam.serviceAccountUser`,
      `roles/iam.workloadIdentityPoolAdmin`, `roles/iam.roleViewer`, `roles/browser`,
      `roles/serviceusage.serviceUsageAdmin`, `roles/storage.admin`,
      `roles/artifactregistry.admin`, `roles/run.admin`, `roles/cloudscheduler.admin`,
      `roles/iap.admin`, `roles/monitoring.alertPolicyEditor`,
-     `roles/monitoring.notificationChannelEditor` e `projects/$P/roles/finappSecretsAdmin`. Sem Owner, Editor nem
-     `roles/secretmanager.admin`. Mudar a lista ou o papel customizado é tarefa local do dono.
-5. Restaurar o bloco e migrar o state para o bucket criado:
+     `roles/monitoring.notificationChannelEditor` and `projects/$P/roles/finappSecretsAdmin`. No Owner, Editor or
+     `roles/secretmanager.admin`. Changing the list or the custom role is a local task for the owner.
+5. Restore the block and migrate the state to the bucket created:
    `terraform init -migrate-state -backend-config="bucket=<state-bucket>"`.
-6. Criar os secrets (o `db-url-backup` só depois do papel da seção abaixo) e, por último, as variáveis (tabelas acima): sem `GCP_WIF_PROVIDER`, `plan` e
-   `apply` do `infra.yml` são pulados; criá-la liga o workflow (plan no PR, apply na `main`).
+6. Create the secrets (`db-url-backup` only after the role in the section below) and, last, the variables (tables above): without `GCP_WIF_PROVIDER`, `plan` and
+   `apply` in `infra.yml` are skipped; creating it turns the workflow on (plan on the PR, apply on `main`).
 
-## Papel de backup (RK3, depois do bootstrap do banco)
+## Backup role (RK3, after the database bootstrap)
 
-Só depois da A-T25 (a `0000` cria `finapp_migrator` e as migrações criam as tabelas: o
-`alter default privileges ... for role finapp_migrator` e os `grant select` precisam delas) e antes
-de gravar o valor de `db-url-backup`. Pelo dono, no Supabase (a `finapp_migrator` não serve: com RLS
-forçado o dono das tabelas também passa pelas policies e o dump sairia com 0 linhas). A senha nunca
-vai no SQL editor (fica no histórico): crie o papel sem senha e defina-a com `\password
-finapp_backup` no `psql`, como nos outros papéis.
+Only after A-T25 (`0000` creates `finapp_migrator` and the migrations create the tables: the
+`alter default privileges ... for role finapp_migrator` and the `grant select` need them) and before
+writing the value of `db-url-backup`. By the owner, on Supabase (`finapp_migrator` does not work: with forced
+RLS the table owner also goes through the policies and the dump would come out with 0 rows). The password never
+goes into the SQL editor (it stays in the history): create the role without a password and set it with `\password
+finapp_backup` in `psql`, as for the other roles.
 
 ```sql
 create role finapp_backup login bypassrls;
@@ -109,20 +109,20 @@ alter default privileges for role finapp_migrator in schema public grant select 
 alter default privileges for role finapp_migrator in schema public grant select on sequences to finapp_backup;
 ```
 
-O papel só lê; o RLS do app não muda. O secret `db-url-backup` leva a URL desse papel pelo **session
-pooler** do Supabase (porta 5432 do pooler): a conexão direta do plano free é só IPv6 e o Cloud Run
-sai por IPv4; o transaction pooler (6543) não serve para o `pg_dump`. Para restaurar ou conferir um
-dump, siga o `docs/backup.md` (migrate num banco vazio e depois só os dados), num banco descartável,
-nunca no de produção.
+The role only reads; the app's RLS does not change. The secret `db-url-backup` holds this role's URL through Supabase's **session
+pooler** (the pooler's port 5432): the free plan's direct connection is IPv6 only and Cloud Run
+goes out over IPv4; the transaction pooler (6543) does not work for `pg_dump`. To restore or check a
+dump, follow `docs/backup.md` (migrate on an empty database and then only the data), in a disposable database,
+never in the production one.
 
 ## Budget
 
-R$ 6/mês, cerca de US$ 1 (a conta de faturamento é em BRL; o budget usa a moeda da conta), e-mail em 50/90/100% e na previsão de 100%. Vive na conta de faturamento,
-fora dos papéis do `tf-apply`. **Padrão:** `TF_BILLING_ACCOUNT_ID` vazio e o dono cria uma vez com
-`gcloud billing budgets create --billing-project=<projeto>` (mesmos limiares, `--filter-projects=projects/<projeto>`). **Pelo
-Terraform:** `roles/billing.costsManager` (`tf-apply`) e `roles/billing.viewer` (`tf-plan`) na conta.
+R$ 6/month, about US$ 1 (the billing account is in BRL; the budget uses the account's currency), e-mail at 50/90/100% and at the 100% forecast. It lives in the billing account,
+outside the roles of `tf-apply`. **Default:** `TF_BILLING_ACCOUNT_ID` empty and the owner creates it once with
+`gcloud billing budgets create --billing-project=<project>` (same thresholds, `--filter-projects=projects/<project>`). **Through
+Terraform:** `roles/billing.costsManager` (`tf-apply`) and `roles/billing.viewer` (`tf-plan`) on the account.
 
-## Verificação local (sem credenciais)
+## Local check (no credentials)
 
 ```
 docker run --rm -v "$PWD/infra:/w" -w /w hashicorp/terraform:1.9.8 fmt -check -recursive
@@ -130,4 +130,4 @@ docker run --rm -v "$PWD/infra:/w" -w /w --entrypoint sh hashicorp/terraform:1.9
   -c "terraform init -backend=false -input=false >/dev/null && terraform validate"
 ```
 
-O CI roda o mesmo no job `terraform`.
+CI runs the same in the `terraform` job.

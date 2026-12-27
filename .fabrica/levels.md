@@ -1,28 +1,28 @@
 <!-- fabrica: v0.2.2 -->
-# Nível de autonomia deste produto
+# Autonomy level of this product
 
-Nível atual: 2
+Current level: 2
 
-## Histórico
+## History
 
-| Data | De | Para | Motivo |
+| Date | From | To | Reason |
 |---|---|---|---|
-| 2026-12-14 | 0 | 1 | O dono passou a lançar o Codex como revisor (PRs #5 e #6) |
-| 2026-12-15 | 1 | 1 | Dono delegado (FR12) ligado por decisão do dono ("quero que você faça tudo, usando a fábrica de software, não quero ficar aprovando coisas"); política em `.fabrica/policy.toml` (G1 = `quality`, `db`; G2 = `sensitive`; G3 = `review`; G4 = `size`) |
-| 2026-12-16 | 1 | 2 | Decisão do dono, com 25 concordâncias seguidas (critério: 10). O dono delegado (FR12) continua ligado: o merge segue pelo `fabrica merge-check`, que no nível 2 exige o label `level-2` no PR. Sem auto-merge do GitHub (repositório privado no plano Free, FQ7) |
+| 2026-12-14 | 0 | 1 | The owner started launching Codex as the reviewer (PRs #5 and #6) |
+| 2026-12-15 | 1 | 1 | Delegated owner (FR12) turned on by the owner's decision ("I want you to do everything, using the software factory, I don't want to keep approving things", translated from Portuguese); policy in `.fabrica/policy.toml` (G1 = `quality`, `db`; G2 = `sensitive`; G3 = `review`; G4 = `size`) |
+| 2026-12-16 | 1 | 2 | Owner's decision, with 25 agreements in a row (criterion: 10). The delegated owner (FR12) stays on: merging still goes through `fabrica merge-check`, which on level 2 requires the `level-2` label on the PR. No GitHub auto-merge (private repository on the Free plan, FQ7) |
 
-## Concordâncias seguidas
+## Agreements in a row
 
-Concordâncias seguidas: 101
+Agreements in a row: 101
 
-Contadas até 2026-12-14: #5, #6, #8, #9, #16, #13, #20, #14 e #15. Nenhum apontamento do revisor foi recusado; o #13 chegou ao 4º ciclo (`needs-human`) e o dono delegou a correção à sessão principal, sem discordar do revisor.
+Counted up to 2026-12-14: #5, #6, #8, #9, #16, #13, #20, #14 and #15. No reviewer finding was refused; #13 reached the 4th cycle (`needs-human`) and the owner delegated the fix to the main session, without disagreeing with the reviewer.
 
-Contadas até 2026-12-15: #21 (divisão da A-T3).
+Counted up to 2026-12-15: #21 (split of A-T3).
 
-Contadas em 2026-12-16, todas por merge delegado (FR12) depois de o coordenador seguir o revisor (o #53 foi mergeado em 2026-12-15 e entrou na contagem em 2026-12-16): #53, #34, #55, #35, #58, #36, #37, #62, #64, #38, #67, #39, #70, #40 e #73. Nenhum apontamento foi recusado. Minors e o major do #36 viraram issues de follow-up (#54, #59, #60, #61, #65, #66, #68, #69, #72, #74). Os 4º ciclos (#35, #38) e a reespecificação do #64 foram decisões delegadas registradas nos PRs.
+Counted on 2026-12-16, all by delegated merge (FR12) after the coordinator followed the reviewer (#53 was merged on 2026-12-15 and entered the count on 2026-12-16): #53, #34, #55, #35, #58, #36, #37, #62, #64, #38, #67, #39, #70, #40 and #73. No finding was refused. Minors and #36's major became follow-up issues (#54, #59, #60, #61, #65, #66, #68, #69, #72, #74). The 4th cycles (#35, #38) and the re-specification of #64 were delegated decisions recorded in the PRs.
 
-Contadas em 2026-12-24, de uma vez, pelo registro dos PRs. O contador zerou no #94 (2026-12-16): o coordenador recusou o blocker do ciclo 1, que contava as fixtures no G4, e registrou a discordância com o revisor. Depois dele, até o #303, são 101 PRs mergeados com o comentário "Decisão delegada: merge" e último parecer `REVIEW: APPROVED`. Ficaram de fora o #100 e o #126, reespecificados no #103 e no #127 depois do 3º ciclo; o GitHub os mostra como mergeados porque os PRs novos partiram dos branches deles. Achado adiado para follow-up sem contestar o mérito (como um blocker do #215, que foi para o #113) não contou como discordância. Os comentários marcam os lotes de auditoria, mas nenhum resultado de auditoria do dono foi registrado.
+Counted on 2026-12-24, all at once, from the PR records. The counter went back to zero at #94 (2026-12-16): the coordinator refused the cycle 1 blocker, which counted the fixtures in G4, and recorded the disagreement with the reviewer. After it, up to #303, there are 101 PRs merged with the comment "Decisão delegada: merge" ("Delegated decision: merge") and a last report of `REVIEW: APPROVED`. #100 and #126 were left out, re-specified in #103 and #127 after the 3rd cycle; GitHub shows them as merged because the new PRs started from their branches. A finding postponed to a follow-up without disputing its merit (like a blocker from #215, which went to #113) did not count as a disagreement. The comments mark the audit batches, but no result of an audit by the owner was recorded.
 
-Conta os PRs seguidos em que o dono concordou com o revisor. Zera a cada discordância. Chegando a 10, o dono pode decidir subir ao nível 2. Regressão em produção vinda de PR auto-aprovado desce um nível, com uma linha no histórico.
+Counts the consecutive PRs in which the owner agreed with the reviewer. Goes back to zero at each disagreement. On reaching 10, the owner may decide to move up to level 2. A production regression coming from a self-approved PR moves down one level, with a line in the history.
 
-O `.fabrica/policy.toml` é a parte que a máquina lê: nível, dono delegado (FR12 da fábrica) e os checks que provam G1–G4. Ele muda junto com este arquivo, por decisão do dono. Com `delegated_owner = true`, um PR mergeado por delegação em que o coordenador seguiu o revisor soma 1 em `Concordâncias seguidas`; se o dono discordar na auditoria (1 em 5 PRs), o contador volta a 0 e a delegação é desligada.
+`.fabrica/policy.toml` is the part the machine reads: level, delegated owner (the factory's FR12) and the checks that prove G1–G4. It changes together with this file, by the owner's decision. With `delegated_owner = true`, a PR merged by delegation in which the coordinator followed the reviewer adds 1 to `Agreements in a row`; if the owner disagrees in the audit (1 in 5 PRs), the counter goes back to 0 and the delegation is turned off.

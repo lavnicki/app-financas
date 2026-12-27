@@ -1,4 +1,4 @@
-"""Uma rodada de sincronização (design, "Rodada de sincronização", passos 1 a 4 e 6; ADR-04).
+"""Uma rodada de sincronização (design, "Sync run", passos 1 a 4 e 6; ADR-04).
 
 Cada usuário em `user_session` (com a trava de categorização), cada conexão num savepoint.
 Ponto de extensão: as etapas novas entram em `_sync_connection` (A-T13a2, em `sync/accounts.py`;

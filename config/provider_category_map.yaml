@@ -1,8 +1,8 @@
-# Categoria da Pluggy (texto de `transaction.category`) → chave em default_categories.yaml.
-# Fonte: árvore de categorias do guia público "Transaction Categorization" (docs.pluggy.ai).
-# Sem equivalente → outros.
+# Pluggy category (text of `transaction.category`) → key in default_categories.yaml.
+# Source: category tree of the public guide "Transaction Categorization" (docs.pluggy.ai).
+# Without an equivalent → outros.
 
-# Renda
+# Income
 Income: outras_receitas
 Retirement: outras_receitas
 Entrepreneurial activities: outras_receitas
@@ -10,7 +10,7 @@ Government aid: outras_receitas
 Non-recurring income: outras_receitas
 Salary: salario
 
-# Empréstimos e financiamentos
+# Loans and financing
 Loans and Financing: financiamentos
 Loans: financiamentos
 Financing: financiamentos
@@ -20,7 +20,7 @@ Real estate financing: moradia
 Vehicle Financing: transporte
 Student loan: educacao
 
-# Investimentos
+# Investments
 Investments: investimento
 Automatic investment: investimento
 Fixed income: investimento
@@ -30,7 +30,7 @@ Margin: investimento
 Pension: investimento
 Proceeds interests and dividends: outras_receitas
 
-# Transferências (as internas são marcadas à parte, R8)
+# Transfers (internal ones are marked separately, R8)
 Same person transfer: pix_transferencias
 Same person transfer - Cash: pix_transferencias
 Same person transfer - PIX: pix_transferencias
@@ -52,12 +52,12 @@ DOC: pix_transferencias
 PIX: pix_transferencias
 TED: pix_transferencias
 
-# Obrigações legais
+# Legal obligations
 Legal obligations: outros
 Blocked balances: outros
 Alimony: outros
 
-# Serviços
+# Services
 Services: servicos
 Telecommunications: contas
 Internet: contas
@@ -77,7 +77,7 @@ Stadiums and arenas: lazer
 Landmarks and museums: lazer
 Cinema, theater and concerts: lazer
 
-# Compras
+# Shopping
 Shopping: compras
 Online shopping: compras
 Electronics: compras
@@ -89,32 +89,32 @@ Office Supplies: compras
 Pet supplies and vet: pets
 Cashback: outras_receitas
 
-# Serviços digitais
+# Digital services
 Digital services: assinaturas
 Video streaming: assinaturas
 Music streaming: assinaturas
 Gaming: lazer
 
-# Alimentação
+# Food
 Groceries: mercado
 Food and drinks: restaurante
 Eating out: restaurante
 Food delivery: delivery
 
-# Viagem
+# Travel
 Travel: viagem
 Airport and airlines: viagem
 Accommodation: viagem
 Mileage programs: viagem
 Bus tickets: viagem
 
-# Doações e apostas
+# Donations and gambling
 Donations: outros
 Gambling: lazer
 Lottery: lazer
 Online bet: lazer
 
-# Impostos e tarifas
+# Taxes and fees
 Taxes: impostos_taxas
 Income taxes: impostos_taxas
 Taxes on investments: impostos_taxas
@@ -124,7 +124,7 @@ Account fees: impostos_taxas
 Wire transfer fees and ATM fees: impostos_taxas
 Credit card fees: impostos_taxas
 
-# Moradia
+# Housing
 Housing: moradia
 Rent: moradia
 Houseware: moradia
@@ -134,14 +134,14 @@ Water: contas
 Electricity: contas
 Gas: contas
 
-# Saúde
+# Health
 Healthcare: saude
 Dentist: saude
 Pharmacy: saude
 Optometry: saude
 Hospital clinics and labs: saude
 
-# Transporte
+# Transport
 Transportation: transporte
 Taxi and ride-hailing: transporte
 Public transportation: transporte
@@ -155,7 +155,7 @@ Gas stations: combustivel
 Vehicle ownership taxes and fees: impostos_taxas
 Traffic tickets: impostos_taxas
 
-# Seguros e lazer
+# Insurance and leisure
 Insurance: servicos
 Life insurance: servicos
 Home Insurance: moradia

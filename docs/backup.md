@@ -1,43 +1,43 @@
-# Backup e restauração (RK3)
+# Backup and restore (RK3)
 
-O job `finapp backup` roda `pg_dump --format=custom --schema=public --no-owner --no-privileges`
-e grava `gs://<bucket>/AAAA-MM-DD.dump`. Como o dump cobre só o schema `public` e não leva
-privilégios, a extensão `citext` e os grants **não** estão no arquivo.
+The `finapp backup` job runs `pg_dump --format=custom --schema=public --no-owner --no-privileges`
+and writes `gs://<bucket>/YYYY-MM-DD.dump`. Since the dump covers only the `public` schema and does not
+carry privileges, the `citext` extension and the grants are **not** in the file.
 
-## Restaurar
+## Restore
 
-O dump só traz dados (sem donos, grants nem papéis) e a `schema_migrations` restaurada faria o
-`finapp migrate` pular tudo. Por isso o schema nasce pelas migrações e o dump entra só com os dados.
-Use um banco novo e vazio, e um papel administrativo com BYPASSRLS (o `postgres` do Supabase), porque
-o RLS é forçado também para o dono das tabelas.
+The dump only brings data (no owners, grants or roles), and a restored `schema_migrations` would make
+`finapp migrate` skip everything. So the schema is created by the migrations and the dump only brings the
+data. Use a new, empty database and an administrative role with BYPASSRLS (Supabase's `postgres`), because
+RLS is forced for the table owner too.
 
-1. Crie o banco de destino vazio.
-2. Rode `finapp migrate` com `FINAPP_DB_URL` apontando para o banco como administrador e com
-   `FINAPP_APP_DB_PASSWORD` definida. Isso cria a `citext`, os papéis (`finapp_app`, `finapp_migrator`),
-   o schema, o RLS e os grants.
-3. Restaure só os dados, sem a tabela de controle das migrações. O `pg_restore` não tem
-   `--exclude-table`, então filtre a lista do dump:
-   `pg_restore --list <arquivo>.dump | grep -v schema_migrations > lista.txt` e
-   `pg_restore --data-only --disable-triggers --no-owner --use-list lista.txt --dbname <banco> <arquivo>.dump`.
-   No modo só-dados o `pg_restore` não ordena por chaves estrangeiras, por isso o
-   `--disable-triggers`, que exige superusuário. O `postgres` do Supabase não é superusuário: lá,
-   troque o `--disable-triggers` por `PGOPTIONS='-c session_replication_role=replica'` no mesmo
-   comando (o Supabase permite esse parâmetro ao `postgres`; ele também desliga a checagem das
-   chaves estrangeiras durante a carga). **Validar no bootstrap (A-T25)** com um dump de teste num
-   projeto descartável; se o Supabase recusar, restaure num Postgres local da mesma versão e
-   carregue as tabelas na ordem `users`, `connections`, demais.
-   Um cliente mais novo que o servidor pode sair com código 1 por causa de `SET`s que o
-   servidor não conhece (por exemplo `transaction_timeout`); qualquer outro erro é falha real.
-4. Recrie o papel `finapp_backup` como está no `infra/README.md` (create role, grants de leitura e
-   default privileges), já que papéis não vão no dump.
-5. Confira as contagens de `users` e `connections` antes de apontar o app para o banco.
+1. Create the empty target database.
+2. Run `finapp migrate` with `FINAPP_DB_URL` pointing to the database as administrator and with
+   `FINAPP_APP_DB_PASSWORD` set. This creates `citext`, the roles (`finapp_app`, `finapp_migrator`),
+   the schema, the RLS and the grants.
+3. Restore only the data, without the migration control table. `pg_restore` has no
+   `--exclude-table`, so filter the dump's list:
+   `pg_restore --list <file>.dump | grep -v schema_migrations > list.txt` and
+   `pg_restore --data-only --disable-triggers --no-owner --use-list list.txt --dbname <database> <file>.dump`.
+   In data-only mode `pg_restore` does not order by foreign keys, hence
+   `--disable-triggers`, which requires a superuser. Supabase's `postgres` is not a superuser: there,
+   replace `--disable-triggers` with `PGOPTIONS='-c session_replication_role=replica'` in the same
+   command (Supabase allows `postgres` to set that parameter; it also turns off foreign key checks
+   during the load). **Validate in the bootstrap (A-T25)** with a test dump in a
+   disposable project; if Supabase refuses, restore into a local Postgres of the same version and
+   load the tables in the order `users`, `connections`, the rest.
+   A client newer than the server may exit with code 1 because of `SET`s the server
+   does not know (for example `transaction_timeout`); any other error is a real failure.
+4. Recreate the `finapp_backup` role as in `infra/README.md` (create role, read grants and
+   default privileges), since roles do not go in the dump.
+5. Check the counts of `users` and `connections` before pointing the app to the database.
 
-## Versão do pg_dump
+## pg_dump version
 
-A imagem instala `postgresql-client-17` do repositório PGDG (`ARG PG_MAJOR` no `Dockerfile`).
-O job `container` do CI falha se o major do `pg_dump` for menor que 17: um cliente mais antigo
-que o servidor se recusa a gerar o dump.
+The image installs `postgresql-client-17` from the PGDG repository (`ARG PG_MAJOR` in the `Dockerfile`).
+The `container` job in CI fails if the major version of `pg_dump` is below 17: a client older
+than the server refuses to generate the dump.
 
-Se o Supabase mudar de major: ajuste `PG_MAJOR` no `Dockerfile` e o `17` do passo
-"A imagem tem o pg_dump" em `.github/workflows/ci.yml`, e rode o teste de restauração
+If Supabase changes its major version: adjust `PG_MAJOR` in the `Dockerfile` and the `17` in the step
+"A imagem tem o pg_dump" in `.github/workflows/ci.yml`, and run the restore test
 (`FINAPP_REQUIRE_DB=1 pytest tests/db/test_backup_restore.py -q`).

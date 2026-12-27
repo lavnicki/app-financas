@@ -1,20 +1,20 @@
 ---
-name: Tarefa
-about: Uma tarefa do tasks.md
+name: Task
+about: A task from tasks.md
 title: "T-xx "
 labels: ["cycle:0"]
 ---
 
 <!-- fabrica: v0.1.4 -->
 
-## Tarefa (copiada do tasks.md)
+## Task (copied from tasks.md)
 
-<!-- Cole aqui o bloco da tarefa. Prefira `fabrica task-to-issue`. -->
+<!-- Paste the task block here. Prefer `fabrica task-to-issue`. -->
 
-## Arquivos
+## Files
 
-<!-- Lista de `files:` da tarefa. -->
+<!-- The task's `files:` list. -->
 
-## Pronto quando
+## Done when
 
-<!-- Critério de `done when:` e o comando de teste. -->
+<!-- The `done when:` criterion and the test command. -->

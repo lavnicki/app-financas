@@ -1,5 +1,5 @@
 """Rodada concorrente com a correção (A-T18) e a junção (A-T3e2), com duas conexões reais: a trava
-`lock_categorization` serializa as duas (R6, R7, R9, ADR-04; design "Rodada de sincronização").
+`lock_categorization` serializa as duas (R6, R7, R9, ADR-04; design "Sync run").
 
 Padrão da A-T3e2 e da A-T3g2: a espera é comprovada por `pg_stat_activity` (trava consultiva) e
 `pg_blocking_pids`, com prazo, antes do commit da primeira; as exceções das threads chegam ao

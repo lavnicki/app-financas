@@ -1,22 +1,22 @@
-# fabrica: v0.1.4
-# Configuração do Codex CLI para repositórios da fábrica (copiar para .codex/config.toml do produto).
+# fabrica: v0.1.4 (comments translated on 2026-12-27; same settings)
+# Codex CLI configuration for factory repositories (copy to the product's .codex/config.toml).
 #
-# ATENÇÃO: o Codex só lê o .codex/config.toml do projeto se o projeto (ou o worktree) estiver
-# marcado como confiável no config do USUÁRIO (~/.codex/config.toml):
-#   [projects."D:/projects/<produto>"]
+# WARNING: Codex only reads the project's .codex/config.toml if the project (or the worktree)
+# is marked as trusted in the USER's config (~/.codex/config.toml):
+#   [projects."D:/projects/<product>"]
 #   trust_level = "trusted"
-# Sem isso, este arquivo é ignorado. O runbook do Orca (F-T8) passa estas opções também por
-# linha de comando (-c sandbox_mode=... -c approval_policy=...) para não depender da confiança.
+# Without that, this file is ignored. Orca has no way to pass these options on the command
+# line (runbook, section C), so check the trust before launching the agent.
 #
-# Chaves confirmadas na documentação oficial (developers.openai.com/codex, 2026-12-13):
+# Keys confirmed in the official documentation (developers.openai.com/codex, 2026-12-13):
 # sandbox_mode, approval_policy, [sandbox_workspace_write].network_access.
 
-# Lê qualquer arquivo, escreve só dentro do workspace.
+# Reads any file, writes only inside the workspace.
 sandbox_mode = "workspace-write"
 
-# Trabalha dentro do sandbox e pede aprovação ao sair dele.
+# Works inside the sandbox and asks for approval to leave it.
 approval_policy = "on-request"
 
 [sandbox_workspace_write]
-# Sem rede por padrão; o dono libera quando precisar instalar pacotes.
+# No network by default; the owner enables it when packages need to be installed.
 network_access = false

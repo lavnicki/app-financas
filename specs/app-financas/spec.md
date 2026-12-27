@@ -1,295 +1,295 @@
-# App de finanças pessoais — Spec
+# Personal finance app — Spec
 
-> Fase 2 (Requisitos) do SDD. Documento agnóstico de tecnologia: descreve **o quê** e **por quê**.
-> Origem: brainstorm de 13/12/2026 (fases 0 e 1), decisões D1–D8.
-> Requisitos da fábrica de software ficam no repositório `fabrica` (`specs/fabrica/spec.md`).
+> SDD Phase 2 (Requirements). Technology-agnostic document: it describes **what** and **why**.
+> Origin: brainstorm of 2026-12-13 (phases 0 and 1), decisions D1–D8.
+> The software factory's requirements live in the `fabrica` repository (`specs/fabrica/spec.md`).
 
-## Problema
+## Problem
 
-Hoje não há controle das finanças pessoais: só se olha fatura e extrato. Faltam três coisas:
+Today there is no control over personal finances: only the card bill and the statement are looked at. Three things are missing:
 
-1. **Para onde vai o dinheiro**: gastos categorizados.
-2. **Planejamento e orçamento**: metas mensais, parcelas e compromissos futuros.
-3. **Visão consolidada**: contas, cartões e financiamento num lugar só.
+1. **Where the money goes**: categorized spending.
+2. **Planning and budget**: monthly targets, installments and future commitments.
+3. **Consolidated view**: accounts, cards and loan in a single place.
 
-## Objetivo e métrica de sucesso
+## Goal and success metric
 
-**Objetivo**: um app web responsivo (PC e celular) que resolva as três dores com entrada de dados **automática**, primeiro para o dono do projeto e depois para um pequeno grupo (noiva e mais alguns usuários).
+**Goal**: a responsive web app (PC and phone) that solves the three pains with **automatic** data entry, first for the project owner and then for a small group (fiancée and a few more users).
 
-**Métricas de sucesso do piloto** (lado do app):
+**Pilot success metrics** (app side):
 
-- **M1**: fechar **1 mês real** no app. O mês importado mostra o gasto por categoria, e **≤ 10% das transações** precisam de correção manual de categoria.
-- **M2**: o gasto do mês no app, por competência (o total do relatório, que pode diferir do da tela de Gastos), **bate com a soma de fatura + débitos da conta**, sem contagem dupla de pagamento de fatura nem de transferências internas (diferença tolerada: R$ 0,00 depois da conciliação).
-- **M3**: **custo ≈ zero** além das assinaturas já existentes: só free tiers, com alerta de orçamento em R$ 6/mês (cerca de US$ 1) na nuvem.
+- **M1**: close **1 real month** in the app. The imported month shows spending by category, and **≤ 10% of the transactions** need a manual category correction.
+- **M2**: the month's spending in the app, by competence month (the report's total, which may differ from the one on the Gastos screen), **matches the sum of card bill + account debits**, without double counting bill payments or internal transfers (tolerated difference: R$ 0.00 after reconciliation).
+- **M3**: **cost ≈ zero** beyond the subscriptions that already exist: free tiers only, with a budget alert at R$ 6/month (about US$ 1) in the cloud.
 
-> A métrica "≥ 70% das tarefas viraram PR feito por agente" é da fábrica e está no repositório `fabrica` (`specs/fabrica/spec.md`).
+> The metric "≥ 70% of the tasks became a PR made by an agent" belongs to the factory and is in the `fabrica` repository (`specs/fabrica/spec.md`).
 
-## Entregas (ordem de construção)
+## Deliveries (build order)
 
-| Etapa | Conteúdo | Usuários | Requisitos |
+| Stage | Contents | Users | Requirements |
 |---|---|---|---|
-| **E1 — Núcleo** | Conexão e sincronização, transações, categorização com aprendizado, movimentações internas, parcelas, visão consolidada | Só o dono | R1–R9, R13, R14, R22 |
-| **E2 — Planejamento** | Orçamento por categoria, alertas por e-mail, visões de futuro | Só o dono | R10–R12, R15–R17 |
-| **E3 — Usuários** | Contas de usuário para a noiva e outros (5–10), grupo "casa", privacidade/LGPD | 5–10 | R18–R21 |
+| **E1 — Core** | Connection and sync, transactions, categorization with learning, internal movements, installments, consolidated view | Owner only | R1–R9, R13, R14, R22 |
+| **E2 — Planning** | Budget by category, e-mail alerts, views of the future | Owner only | R10–R12, R15–R17 |
+| **E3 — Users** | User accounts for the fiancée and others (5–10), "household" group, privacy/LGPD | 5–10 | R18–R21 |
 
-**Situação em 2026-12-24:** a E1 está no ar, com o R12 antecipado da E2; falta medir M1 e M2 num mês inteiro (A-T26).
+**Status on 2026-12-24:** E1 is live, with R12 brought forward from E2; measuring M1 and M2 over a full month is still missing (A-T26).
 
-O critério M1 depende só da **E1**. E2 e E3 fazem parte do MVP, mas só começam depois de M1 atingido.
+The M1 criterion depends only on **E1**. E2 and E3 are part of the MVP, but only start after M1 is reached.
 
-## Fora de escopo (piloto)
+## Out of scope (pilot)
 
-- **Investimentos** (CDB, fundos, Tesouro etc.): ficam para depois do MVP.
-- Venda do app, planos pagos, cobrança e cadastro público aberto.
-- Mais de 10 usuários e provedores pagos de Open Finance.
-- Importação manual OFX/CSV como fluxo principal (pode existir como contingência, não é requisito).
-- App nativo de loja (iOS/Android). O app é web responsivo (D4).
-- Notificação push e mensageria (Telegram etc.). O canal de alerta é e-mail.
-- Pagamentos ou qualquer ação que **movimente** dinheiro: o app é somente leitura.
+- **Investments** (CDB, funds, Tesouro etc.): left for after the MVP.
+- Selling the app, paid plans, billing and open public sign-up.
+- More than 10 users and paid Open Finance providers.
+- Manual OFX/CSV import as the main flow (it may exist as a contingency, it is not a requirement).
+- Native store app (iOS/Android). The app is responsive web (D4).
+- Push notifications and messaging (Telegram etc.). The alert channel is e-mail.
+- Payments or any action that **moves** money: the app is read-only.
 
-## Personas e stakeholders
+## Personas and stakeholders
 
-| Persona | Descrição |
+| Persona | Description |
 |---|---|
-| **Dono** | Usuário principal e dono do projeto. Define o que construir, aprova specs e guarda os segredos de produção |
-| **Parceira (noiva)** | Usuária com dados próprios. Compartilha com o dono parte das contas/orçamentos num grupo "casa" |
-| **Convidado** | Até ~8 outras pessoas convidadas pelo dono, cada uma com dados totalmente isolados |
-| **Fábrica (bots/agentes)** | Constrói e mantém o app. **Nunca** acessa dados financeiros reais nem segredos (D6) |
+| **Owner** | Main user and owner of the project. Defines what to build, approves specs and keeps the production secrets |
+| **Partner (fiancée)** | User with their own data. Shares part of the accounts/budgets with the owner in a "household" group |
+| **Guest** | Up to ~8 other people invited by the owner, each with fully isolated data |
+| **Factory (bots/agents)** | Builds and maintains the app. **Never** accesses real financial data or secrets (D6) |
 
-## Glossário
+## Glossary
 
-- **Conexão**: vínculo do usuário com uma instituição financeira através do provedor de dados (Meu Pluggy, atrás de um conector trocável, D5).
-- **Movimentação interna**: dinheiro que só muda de lugar entre contas do mesmo usuário (pagamento de fatura, transferência entre contas próprias). Não é gasto nem receita.
-- **Mês de competência da parcela**: o mês da fatura em que a parcela é cobrada.
-- **Saldo líquido**: saldo das contas correntes − faturas em aberto − saldo devedor de financiamentos/empréstimos.
-- **Grupo "casa"**: dois usuários que escolhem compartilhar contas e orçamentos específicos.
+- **Connection**: the user's link with a financial institution through the data provider (Meu Pluggy, behind a replaceable connector, D5).
+- **Internal movement**: money that only changes place between accounts of the same user (bill payment, transfer between own accounts). It is neither spending nor income.
+- **Competence month of an installment**: the month of the card bill in which the installment is charged.
+- **Net balance**: balance of the checking accounts − open card bills − outstanding balance of financing/loans.
+- **"Household" group**: two users who choose to share specific accounts and budgets.
 
-## Requisitos funcionais
+## Functional requirements
 
-### Conexão e sincronização (E1)
+### Connection and sync (E1)
 
-**R1 — Conectar contas**
-Como dono, quero conectar minha conta corrente, meus cartões de crédito e meu financiamento/empréstimo para que as transações entrem sozinhas.
-- **Dado** que tenho uma conta no provedor de dados com instituições vinculadas, **quando** eu informo minha credencial do provedor no app, **então** o app lista as conexões disponíveis e importa as contas dos tipos *conta corrente*, *cartão de crédito* e *financiamento/empréstimo*.
-- **Dado** que uma conexão traz uma conta de investimento, **quando** ela é importada, **então** o app a ignora no piloto, sem quebrar a importação.
-- **Dado** que informei uma credencial inválida, **quando** o app tenta usá-la, **então** mostra um erro claro e não guarda a credencial.
+**R1 — Connect accounts**
+As the owner, I want to connect my checking account, my credit cards and my financing/loan so that transactions come in by themselves.
+- **Given** that I have an account at the data provider with linked institutions, **when** I enter my provider credential in the app, **then** the app lists the available connections and imports the accounts of the types *checking account*, *credit card* and *financing/loan*.
+- **Given** that a connection brings an investment account, **when** it is imported, **then** the app ignores it in the pilot, without breaking the import.
+- **Given** that I entered an invalid credential, **when** the app tries to use it, **then** it shows a clear error and does not store the credential.
 
-**R2 — Importar histórico inicial**
-Como dono, quero que a primeira sincronização traga os **últimos 12 meses** para comparar meses e ver gastos sazonais.
-- **Dado** uma conta recém-conectada, **quando** ocorre a primeira sincronização, **então** o app importa as transações dos últimos 12 meses ou o máximo que o provedor disponibilizar, se for menos.
-- **Dado** que o provedor entregou menos de 12 meses, **quando** vejo a conta, **então** o app mostra a partir de qual data há dados.
+**R2 — Import initial history**
+As the owner, I want the first sync to bring the **last 12 months** so I can compare months and see seasonal spending.
+- **Given** a newly connected account, **when** the first sync happens, **then** the app imports the transactions of the last 12 months, or the most the provider makes available, if less.
+- **Given** that the provider delivered less than 12 months, **when** I view the account, **then** the app shows from which date there is data.
 
-**R3 — Sincronização automática**
-Como dono, quero que os dados se atualizem sozinhos todo dia para que alertas e saldos fiquem próximos do real.
-- **Dado** conexões ativas, **quando** o provedor publica a atualização diária dos dados (Meu Pluggy: 1x/dia), **então** o app a incorpora em até ~6 horas, sem ação minha.
-- Não há botão "atualizar agora": o provedor não aceita atualização manual das conexões do Meu Pluggy (revisado na Fase 3).
-- **Dado** qualquer conta, **quando** a vejo, **então** o app mostra a data/hora da última sincronização bem-sucedida.
+**R3 — Automatic sync**
+As the owner, I want the data to update by itself every day so that alerts and balances stay close to reality.
+- **Given** active connections, **when** the provider publishes the daily data update (Meu Pluggy: once a day), **then** the app takes it in within ~6 hours, with no action from me.
+- There is no "update now" button: the provider does not accept manual updates of Meu Pluggy connections (revised in Phase 3).
+- **Given** any account, **when** I view it, **then** the app shows the date/time of the last successful sync.
 
-**R4 — Sem duplicatas**
-Como dono, quero que a mesma transação nunca apareça duas vezes, mesmo sincronizando várias vezes ao dia.
-- **Dado** uma transação já importada, **quando** ela vem de novo numa sincronização, **então** o app atualiza o registro existente (ex.: pendente → efetivada, valor ajustado) e não cria outro.
-- **Dado** que o provedor remove ou estorna uma transação, **quando** sincronizo, **então** o app reflete o estorno sem deixar o gasto original contando em dobro.
+**R4 — No duplicates**
+As the owner, I want the same transaction never to appear twice, even when syncing several times a day.
+- **Given** a transaction already imported, **when** it comes again in a sync, **then** the app updates the existing record (e.g. pending → posted, adjusted amount) and does not create another.
+- **Given** that the provider removes or reverses a transaction, **when** I sync, **then** the app reflects the reversal without leaving the original spending counted twice.
 
-**R5 — Falha de sincronização**
-Como dono, quero saber quando uma conexão parou de atualizar para não decidir com dado velho.
-- **Dado** que a sincronização de uma conexão falhou (ex.: consentimento expirado), **quando** abro o app, **então** vejo "dados desatualizados desde <data>" na conta afetada e um caminho para reconectar.
-- **Dado** a mesma falha, **quando** ela persiste depois das novas tentativas automáticas, **então** recebo **um** e-mail avisando qual conexão precisa de ação (sem repetir o e-mail a cada tentativa).
+**R5 — Sync failure**
+As the owner, I want to know when a connection has stopped updating so I do not decide with old data.
+- **Given** that a connection's sync failed (e.g. expired consent), **when** I open the app, **then** I see "data out of date since <date>" on the affected account and a way to reconnect.
+- **Given** the same failure, **when** it persists after the automatic retries, **then** I receive **one** e-mail saying which connection needs action (without repeating the e-mail on every attempt).
 
-### Transações e categorização (E1)
+### Transactions and categorization (E1)
 
-**R6 — Categorias padrão e editáveis**
-Como dono, quero começar com uma lista pronta de categorias e poder ajustá-la ao meu jeito.
-- **Dado** um usuário novo, **quando** ele entra pela primeira vez, **então** existe uma lista padrão de categorias (ex.: Mercado, Restaurante, Transporte, Moradia, Saúde, Lazer, Assinaturas, Educação, Pix e transferências, Boletos, Financiamentos, Serviços, Outros).
-- **Dado** que o app ganha uma categoria padrão nova, **quando** a próxima sincronização roda, **então** ela aparece para quem já usa o app, e as transações já importadas que o app tinha posto em Outros e que o banco classifica nela mudam para ela, em qualquer mês. O que eu corrigi à mão não muda.
-- **Dado** a lista de categorias, **quando** crio, renomeio ou excluo uma categoria, **então** a mudança vale para todas as minhas telas e relatórios.
-- **Dado** que junto a categoria A na categoria B, **quando** confirmo, **então** todas as transações e regras de A passam para B.
+**R6 — Default and editable categories**
+As the owner, I want to start with a ready-made list of categories and be able to adjust it to my way.
+- **Given** a new user, **when** they enter for the first time, **then** there is a default list of categories (in the app: Mercado, Restaurante, Transporte, Moradia, Saúde, Lazer, Assinaturas, Educação, Pix e transferências, Boletos, Financiamentos, Serviços, Outros).
+- **Given** that the app gains a new default category, **when** the next sync runs, **then** it appears for those who already use the app, and the already imported transactions that the app had put in Outros and that the bank classifies in it move to it, in any month. What I corrected by hand does not change.
+- **Given** the list of categories, **when** I create, rename or delete a category, **then** the change applies to all my screens and reports.
+- **Given** that I merge category A into category B, **when** I confirm, **then** all of A's transactions and rules move to B.
 
-**R7 — Categorização automática com aprendizado**
-Como dono, quero que as transações já cheguem categorizadas e que o app aprenda com minhas correções.
-- **Dado** uma transação nova, **quando** ela é importada, **então** o app atribui uma categoria automaticamente e marca se foi automática ou definida por mim.
-- **Dado** que corrijo a categoria de uma transação (ex.: "PAG*JOAO" de Outros para Restaurante), **quando** salvo, **então** essa transação muda **e** as futuras transações parecidas passam a receber a nova categoria.
-- **Dado** que eu corrigi a categoria de uma transação manualmente, **quando** ocorrem novas sincronizações, **então** o app nunca sobrescreve essa escolha.
-- **Dado** um mês fechado, **quando** meço as correções, **então** a fração de transações corrigidas manualmente é visível (para medir M1).
+**R7 — Automatic categorization with learning**
+As the owner, I want transactions to arrive already categorized and the app to learn from my corrections.
+- **Given** a new transaction, **when** it is imported, **then** the app assigns a category automatically and marks whether it was automatic or set by me.
+- **Given** that I correct a transaction's category (e.g. "PAG*JOAO" from Outros to Restaurante), **when** I save, **then** that transaction changes **and** future similar transactions start receiving the new category.
+- **Given** that I corrected a transaction's category manually, **when** new syncs happen, **then** the app never overwrites that choice.
+- **Given** a closed month, **when** I measure the corrections, **then** the fraction of manually corrected transactions is visible (to measure M1).
 
-**R8 — Movimentações internas**
-Como dono, quero que pagamento de fatura e transferências entre minhas contas não contem como gasto, para não contar o mesmo dinheiro duas vezes.
-- **Dado** um débito na conta corrente que corresponde ao pagamento de uma fatura de cartão meu, **quando** ele é importado, **então** o app o marca como *movimentação interna* e o tira dos totais de gasto e receita.
-- **Dado** uma saída numa conta minha e uma entrada de mesmo valor em outra conta minha em datas próximas, **quando** ambas são importadas, **então** o app as marca como transferência interna.
-- **Dado** uma transação de conta corrente que o banco classifica como transferência para mim mesmo, **quando** ela é importada, **então** o app a marca como transferência interna, mesmo que a outra conta não esteja conectada (decisão do dono, 2026-12-23). Vale também para as já importadas, em qualquer mês, e mesmo que eu tenha corrigido a categoria: a categoria corrigida fica, mas a transação sai dos totais até eu desfazer a marca.
-- **Dado** uma marcação automática errada, **quando** eu a desfaço, **então** a transação volta a contar como gasto/receita e o app não a remarca nas sincronizações seguintes.
+**R8 — Internal movements**
+As the owner, I want bill payments and transfers between my accounts not to count as spending, so the same money is not counted twice.
+- **Given** a debit in the checking account that corresponds to the payment of a bill of one of my cards, **when** it is imported, **then** the app marks it as an *internal movement* and takes it out of the spending and income totals.
+- **Given** an outflow in one of my accounts and an inflow of the same amount in another of my accounts on close dates, **when** both are imported, **then** the app marks them as an internal transfer.
+- **Given** a checking account transaction that the bank classifies as a transfer to myself, **when** it is imported, **then** the app marks it as an internal transfer, even if the other account is not connected (owner's decision, 2026-12-23). This also applies to those already imported, in any month, and even if I corrected the category: the corrected category stays, but the transaction leaves the totals until I undo the mark.
+- **Given** a wrong automatic mark, **when** I undo it, **then** the transaction counts as spending/income again and the app does not mark it again in later syncs.
 
-**R9 — Compras parceladas, parcela por parcela**
-Como dono, quero que compras parceladas contem como gasto parcela por parcela, e não o valor inteiro no mês da compra. Nas telas, a parcela conta no mês da data do lançamento dela (decisão do dono, 2026-12-23); no relatório, no mês da fatura.
-- **Dado** uma compra de R$ 1.200 em 12x, **quando** vejo os gastos, **então** cada mês mostra R$ 100 nessa categoria, pela data de cada parcela (no relatório, pelo mês da fatura em que ela é cobrada).
-- **Dado** uma parcela, **quando** a vejo, **então** o app mostra "n de N" e a descrição da compra original.
-- **Dado** que categorizo uma parcela, **quando** salvo, **então** a mesma categoria vale para as demais parcelas da mesma compra.
+**R9 — Installment purchases, installment by installment**
+As the owner, I want installment purchases to count as spending installment by installment, not the full amount in the month of the purchase. On the screens, the installment counts in the month of its own posting date (owner's decision, 2026-12-23); in the report, in the month of the card bill.
+- **Given** a purchase of R$ 1,200 in 12 installments, **when** I view the spending, **then** each month shows R$ 100 in that category, by the date of each installment (in the report, by the month of the bill in which it is charged).
+- **Given** an installment, **when** I view it, **then** the app shows "n of N" and the description of the original purchase.
+- **Given** that I categorize an installment, **when** I save, **then** the same category applies to the other installments of the same purchase.
 
-### Gastos e visão consolidada (E1)
+### Spending and consolidated view (E1)
 
-**R13 — Gastos por categoria**
-Como dono, quero ver quanto gastei por categoria em cada mês para entender para onde vai o dinheiro.
-- **Dado** um mês, **quando** abro a tela de gastos, **então** vejo o total gasto, a quebra por categoria e a lista de transações de cada categoria, já sem as movimentações internas (R8) e com as parcelas tratadas como em R9. O mês é o da **data do lançamento** (a da compra; numa parcela, a da própria parcela, não a da compra original), em conta corrente e em cartão (decisão do dono, 2026-12-23).
-- **Dado** dois meses, **quando** os comparo, **então** vejo a variação por categoria.
-- **Dado** o mês fechado, **quando** comparo, no relatório do mês, o total do app por competência com fatura + débitos da conta, **então** os valores batem (M2).
+**R13 — Spending by category**
+As the owner, I want to see how much I spent per category in each month to understand where the money goes.
+- **Given** a month, **when** I open the spending screen, **then** I see the total spent, the breakdown by category and the list of transactions in each category, already without internal movements (R8) and with installments handled as in R9. The month is that of the **posting date** (the purchase's; for an installment, the installment's own, not the original purchase's), in checking account and card (owner's decision, 2026-12-23).
+- **Given** two months, **when** I compare them, **then** I see the variation by category.
+- **Given** the closed month, **when** I compare, in the month's report, the app's total by competence month with card bill + account debits, **then** the amounts match (M2).
 
-**R14 — Visão consolidada**
-Como dono, quero um número que diga "quanto eu tenho de verdade" e o detalhe por conta.
-- **Dado** minhas contas sincronizadas, **quando** abro a tela principal, **então** vejo cada conta corrente, cartão e financiamento com seu valor e a data da última atualização.
-- **Dado** que devo no cartão, **quando** abro a tela principal, **então** o destaque é **quanto sobra depois da próxima fatura** (contas − próxima fatura de cada cartão); o que fica para as faturas seguintes, os financiamentos e o **saldo líquido** (contas − toda a dívida dos cartões − saldo devedor de financiamentos) aparecem abaixo dele, separados (decisão do dono, 2026-12-23). Quando o valor da próxima fatura ainda não veio do banco, ele é estimado e a tela diz isso.
-- **Dado** que não devo nada em cartão, **quando** abro a tela principal, **então** o destaque é quanto tenho nas contas, e o saldo líquido só aparece à parte se houver financiamento.
-- **Dado** uma conta desatualizada (R5), **quando** vejo o saldo líquido, **então** há um aviso de que ele inclui dado desatualizado.
+**R14 — Consolidated view**
+As the owner, I want a number that says "how much I really have" and the detail per account.
+- **Given** my synced accounts, **when** I open the main screen, **then** I see each checking account, card and loan with its amount and the date of the last update.
+- **Given** that I owe on the card, **when** I open the main screen, **then** the highlight is **how much is left after the next card bill** (accounts − next bill of each card); what remains for the following bills, the loans and the **net balance** (accounts − all card debt − outstanding loan balance) appear below it, separately (owner's decision, 2026-12-23). When the amount of the next bill has not come from the bank yet, it is estimated and the screen says so.
+- **Given** that I owe nothing on cards, **when** I open the main screen, **then** the highlight is how much I have in the accounts, and the net balance only appears separately if there is a loan.
+- **Given** an out-of-date account (R5), **when** I view the net balance, **then** there is a warning that it includes out-of-date data.
 
-> Nota: R14 faz parte da E1 (núcleo), apesar da numeração.
+> Note: R14 is part of E1 (core), despite its number.
 
-### Planejamento (E2)
+### Planning (E2)
 
-**R10 — Orçamento por categoria**
-Como dono, quero definir um teto mensal por categoria e ver quanto falta.
-- **Dado** que defini Mercado = R$ 1.500 para o mês, **quando** abro o orçamento, **então** vejo gasto, restante e % usado de cada categoria com teto.
-- **Dado** um orçamento do mês anterior, **quando** começa um novo mês, **então** os tetos são copiados como ponto de partida, e posso editá-los.
-- **Dado** uma categoria sem teto, **quando** vejo o orçamento, **então** o gasto dela aparece num bloco "sem orçamento".
+**R10 — Budget by category**
+As the owner, I want to set a monthly cap per category and see how much is left.
+- **Given** that I set Mercado = R$ 1,500 for the month, **when** I open the budget, **then** I see spent, remaining and % used for each category with a cap.
+- **Given** the previous month's budget, **when** a new month starts, **then** the caps are copied as a starting point, and I can edit them.
+- **Given** a category without a cap, **when** I view the budget, **then** its spending appears in a "no budget" block.
 
-**R11 — Alertas de orçamento por e-mail**
-Como dono, quero ser avisado por e-mail quando uma categoria chegar perto do teto ou passar dele.
-- **Dado** uma categoria com teto, **quando** o gasto chega a **80%** e depois a **100%** do teto, **então** recebo um e-mail por limiar por categoria por mês (sem repetir).
-- **Dado** que não quero alertas de uma categoria, **quando** os desligo, **então** não recebo e-mails dela.
+**R11 — Budget alerts by e-mail**
+As the owner, I want to be told by e-mail when a category gets close to its cap or goes over it.
+- **Given** a category with a cap, **when** the spending reaches **80%** and then **100%** of the cap, **then** I receive one e-mail per threshold per category per month (no repeats).
+- **Given** that I do not want alerts for a category, **when** I turn them off, **then** I do not receive e-mails about it.
 
-**R12 — Parcelas futuras do cartão**
-Como dono, quero saber quanto já está comprometido nas próximas faturas.
-- **Dado** compras parceladas em andamento, **quando** abro "Parcelas", **então** vejo, para cada um dos próximos meses, o total de parcelas já comprometido por cartão.
-- **Dado** as mesmas compras, **quando** abro "Parcelas", **então** vejo, por compra, a loja, em que parcela está (3 de 10), o valor da parcela, quanto falta pagar e o mês em que termina.
+**R12 — Future card installments**
+As the owner, I want to know how much is already committed in the next card bills.
+- **Given** installment purchases in progress, **when** I open "Parcelas", **then** I see, for each of the next months, the total of installments already committed per card.
+- **Given** the same purchases, **when** I open "Parcelas", **then** I see, per purchase, the store, which installment it is on (3 of 10), the installment amount, how much is left to pay and the month it ends.
 
-> Nota: R12 foi antecipado para antes da E2 (decisão do dono, 2026-12-23): sem ele, o saldo líquido parecia uma dívida só deste mês.
+> Note: R12 was brought forward to before E2 (owner's decision, 2026-12-23): without it, the net balance looked like a debt of this month alone.
 
-**R15 — Financiamento**
-Como dono, quero acompanhar meu financiamento/empréstimo.
-- **Dado** um financiamento conectado, **quando** o abro, **então** vejo o saldo devedor, o valor da parcela, as parcelas pagas e as restantes e a data prevista de término (até onde o provedor fornecer; o que faltar aparece como "não informado" e pode ser preenchido à mão).
+**R15 — Loan**
+As the owner, I want to follow my financing/loan.
+- **Given** a connected loan, **when** I open it, **then** I see the outstanding balance, the installment amount, the installments paid and remaining and the expected end date (as far as the provider supplies it; what is missing appears as "not informed" and can be filled in by hand).
 
-**R16 — Gastos recorrentes**
-Como dono, quero ver assinaturas e contas fixas previstas para o mês.
-- **Dado** o histórico, **quando** uma transação se repete com estabelecimento e valor parecidos em meses seguidos, **então** o app a sugere como recorrente.
-- **Dado** uma sugestão, **quando** confirmo ou rejeito, **então** o app passa a considerá-la (ou não) nas previsões.
+**R16 — Recurring spending**
+As the owner, I want to see the subscriptions and fixed bills expected for the month.
+- **Given** the history, **when** a transaction repeats with a similar merchant and amount in consecutive months, **then** the app suggests it as recurring.
+- **Given** a suggestion, **when** I confirm or reject it, **then** the app starts considering it (or not) in the forecasts.
 
-**R17 — Previsão de saldo do mês**
-Como dono, quero estimar como minha conta corrente termina o mês.
-- **Dado** o saldo atual, os recorrentes confirmados (R16), a fatura a vencer e as parcelas do financiamento, **quando** abro a previsão, **então** vejo o saldo estimado no fim do mês e quais itens compõem a estimativa.
+**R17 — Balance forecast for the month**
+As the owner, I want to estimate how my checking account ends the month.
+- **Given** the current balance, the confirmed recurring items (R16), the bill due and the loan installments, **when** I open the forecast, **then** I see the estimated balance at the end of the month and which items make up the estimate.
 
-### Usuários e compartilhamento (E3)
+### Users and sharing (E3)
 
-**R18 — Contas de usuário**
-Como dono, quero convidar até ~10 pessoas (a começar pela minha noiva) para usarem o app com os próprios dados.
-- **Dado** que sou o dono, **quando** convido alguém, **então** a pessoa cria acesso próprio com segundo fator (R22). Não existe cadastro público.
-- **Dado** um usuário, **quando** ele conecta os bancos, **então** usa a **própria** conta no provedor de dados e a própria credencial (cada pessoa com seu limite de conexões).
+**R18 — User accounts**
+As the owner, I want to invite up to ~10 people (starting with my fiancée) to use the app with their own data.
+- **Given** that I am the owner, **when** I invite someone, **then** the person creates their own access with a second factor (R22). There is no public sign-up.
+- **Given** a user, **when** they connect their banks, **then** they use their **own** account at the data provider and their own credential (each person with their own connection limit).
 
-**R19 — Isolamento**
-Como usuário, quero que ninguém (nem o dono) veja meus dados sem eu compartilhar.
-- **Dado** dois usuários sem grupo, **quando** qualquer um deles navega no app ou chama qualquer funcionalidade, **então** nunca vê dados do outro.
-- **Dado** o dono do projeto, **quando** usa o app, **então** não tem tela de "administrador" que exponha transações de outros usuários.
+**R19 — Isolation**
+As a user, I want nobody (not even the owner) to see my data unless I share it.
+- **Given** two users without a group, **when** either of them browses the app or calls any feature, **then** they never see the other's data.
+- **Given** the project owner, **when** they use the app, **then** there is no "administrator" screen that exposes other users' transactions.
 
-**R20 — Grupo "casa"**
-Como dono e como parceira, queremos compartilhar algumas contas e orçamentos para ver a vida financeira do casal.
-- **Dado** dois usuários, **quando** um convida o outro para um grupo e o outro aceita, **então** forma-se um grupo de 2 pessoas.
-- **Dado** um grupo, **quando** cada pessoa escolhe quais contas e quais orçamentos compartilhar, **então** o outro vê **só** o que foi compartilhado, somado numa visão "casa".
-- **Dado** que alguém deixa o grupo ou deixa de compartilhar algo, **quando** confirma, **então** o outro perde o acesso imediatamente.
+**R20 — "Household" group**
+As the owner and as the partner, we want to share some accounts and budgets to see the couple's financial life.
+- **Given** two users, **when** one invites the other to a group and the other accepts, **then** a group of 2 people is formed.
+- **Given** a group, **when** each person chooses which accounts and which budgets to share, **then** the other sees **only** what was shared, added up in a "household" view.
+- **Given** that someone leaves the group or stops sharing something, **when** they confirm, **then** the other loses access immediately.
 
-**R21 — Privacidade e LGPD**
-Como usuário, quero saber o que é guardado e poder apagar tudo.
-- **Dado** um convite, **quando** o usuário cria o acesso, **então** aceita um termo simples dizendo quais dados são coletados, para quê e onde ficam guardados.
-- **Dado** um usuário, **quando** pede para excluir a conta, **então** todos os seus dados e credenciais são apagados de forma definitiva, e ele recebe uma confirmação.
-- **Dado** um usuário, **quando** pede, **então** consegue exportar as próprias transações.
+**R21 — Privacy and LGPD**
+As a user, I want to know what is stored and be able to delete everything.
+- **Given** an invitation, **when** the user creates their access, **then** they accept a simple term saying which data is collected, what for and where it is stored.
+- **Given** a user, **when** they ask to delete the account, **then** all their data and credentials are permanently deleted, and they receive a confirmation.
+- **Given** a user, **when** they ask, **then** they can export their own transactions.
 
-## Requisitos não funcionais
+## Non-functional requirements
 
-### Fonte de dados
-- **NF1**: a fonte é o Meu Pluggy, acessado **somente** através de um conector com interface própria do app (D5). Trocar de provedor não pode exigir mudanças fora do conector.
-- **NF2**: somente leitura. O app nunca inicia pagamentos nem movimenta dinheiro.
-- **NF3**: respeitar limites e termos do provedor. A frequência de sincronização (R3) se ajusta ao que o provedor permitir.
+### Data source
+- **NF1**: the source is Meu Pluggy, accessed **only** through a connector with the app's own interface (D5). Changing providers must not require changes outside the connector.
+- **NF2**: read-only. The app never starts payments or moves money.
+- **NF3**: respect the provider's limits and terms. The sync frequency (R3) adjusts to what the provider allows.
 
 ### Volume
-- **NF4**: ordem de grandeza: até 10 usuários × até 5 conexões × ~300–500 transações/mês por usuário. Menos de 100 mil transações em 1 ano. O volume não é fator de risco.
+- **NF4**: order of magnitude: up to 10 users × up to 5 connections × ~300–500 transactions/month per user. Less than 100 thousand transactions in 1 year. Volume is not a risk factor.
 
-### Frequência e latência
-- **NF5**: o provedor atualiza 1x/dia. O app consulta o provedor algumas vezes ao dia e incorpora a atualização em até ~6 h. Sem sincronização manual.
-- **NF6**: uma transação nova deve estar categorizada e refletida em gastos, orçamento e alertas **na mesma rodada de sincronização** em que chegou.
-- **NF7**: telas principais carregam em ≤ 2 s numa conexão 4G comum.
+### Frequency and latency
+- **NF5**: the provider updates once a day. The app queries the provider a few times a day and takes in the update within ~6 h. No manual sync.
+- **NF6**: a new transaction must be categorized and reflected in spending, budget and alerts **in the same sync run** in which it arrived.
+- **NF7**: main screens load in ≤ 2 s on an ordinary 4G connection.
 
-### Qualidade de dados
-- **NF8 (unicidade)**: zero transações duplicadas (R4). Cada transação tem identificador estável vindo do provedor.
-- **NF9 (consistência)**: movimentações internas nunca entram em gastos/receitas (R8). A soma das parcelas de uma compra é igual ao valor total da compra.
-- **NF10 (conciliação)**: para cada fatura fechada, a soma dos lançamentos no app é igual ao total da fatura informado pelo provedor; divergência gera aviso.
-- **NF11 (completude)**: toda transação tem conta, data, valor, descrição e categoria (nem que seja "Outros").
-- **NF12 (rastreabilidade)**: o app guarda o dado original recebido do provedor, separado das correções do usuário, para reprocessar sem perder edições.
+### Data quality
+- **NF8 (uniqueness)**: zero duplicate transactions (R4). Each transaction has a stable identifier from the provider.
+- **NF9 (consistency)**: internal movements never enter spending/income (R8). The sum of a purchase's installments equals the purchase's total amount.
+- **NF10 (reconciliation)**: for each closed card bill, the sum of the postings in the app equals the bill total reported by the provider; a divergence raises a warning.
+- **NF11 (completeness)**: every transaction has account, date, amount, description and category (even if it is "Outros").
+- **NF12 (traceability)**: the app keeps the original data received from the provider, separate from the user's corrections, so it can reprocess without losing edits.
 
-### Histórico e retenção
-- **NF13**: histórico inicial de 12 meses (R2). Os dados ficam guardados enquanto o usuário mantiver a conta. Exclusão definitiva a pedido (R21).
+### History and retention
+- **NF13**: initial history of 12 months (R2). The data is kept for as long as the user keeps the account. Permanent deletion on request (R21).
 
-### Segurança e privacidade
-- **NF14 / R22**: acesso só para contas convidadas, com login Google e segundo fator da conta Google (exigido do dono; recomendado aos convidados). O app não guarda senhas. Sessões expiram.
-- **NF15**: credenciais do provedor e dados sensíveis são guardados **criptografados**. Credenciais nunca aparecem em logs, telas ou mensagens de erro.
-- **NF16**: dados hospedados em nuvem (free tier), acessível sem o PC do dono ligado. Isolamento entre usuários garantido no banco.
-- **NF17**: isolamento entre usuários garantido no nível dos dados, não só nas telas (R19).
-- **NF18**: a fábrica (bots/agentes) **nunca** lê dados financeiros reais nem segredos. Desenvolvimento e testes usam somente dados fictícios (D6).
-- **NF19**: LGPD mínima para 5–10 usuários convidados: termo de consentimento, exportação e exclusão (R21).
+### Security and privacy
+- **NF14 / R22**: access only for invited accounts, with Google login and the Google account's second factor (required from the owner; recommended to guests). The app does not store passwords. Sessions expire.
+- **NF15**: provider credentials and sensitive data are stored **encrypted**. Credentials never appear in logs, screens or error messages.
+- **NF16**: data hosted in the cloud (free tier), accessible without the owner's PC being on. Isolation between users guaranteed in the database.
+- **NF17**: isolation between users guaranteed at the data level, not only on the screens (R19).
+- **NF18**: the factory (bots/agents) **never** reads real financial data or secrets. Development and tests use only fictitious data (D6).
+- **NF19**: minimum LGPD for 5–10 invited users: consent term, export and deletion (R21).
 
-### Notificações
-- **NF20**: canal único = e-mail (alertas de orçamento e de falha de conexão). Sem repetição para o mesmo evento.
+### Notifications
+- **NF20**: single channel = e-mail (budget and connection failure alerts). No repeats for the same event.
 
-### Disponibilidade
-- **NF21**: sem SLA formal. Falhas de sincronização precisam ficar visíveis (R5), nunca silenciosas.
+### Availability
+- **NF21**: no formal SLA. Sync failures must be visible (R5), never silent.
 
-### Plataforma
-- **NF22**: web responsivo, utilizável em celular e desktop (D4).
+### Platform
+- **NF22**: responsive web, usable on phone and desktop (D4).
 
-### Custo
-- **NF23**: custo mensal de infraestrutura ≈ **R$ 0** (free tiers), com alerta de orçamento em R$ 6/mês (cerca de US$ 1). Se algum requisito exigir custo, ele volta para decisão do dono antes de ser construído.
+### Cost
+- **NF23**: monthly infrastructure cost ≈ **R$ 0** (free tiers), with a budget alert at R$ 6/month (about US$ 1). If any requirement calls for spending, it goes back to the owner for a decision before being built.
 
-## Rastreabilidade das dores
+## Traceability of the pains
 
-| Dor | Requisitos |
+| Pain | Requirements |
 |---|---|
-| 1. Para onde vai o dinheiro | R1–R9, R13 |
-| 2. Planejamento e orçamento | R10–R12, R15–R17 |
-| 3. Visão consolidada | R14, R15, R20 |
-| Transversal (usuários, segurança) | R18–R22, NF1–NF23 |
+| 1. Where the money goes | R1–R9, R13 |
+| 2. Planning and budget | R10–R12, R15–R17 |
+| 3. Consolidated view | R14, R15, R20 |
+| Cross-cutting (users, security) | R18–R22, NF1–NF23 |
 
-## Premissas
+## Assumptions
 
-- P1: o Meu Pluggy fornece transações, saldos, faturas e parcelas dos bancos/cartões do dono, com identificador estável por transação.
-- P2: o Meu Pluggy fornece dados de financiamento/empréstimo (saldo devedor e parcelas). Se não fornecer, R15 aceita entrada manual.
-- P3: cada usuário convidado aceita criar a própria conta no Meu Pluggy.
-- P4: existem free tiers suficientes para hospedar app, banco, sincronização agendada e e-mail para ≤ 10 usuários.
-- P5: os termos do Meu Pluggy permitem que o app use credenciais de outras pessoas, fornecidas por elas mesmas, para uso pessoal.
+- P1: Meu Pluggy supplies transactions, balances, bills and installments from the owner's banks/cards, with a stable identifier per transaction.
+- P2: Meu Pluggy supplies financing/loan data (outstanding balance and installments). If it does not, R15 accepts manual entry.
+- P3: each invited user agrees to create their own Meu Pluggy account.
+- P4: there are enough free tiers to host the app, database, scheduled sync and e-mail for ≤ 10 users.
+- P5: Meu Pluggy's terms allow the app to use other people's credentials, supplied by them, for personal use.
 
-## Questões em aberto
+## Open questions
 
-| # | Questão | Dono / próximo passo |
+| # | Question | Owner / next step |
 |---|---|---|
-| Q1 | ~~O Meu Pluggy permite sincronizar a cada 4–6 h?~~ **Respondida**: não. Atualiza 1x/dia e a conexão proxy não aceita atualização manual. R3/NF5 revisados | Fechada |
-| Q2 | O Meu Pluggy traz dados de financiamento/empréstimo dos seus bancos (P2)? A doc lista *Loan* como produto; falta confirmar com os seus bancos, e também parcelas e tamanho do histórico | Dono: testar com a conta real (não pelos bots) |
-| Q3 | Outras pessoas podem autorizar o próprio Meu Pluggy no app de desenvolvedor do dono (P5)? A doc não responde | Dono: perguntar no Discord/suporte da Pluggy antes da E3 |
-| Q4 | ~~Estratégia de categorização~~ **Respondida**: categoria da Pluggy mapeada + regras aprendidas por estabelecimento normalizado (design, ADR-05) | Fechada |
-| Q5 | ~~Stack~~ **Respondida**: Python/FastAPI no Cloud Run + IAP, Supabase Postgres com RLS, Resend (design, ADR-01..04, ADR-09) | Fechada |
-| Q6 | ~~Lista final de categorias padrão (R6)~~ **Respondida**: `config/default_categories.yaml`, com as quatro categorias acrescentadas na A-T33 (2026-12-23) | Fechada |
-| Q7 | ~~Critério de transferência interna~~ **Respondida**: valor exato, até 3 dias (design, ADR-06) | Fechada |
-| Q8 | Investimentos: quando entram e se o Meu Pluggy os cobre | Pós-MVP |
-| Q9 | Modelo de negócio se for vender (custo de Open Finance por usuário, LGPD completa) | Fora do piloto |
+| Q1 | ~~Does Meu Pluggy allow syncing every 4–6 h?~~ **Answered**: no. It updates once a day and the proxy connection does not accept manual updates. R3/NF5 revised | Closed |
+| Q2 | Does Meu Pluggy bring financing/loan data from your banks (P2)? The docs list *Loan* as a product; it still has to be confirmed with your banks, and so do installments and the length of the history | Owner: test with the real account (not through the bots) |
+| Q3 | Can other people authorize their own Meu Pluggy in the owner's developer app (P5)? The docs do not answer | Owner: ask on Pluggy's Discord/support before E3 |
+| Q4 | ~~Categorization strategy~~ **Answered**: mapped Pluggy category + rules learned per normalized merchant (design, ADR-05) | Closed |
+| Q5 | ~~Stack~~ **Answered**: Python/FastAPI on Cloud Run + IAP, Supabase Postgres with RLS, Resend (design, ADR-01..04, ADR-09) | Closed |
+| Q6 | ~~Final list of default categories (R6)~~ **Answered**: `config/default_categories.yaml`, with the four categories added in A-T33 (2026-12-23) | Closed |
+| Q7 | ~~Internal transfer criterion~~ **Answered**: exact amount, up to 3 days (design, ADR-06) | Closed |
+| Q8 | Investments: when they come in and whether Meu Pluggy covers them | Post-MVP |
+| Q9 | Business model if it is ever sold (Open Finance cost per user, full LGPD) | Outside the pilot |
 
-## Decisões tomadas na Fase 2
+## Decisions made in Phase 2
 
-| # | Decisão |
+| # | Decision |
 |---|---|
-| F2-1 | Piloto cobre conta corrente, cartão de crédito e financiamento/empréstimo. Investimentos ficam fora |
-| F2-2 | Categorias: lista padrão + editável (criar, renomear, juntar) |
-| F2-3 | Correção de categoria aprende e aplica às futuras parecidas, e nunca sobrescreve escolha manual |
-| F2-4 | Pagamento de fatura e transferências entre contas próprias são detectados e excluídos do gasto, com desfazer |
-| F2-5 | ~~Parcelas contam no mês da fatura (regime de caixa)~~ → revisada em 2026-12-23: nas telas, contam na data do lançamento; no relatório, no mês da fatura (R9, R13) |
-| F2-6 | Histórico inicial: 12 meses (ou o máximo disponível) |
-| F2-7 | Orçamento por teto mensal por categoria |
-| F2-8 | Visões de futuro: parcelas do cartão, financiamento, recorrentes e previsão de saldo |
-| F2-9 | Alertas por e-mail em 80% e 100% do teto, mais aviso de falha de conexão |
-| F2-10 | ~~Tela principal: saldo líquido + detalhe por conta~~ → revisada em 2026-12-23: o destaque é quanto sobra depois da próxima fatura; o saldo líquido fica abaixo (R14) |
-| F2-11 | ~~Sincronização a cada 4–6 h~~ → revisada na Fase 3: 1x/dia (limite do Meu Pluggy), sem botão de atualizar |
-| F2-12 | Acesso com login Google + 2º fator (via IAP). Dados em nuvem free tier, com criptografia e isolamento no banco |
-| F2-13 | 5–10 usuários convidados, dados individuais + grupo "casa" opcional com compartilhamento seletivo |
-| F2-14 | Cada usuário usa a própria conta Meu Pluggy |
-| F2-15 | Ordem: E1 núcleo (dono) → E2 planejamento → E3 usuários |
-| F2-16 | Requisitos da fábrica em spec separada, no repositório `fabrica` |
+| F2-1 | The pilot covers checking account, credit card and financing/loan. Investments are out |
+| F2-2 | Categories: default list + editable (create, rename, merge) |
+| F2-3 | A category correction learns and applies to future similar transactions, and never overwrites a manual choice |
+| F2-4 | Bill payments and transfers between own accounts are detected and excluded from spending, with undo |
+| F2-5 | ~~Installments count in the month of the bill (cash basis)~~ → revised on 2026-12-23: on the screens, they count on the posting date; in the report, in the month of the bill (R9, R13) |
+| F2-6 | Initial history: 12 months (or the maximum available) |
+| F2-7 | Budget by monthly cap per category |
+| F2-8 | Views of the future: card installments, loan, recurring items and balance forecast |
+| F2-9 | E-mail alerts at 80% and 100% of the cap, plus a connection failure notice |
+| F2-10 | ~~Main screen: net balance + detail per account~~ → revised on 2026-12-23: the highlight is how much is left after the next card bill; the net balance goes below (R14) |
+| F2-11 | ~~Sync every 4–6 h~~ → revised in Phase 3: once a day (Meu Pluggy's limit), without an update button |
+| F2-12 | Access with Google login + 2nd factor (through IAP). Data in a free-tier cloud, with encryption and isolation in the database |
+| F2-13 | 5–10 invited users, individual data + optional "household" group with selective sharing |
+| F2-14 | Each user uses their own Meu Pluggy account |
+| F2-15 | Order: E1 core (owner) → E2 planning → E3 users |
+| F2-16 | The factory's requirements in a separate spec, in the `fabrica` repository |
