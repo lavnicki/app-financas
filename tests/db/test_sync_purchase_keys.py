@@ -1,5 +1,6 @@
 """Rodada com Postgres (A-T13c2): duas compras (A e B) com a mesma chave estimada; com o mesmo
-número de parcela a chave é ambígua e nada se propaga (R7, R9; design "Parcelas e competência")."""
+número de parcela a chave é ambígua e nada se propaga (R7, R9; design "Installments
+and competence month")."""
 
 from __future__ import annotations
 

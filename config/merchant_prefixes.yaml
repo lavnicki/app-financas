@@ -1,5 +1,5 @@
-# Prefixos de adquirente/carteira removidos do início da descrição (design.md, merchant_norm).
-# Aspas obrigatórias: preservam o "*" e o espaço final.
+# Acquirer/wallet prefixes removed from the start of the description (design.md, merchant_norm).
+# Quotes are mandatory: they preserve the "*" and the trailing space.
 - "PAG*"
 - "MP*"
 - "PG *"

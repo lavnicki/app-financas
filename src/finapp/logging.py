@@ -1,4 +1,4 @@
-"""Logs estruturados sem dados sensíveis (NF15; design, "Observabilidade"), por allowlist.
+"""Logs estruturados sem dados sensíveis (NF15; design, "Observability"), por allowlist.
 
 Chamadores: mensagem em texto fixo (sem f-string, `format` ou concatenação com dado), logger
 estático (`finapp.<módulo>`), número e contexto só em `extra` (chaves de `_EXTRAS`), sem

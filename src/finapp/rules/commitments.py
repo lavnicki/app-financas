@@ -1,7 +1,8 @@
 """Parcelas de cartão a pagar e próxima fatura (A-T34; R12, R14). Puro: sem I/O nem relógio.
 
-Regras em `design.md`, "Parcelas a pagar e próxima fatura": valem se o banco lista as parcelas
-futuras (pendentes) ou só as já lançadas, e a `date` do lançamento não decide o mês da parcela.
+Regras em `design.md`, "Installments still to pay and next card bill": valem se o banco
+lista as parcelas futuras (pendentes) ou só as já lançadas, e a `date` do
+lançamento não decide o mês da parcela.
 """
 
 from __future__ import annotations

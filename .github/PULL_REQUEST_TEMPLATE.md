@@ -1,27 +1,27 @@
 <!-- fabrica: v0.1.4 -->
 Task: T-xx
-Requisitos:
-Builder: <executor>/<modelo>
+Requirements:
+Builder: <executor>/<model>
 Cycle: 1
 
-## Resumo
+## Summary
 
-<!-- 2 a 3 linhas: o que mudou e por quê. -->
+<!-- 2 to 3 lines: what changed and why. -->
 
-## Como testar
+## How to test
 
 ```
-<comando>
+<command>
 ```
 
-## Checklist de pronto
+## Done checklist
 
-- [ ] Escopo de arquivos: o PR altera só os arquivos listados na tarefa.
-- [ ] Há um teste que falharia sem o código novo.
-- [ ] O critério de pronto da tarefa foi atendido.
-- [ ] As regras do `AGENTS.md` foram seguidas.
-- [ ] O acesso a dados passa pelo caminho autorizado do produto.
-- [ ] Nada sensível em logs (dados pessoais ou financeiros).
-- [ ] Sem segredo nem dado real (código, fixtures, testes, mensagens).
-- [ ] Nomes e tipos conforme a tarefa.
-- [ ] O PR tem no máximo 400 linhas alteradas.
+- [ ] File scope: the PR changes only the files listed in the task.
+- [ ] There is a test that would fail without the new code.
+- [ ] The task's done criterion was met.
+- [ ] The `AGENTS.md` rules were followed.
+- [ ] Data access goes through the product's authorized path.
+- [ ] Nothing sensitive in logs (personal or financial data).
+- [ ] No secret and no real data (code, fixtures, tests, messages).
+- [ ] Names and types match the task.
+- [ ] The PR has at most 400 changed lines.

@@ -1,8 +1,8 @@
-# fabrica: v0.2.2 (copiado de templates/review-gate.yml)
-# Gate G3 (review cruzado), só no parecer: nenhum check `review`
-# nasce na abertura do PR nem a cada push (FR12: o `merge-check` exige todas as execuções
-# do commit aprovadas). O revisor publica o veredito como review do PR
-# (`gh pr review <n> --comment --body-file <arquivo>`), não como comentário simples.
+# fabrica: v0.2.2 (copied from templates/review-gate.yml)
+# Gate G3 (cross review), only on the report: no `review` check
+# is created when the PR opens or on each push (FR12: `merge-check` requires all runs
+# on the commit to pass). The reviewer publishes the verdict as a PR review
+# (`gh pr review <n> --comment --body-file <file>`), not as a plain comment.
 name: review-gate
 
 on:
