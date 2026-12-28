@@ -15,6 +15,7 @@ import pytest
 import respx
 
 from finapp.providers.pluggy import PluggyError, PluggyProvider
+from finapp.providers.pluggy_mapping import to_bill
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "pluggy"
 BASE = "https://api.pluggy.ai"
@@ -283,3 +284,11 @@ def test_get_item_500_continua_pluggy_error(
     pluggy.get("/items/item-1").respond(500, json={})
     with pytest.raises(PluggyError):
         provider.get_item("item-1")
+
+
+def test_bill_closing_date_is_optional() -> None:
+    texto = (FIXTURES / "bills.json").read_text(encoding="utf-8")
+    sem, com = (to_bill(b, "acc-exemplo-cartao") for b in json.loads(texto)["results"])
+    assert (sem.close_date, com.close_date) == (None, dt.date(2026, 10, 31))
+    nula = json.loads(texto)["results"][0] | {"billClosingDate": None}
+    assert to_bill(nula, "acc-exemplo-cartao").close_date is None

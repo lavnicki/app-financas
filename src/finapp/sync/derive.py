@@ -7,11 +7,11 @@ from datetime import date
 from typing import Any
 from uuid import UUID
 
-from finapp.db.repos import transactions
+from finapp.db.repos import accounts, transactions
 from finapp.db.repos.accounts import Bill
 from finapp.db.repos.transactions import Transaction
 from finapp.rules.categorize import PROTECTED, CategoryState, decide
-from finapp.rules.installments import competence_month, purchase_key
+from finapp.rules.installments import competence_month, expected_due, purchase_key
 from finapp.sync import seed
 from finapp.sync.purchases import Purchases
 
@@ -67,6 +67,20 @@ class Deriver:
             for tx in transactions.list_by_bill(self.conn, b.account_id, b.id):
                 self.compras.note(tx.id, tx)
                 self.transaction(tx.id, b.due_date, updated=False)
+
+    def unbilled(self, account_id: UUID) -> None:
+        """Card, after its bills: estimates the due date of what still has no bill (A-T35)."""
+        bills = accounts.list_bills(self.conn, account_id)
+        ref = max(
+            (b for b in bills if b.due_date), key=lambda b: b.due_date or date.min, default=None
+        )
+        if ref is None or ref.due_date is None:
+            return
+        for tx in transactions.list_unbilled(self.conn, account_id):
+            due = expected_due(tx.date, ref.due_date, ref.close_date)
+            if tx.competence_month != due.replace(day=1):
+                self.compras.note(tx.id, tx)
+                self.transaction(tx.id, due, updated=False)
 
     def _decide(self, tx: Transaction) -> None:
         try:
