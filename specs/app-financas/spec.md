@@ -118,8 +118,8 @@ As the owner, I want bill payments and transfers between my accounts not to coun
 - **Given** a wrong automatic mark, **when** I undo it, **then** the transaction counts as spending/income again and the app does not mark it again in later syncs.
 
 **R9 — Installment purchases, installment by installment**
-As the owner, I want installment purchases to count as spending installment by installment, not the full amount in the month of the purchase. On the screens, the installment counts in the month of its own posting date (owner's decision, 2026-12-23); in the report, in the month of the card bill.
-- **Given** a purchase of R$ 1,200 in 12 installments, **when** I view the spending, **then** each month shows R$ 100 in that category, by the date of each installment (in the report, by the month of the bill in which it is charged).
+As the owner, I want installment purchases to count as spending installment by installment, not the full amount in the month of the purchase. On the screens, the installments count one per month from the purchase on: the 1st in the month of the purchase, the 2nd in the next one, whatever date the bank gives each of them (owner's decision, 2026-12-28); in the report, in the month of the card bill.
+- **Given** a purchase of R$ 1,200 in 12 installments, **when** I view the spending, **then** each of the 12 months from the purchase on shows R$ 100 in that category (in the report, by the month of the bill in which it is charged).
 - **Given** an installment, **when** I view it, **then** the app shows "n of N" and the description of the original purchase.
 - **Given** that I categorize an installment, **when** I save, **then** the same category applies to the other installments of the same purchase.
 
@@ -127,7 +127,7 @@ As the owner, I want installment purchases to count as spending installment by i
 
 **R13 — Spending by category**
 As the owner, I want to see how much I spent per category in each month to understand where the money goes.
-- **Given** a month, **when** I open the spending screen, **then** I see the total spent, the breakdown by category and the list of transactions in each category, already without internal movements (R8) and with installments handled as in R9. The month is that of the **posting date** (the purchase's; for an installment, the installment's own, not the original purchase's), in checking account and card (owner's decision, 2026-12-23).
+- **Given** a month, **when** I open the spending screen, **then** I see the total spent, the breakdown by category and the list of transactions in each category, already without internal movements (R8) and with installments handled as in R9. The month is that of the **posting date**, in checking account and card (owner's decision, 2026-12-23); an installment counts as in R9, one per month from the purchase on (owner's decision, 2026-12-28).
 - **Given** two months, **when** I compare them, **then** I see the variation by category.
 - **Given** the closed month, **when** I compare, in the month's report, the app's total by competence month with card bill + account debits, **then** the amounts match (M2).
 
@@ -281,7 +281,7 @@ As a user, I want to know what is stored and be able to delete everything.
 | F2-2 | Categories: default list + editable (create, rename, merge) |
 | F2-3 | A category correction learns and applies to future similar transactions, and never overwrites a manual choice |
 | F2-4 | Bill payments and transfers between own accounts are detected and excluded from spending, with undo |
-| F2-5 | ~~Installments count in the month of the bill (cash basis)~~ → revised on 2026-12-23: on the screens, they count on the posting date; in the report, in the month of the bill (R9, R13) |
+| F2-5 | ~~Installments count in the month of the bill (cash basis)~~ → revised on 2026-12-23: on the screens, they count on the posting date; in the report, in the month of the bill → revised on 2026-12-28: on the screens, one per month from the purchase on (R9, R13) |
 | F2-6 | Initial history: 12 months (or the maximum available) |
 | F2-7 | Budget by monthly cap per category |
 | F2-8 | Views of the future: card installments, loan, recurring items and balance forecast |
