@@ -653,6 +653,15 @@ A-T4 → A-T30;  A-T13d + A-T15b + A-T16 + A-T30 → A-T29
   - inputs/outputs: after the account's bills and before `flush`, the run groups the card's active installments with `purchases` and writes in each the key of the purchase's lowest-numbered one, only where it changes, as described in `design.md`, "`purchase_key`"; the category follows A-T13c's reconciliation; a reversed pending installment is left without a key and a reversed posted one goes back to its own
   - do not touch: the calculation of `purchase_key`, `db/repos/purchases.py`, the screens
   - done when: with Postgres: 1st and 2nd installments dated in the same month and pending ones that skip a month share a key, and correcting one changes all; installments already stored with different keys, one of them corrected by the user, are joined in the next run, also outside the fetch window; the latest direct edit wins; a corrected category survives the bank replacing a pending installment with a posted one of another id, with the same date or another, also when the pending one had been reversed before this task; two equal purchases of the same day stay ambiguous and nothing propagates; two equal ones one month apart do not mix; another card and another user do not change; a second identical run changes nothing — test: `python scripts/check.py` with Postgres
+- [ ] **A-T40 Bank categories written in another way** — covers [R6, R7, ADR-05] — tier: standard — (depends on A-T33)
+  - why: the API returns "Loans and financing" and "Accomodation", and the map has "Loans and Financing" and "Accommodation"; both fell in `Outros`
+  - files: edit `config/provider_category_map.yaml`, `src/finapp/rules/categorize.py`, `src/finapp/sync/seed.py`, `src/finapp/db/repos/transactions.py`, `tests/rules/test_categorize.py`, `tests/db/test_sync_new_defaults.py`
+  - inputs/outputs:
+    - `decide`: the provider category matches the user's map and the global one ignoring case; the exact text comes first
+    - map: one more line, `Accomodation: viagem`
+    - `transactions.move_mapped`: also ignores case, also when it looks for the category in the user's map; it receives the sources it moves. `seed.move_from_outros` moves, as today, source `map` to the four categories of A-T33 and, now, source `default` to any category of the map except the fallback; the source becomes `map`
+  - do not touch: the detection of internal movements, the user's rules
+  - done when: another case matches in the user's map and in the global one; with the connection skipped, a transaction of a closed month in `Outros` with source `default` and a category that the map covers, in any case, moves; without a category of the bank, or with one the map does not know, it stays; sources `user`, `rule` and `installment`, a category in the user's map in another case, and another user's transactions do not change; with source `map`, `Donations` stays; the 2nd run moves nothing — test: `python scripts/check.py` with Postgres
 
 ## Epics E2 and E3 (to be detailed after E1 is accepted)
 
@@ -669,7 +678,7 @@ A-T4 → A-T30;  A-T13d + A-T15b + A-T16 + A-T30 → A-T29
 
 ## Count by tier (E1)
 - light: 3 (A-T1, A-T22, A-T31)
-- standard: 32 (A-T5, A-T6, A-T7b, A-T7c, A-T9, A-T12, A-T13q, A-T14, A-T16, A-T17, A-T18, A-T19, A-T20a, A-T20b, A-T21a, A-T21b, A-T24, A-T27a, A-T27b, A-T29, A-T32a, A-T32b, A-T32c, A-T32d, A-T32e, A-T32f, A-T33, A-T34a, A-T34b, A-T34c, A-T36, A-T38)
+- standard: 33 (A-T5, A-T6, A-T7b, A-T7c, A-T9, A-T12, A-T13q, A-T14, A-T16, A-T17, A-T18, A-T19, A-T20a, A-T20b, A-T21a, A-T21b, A-T24, A-T27a, A-T27b, A-T29, A-T32a, A-T32b, A-T32c, A-T32d, A-T32e, A-T32f, A-T33, A-T34a, A-T34b, A-T34c, A-T36, A-T38, A-T40)
 - strong: 37 (A-T0, A-T2a, A-T2b, A-T2c, A-T2d, A-T3a, A-T3b, A-T3b2, A-T3c, A-T3d, A-T3e, A-T3e2, A-T3f, A-T3g, A-T3g2, A-T4, A-T10, A-T11, A-T13a, A-T13a1, A-T13a2, A-T13b, A-T13b2, A-T13i, A-T13c, A-T13c2, A-T13d, A-T15a, A-T15b, A-T23a, A-T23b, A-T23c, A-T28c, A-T30, A-T35, A-T37, A-T39)
 - human: 3 (A-T8 execution, A-T25, A-T26)
 
