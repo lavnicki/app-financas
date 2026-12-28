@@ -614,7 +614,7 @@ A-T4 → A-T30;  A-T13d + A-T15b + A-T16 + A-T30 → A-T29
 
 - [ ] **A-T35 Competence month of a card purchase without a bill (#293)** — covers [R9, M2, NF10, ADR-07] — tier: strong — (depends on A-T13d, A-T34a)
   - Reason: `derive.py` treats a purchase without a bill as a checking account's, so it falls in its own month and the report adds it to the bill due in that month. Pluggy's API now has `billClosingDate` in the bill, which the mapping still ignores.
-  - files: edit `src/finapp/rules/installments.py`, `src/finapp/sync/derive.py`, `src/finapp/sync/runner.py`, `src/finapp/db/repos/transactions.py`, `src/finapp/providers/pluggy_mapping.py`, `tests/rules/test_installments.py`, `tests/providers/test_pluggy_mapping.py`, `tests/fixtures/pluggy/bills.json` and the sync tests whose expectation was the old month; create `tests/db/test_sync_unbilled.py`
+  - files: edit `src/finapp/rules/installments.py`, `src/finapp/sync/derive.py`, `src/finapp/sync/runner.py`, `src/finapp/db/repos/transactions.py`, `src/finapp/providers/pluggy_mapping.py`, `tests/rules/test_installments.py`, `tests/providers/test_pluggy_contract.py`, `tests/fixtures/pluggy/bills.json` and the sync tests whose expectation was the old month; create `tests/db/test_sync_unbilled.py`
   - inputs/outputs:
     - `expected_due(tx_date, ref_due, ref_close) -> date` in `rules/installments.py` (pure), with the rule in `design.md`, "Installments and competence month". `competence_month` does not change: it receives the estimate as `bill_due`.
     - `to_bill` fills `close_date` from `billClosingDate`, when present.
