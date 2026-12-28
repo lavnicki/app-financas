@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal as D
+from itertools import permutations
 
 import pytest
 
@@ -18,6 +19,7 @@ from finapp.rules.commitments import (
     by_month,
     commitments,
     next_bill,
+    purchases,
 )
 
 NOV, DEZ, JAN, FEV = date(2026, 11, 1), date(2026, 12, 1), date(2027, 1, 1), date(2027, 2, 1)
@@ -150,6 +152,47 @@ def test_compras_de_meses_ou_valores_diferentes_nao_se_juntam() -> None:
     caro = p(2, date(2026, 12, 5), valor="250")
     achadas = commitments([a, b, caro], JAN, JAN)
     assert {(c.next_no, c.amount) for c in achadas} == {(2, D(100)), (4, D(100)), (2, D(250))}
+
+
+def _real(compra: date, primeira: date, em_fatura: int, total: int = 6) -> list[Parcel]:
+    """Real calendar: the 2nd in the month of the 1st; the pending ones skip a month."""
+    meses = [0, *range(total - 1)]
+    meses[em_fatura:] = range(em_fatura, total)
+    datas = [add_months(compra, m).replace(day=compra.day) for m in meses]
+    dues = [add_months(primeira, n).replace(day=10) for n in range(em_fatura)]
+    faturas = dues + [None] * (total - em_fatura)
+    return [p(n + 1, datas[n], due, total) for n, due in enumerate(faturas)]
+
+
+@pytest.mark.parametrize("em_fatura", [1, 2, 3, 4])
+def test_datas_do_banco_nao_dividem_a_compra(em_fatura: int) -> None:
+    lista = _real(date(2026, 10, 28), add_months(JAN, 1 - em_fatura), em_fatura)
+    assert purchases(lista) == [lista]
+    assert commitments(lista, JAN, FEV) == [_c(em_fatura, JAN, total=6)]
+
+
+def test_duas_parcelas_na_mesma_fatura_sao_da_mesma_compra() -> None:
+    due = date(2027, 1, 10)
+    lista = [p(1, date(2026, 11, 5), date(2026, 12, 10)), p(2, date(2026, 12, 5), due)]
+    lista += [p(3, date(2026, 12, 5), due), p(4, date(2027, 1, 5), date(2027, 2, 10))]
+    assert purchases(lista) == [lista]
+
+
+@pytest.mark.parametrize("desde", [0, 1, 2])
+@pytest.mark.parametrize(("a_em", "b_em"), [(3, 2), (4, 3), (6, 5), (2, 1)])
+def test_compras_iguais_em_meses_seguidos_nao_trocam_parcelas(
+    a_em: int, b_em: int, desde: int
+) -> None:
+    a = _real(date(2026, 10, 28), date(2026, 11, 1), a_em)[desde:]
+    b = _real(date(2026, 11, 28), date(2026, 12, 1), b_em)[desde:]
+    for lista in (a + b, b + a, (a + b)[::-1]):
+        assert sorted(purchases(lista), key=lambda g: g[0].day) == [a, b]
+
+
+def test_compras_iguais_no_mesmo_dia_com_o_calendario_real() -> None:
+    a = _real(date(2026, 10, 28), date(2026, 11, 1), 3, total=3)
+    for ordem in permutations(a + a):
+        assert purchases(ordem) == [a, a]
 
 
 def test_soma_por_mes_na_virada_do_ano_sem_pular_mes() -> None:

@@ -12,6 +12,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
+from typing import Any
+from uuid import UUID
 
 CENTAVO = Decimal("0.01")
 FECHA_ANTES = timedelta(days=10)  # do vencimento, quando o banco não informa o fechamento
@@ -27,6 +29,7 @@ class Parcel:
     no: int
     total: int
     bill_due: date | None
+    id: UUID | None = None  # finds the posting again; the grouping does not read it
 
 
 @dataclass(frozen=True)
@@ -135,12 +138,30 @@ def bill_amount(
     return divida - depois if depois <= divida else divida, True
 
 
-def _same_purchase(a: Parcel, b: Parcel) -> bool:
-    return (
-        (a.merchant, a.total) == (b.merchant, b.total)
-        and abs(a.amount - b.amount) <= CENTAVO * a.total
-        and (a.day == b.day or add_months(a.day, 1 - a.no) == add_months(b.day, 1 - b.no))
-    )
+def _start(day: date, no: int) -> date:
+    """Month of the 1st installment, if they were all one month apart."""
+    return add_months(day, 1 - no)
+
+
+def _link(purchase: list[Parcel], p: Parcel) -> int | None:
+    """What links `p` to the purchase, from 1 (strongest) to 3; `None`: it cannot be of it."""
+    first = purchase[0]
+    if (first.merchant, first.total) != (p.merchant, p.total):
+        return None
+    if abs(first.amount - p.amount) > CENTAVO * p.total:
+        return None
+    gaps = [abs(_months(_start(q.day, q.no), _start(p.day, p.no))) for q in purchase]
+    due = p.bill_due
+    bills = [
+        abs(_months(_start(q.bill_due, q.no), _start(due, p.no)))
+        for q in purchase
+        if q.bill_due is not None and due is not None
+    ]
+    if 0 in bills:
+        return 1
+    if first.day == p.day or 0 in (gaps[0], gaps[-1]):
+        return 2
+    return 3 if min(gaps + bills) <= 1 else None
 
 
 def _distance(a: Parcel, b: Parcel) -> tuple[bool, Decimal, int]:
@@ -148,35 +169,42 @@ def _distance(a: Parcel, b: Parcel) -> tuple[bool, Decimal, int]:
     fora = (
         a.bill_due is not None
         and b.bill_due is not None
-        and add_months(a.bill_due, 1 - a.no) != add_months(b.bill_due, 1 - b.no)
+        and _start(a.bill_due, a.no) != _start(b.bill_due, b.no)
     )
     return fora, abs(a.amount - b.amount), abs(a.day.day - b.day.day)
 
 
 def _match(
-    i: int, parcels: list[Parcel], groups: list[list[Parcel]], owner: dict[int, int], seen: set[int]
+    i: int, links: list[dict[int, tuple[Any, ...]]], owner: dict[int, int], seen: set[int]
 ) -> bool:
-    """Põe a parcela `i` na compra compatível mais próxima que esteja livre; sem nenhuma, muda de
-    compra a que ocupa o lugar, para nenhuma ficar de fora à toa. A comparação é sempre com a 1ª
-    parcela da compra: assim, cada número se resolve sem depender dos outros."""
-    cabem = [n for n, g in enumerate(groups) if _same_purchase(g[0], parcels[i])]
-    cabem.sort(key=lambda n: (n in owner, _distance(groups[n][0], parcels[i])))
-    for n in cabem:
+    """Puts installment `i` in the closest free purchase; with none free, moves the one that takes
+    the place to another purchase, so that none is left out for nothing."""
+    for n in sorted(links[i], key=lambda n: (n in owner, links[i][n])):
         if n not in seen:
             seen.add(n)
-            if n not in owner or _match(owner[n], parcels, groups, owner, seen):
+            if n not in owner or _match(owner[n], links, owner, seen):
                 owner[n] = i
                 return True
     return False
 
 
-def _group(parcels: Iterable[Parcel]) -> list[list[Parcel]]:
-    """Compras: número repetido é outra compra igual. As já em fatura escolhem primeiro."""
+def purchases(parcels: Iterable[Parcel]) -> list[list[Parcel]]:
+    """One card's installments by purchase, in order of number. A repeated number is another equal
+    purchase. The weaker links only place what the stronger ones left out."""
     grupos: list[list[Parcel]] = []
     ordem = sorted(parcels, key=lambda p: (p.no, p.bill_due is None, p.day, p.amount))
     for no in sorted({p.no for p in ordem}):
         nivel, dono = [p for p in ordem if p.no == no], dict[int, int]()
-        novas = [[p] for i, p in enumerate(nivel) if not _match(i, nivel, grupos, dono, set())]
+        todos = [
+            {n: (k, *_distance(g[0], p)) for n, g in enumerate(grupos) if (k := _link(g, p))}
+            for p in nivel
+        ]
+        for fraco in (1, 2, 3):
+            links = [{n: d for n, d in t.items() if d[0] <= fraco} for t in todos]
+            for i in range(len(nivel)):
+                if i not in dono.values():
+                    _match(i, links, dono, set())
+        novas = [[p] for i, p in enumerate(nivel) if i not in dono.values()]
         for n, i in dono.items():
             grupos[n].append(nivel[i])
         grupos += novas
@@ -186,7 +214,7 @@ def _group(parcels: Iterable[Parcel]) -> list[list[Parcel]]:
 def commitments(parcels: Iterable[Parcel], next_month: date, open_month: date) -> list[Commitment]:
     """Compras com parcelas a pagar; as que mais demoram a terminar vêm primeiro."""
     saida = []
-    for g in _group(parcels):
+    for g in purchases(parcels):
         ancora, mes = g[0], open_month
         for p in g:  # a de maior número já em fatura
             if p.bill_due is not None:
