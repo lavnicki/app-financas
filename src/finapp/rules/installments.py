@@ -6,6 +6,8 @@
   vence no mês seguinte ao do fechamento. `bill_due` sempre prevalece sobre a estimativa.
 - `expected_due`: due date estimated from a known bill, passed on as `bill_due` while the purchase
   has no bill of its own (A-T35).
+- `spending_dates`: the day on which each installment counts on the screens, one per month from the
+  purchase on, whatever date the bank gives it (A-T38).
 - `purchase_key`: agrupa as parcelas de uma compra (sha256 truncado). A data estimada da 1ª parcela
   tem o dia limitado a 28, para que 31/01 e 28/02 da mesma compra caiam na mesma chave.
 - `project_future`: parcelas futuras projetadas por mês; não são gravadas (ADR-07). As compras de
@@ -23,8 +25,9 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from typing import Literal
+from uuid import UUID
 
-from finapp.rules.commitments import FECHA_ANTES
+from finapp.rules.commitments import FECHA_ANTES, Parcel, purchases
 
 CENTAVOS = Decimal("0.01")
 TAMANHO_CHAVE = 32
@@ -92,6 +95,17 @@ def expected_due(tx_date: date, ref_due: date, ref_close: date | None) -> date:
     while _soma_meses(ref_due, shift) - lag < tx_date:
         shift += 1
     return _soma_meses(ref_due, shift)
+
+
+def spending_dates(parcels: Iterable[Parcel]) -> dict[UUID, date]:
+    """One card's installments, by `Parcel.id`: the date of the purchase's first one in the list,
+    plus one month for each number after it."""
+    return {
+        p.id: _soma_meses(g[0].day, p.no - g[0].no)
+        for g in purchases(parcels)
+        for p in g
+        if p.id is not None
+    }
 
 
 def purchase_key(

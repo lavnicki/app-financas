@@ -11,15 +11,15 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 
-from finapp.db.repos import accounts, connections, transactions
+from finapp.db.repos import accounts, connections
 from finapp.rules import spending
 from finapp.rules.commitments import Commitment, NextBill, bill_amount
 from finapp.rules.networth import NetWorth, NetWorthItem, is_stale, net_worth
 from finapp.web import format as fmt
 from finapp.web import graficos
 from finapp.web.deps import db_session, templates
-from finapp.web.routes.installments import por_cartao, rotulos
-from finapp.web.routes.spending import to_spend
+from finapp.web.routes.installments import parcelas_por_dia, por_cartao, rotulos
+from finapp.web.routes.spending import do_mes
 
 router = APIRouter()
 LOAN_PREFIX = "loan:"  # conta sintética criada para um empréstimo sem conta (A-T13)
@@ -120,7 +120,7 @@ def inicio(request: Request, conn: Annotated[Any, Depends(db_session)]) -> HTMLR
             accounts.next_bill(conn, c.id, now.astimezone(fmt.FUSO).date()) if cartao else None
         )
     hoje = now.astimezone(fmt.FUSO).date()
-    dias = spending.by_day([to_spend(t) for t in transactions.list_by_date(conn, hoje)], hoje)
+    dias = spending.by_day([gasto for _, gasto in do_mes(conn, hoje, parcelas_por_dia(conn))], hoje)
     ctx = {
         "nw": nw,
         "stale": stale,

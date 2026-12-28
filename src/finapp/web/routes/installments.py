@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 
 from finapp.db.repos import accounts, transactions
+from finapp.db.repos.transactions import Transaction
 from finapp.rules.commitments import (
     Bill,
     Commitment,
@@ -22,6 +23,7 @@ from finapp.rules.commitments import (
     credits_since,
     next_bill,
 )
+from finapp.rules.installments import spending_dates
 from finapp.web import format as fmt
 from finapp.web import graficos
 from finapp.web.deps import db_session, templates
@@ -50,6 +52,32 @@ def rotulos(contas: list[accounts.AccountView]) -> dict[UUID, str]:
     return saida
 
 
+def _parcela(t: Transaction, vencimentos: dict[UUID, date]) -> Parcel:
+    return Parcel(
+        merchant=t.merchant_norm or t.description or "Sem descrição",
+        day=t.date,
+        amount=-t.amount,
+        no=t.installment_no or 1,
+        total=t.installment_total or 1,
+        bill_due=vencimentos.get(t.bill_id) if t.bill_id else None,
+        id=t.id,
+    )
+
+
+def parcelas_por_dia(conn: Any) -> list[tuple[Transaction, date]]:
+    """The installments of every card, also of one the bank stopped listing, each with the day on
+    which it counts in Gastos and Início (R9, A-T38)."""
+    por_conta = defaultdict(list)
+    for t in transactions.list_installments(conn):
+        por_conta[t.account_id].append(t)
+    saida = []
+    for id, txs in por_conta.items():
+        vencimentos = {b.id: b.due_date for b in accounts.list_bills(conn, id) if b.due_date}
+        dias = spending_dates(_parcela(t, vencimentos) for t in txs)
+        saida += [(t, dias[t.id]) for t in txs]
+    return saida
+
+
 def por_cartao(conn: Any, dia: date) -> dict[UUID, tuple[NextBill, list[Commitment]]]:
     """A próxima fatura e as compras a pagar de cada cartão que o banco ainda lista."""
     parcelas = defaultdict(list)
@@ -72,17 +100,8 @@ def por_cartao(conn: Any, dia: date) -> dict[UUID, tuple[NextBill, list[Commitme
     saida = {}
     for id, faturas in cartoes.items():
         proxima = next_bill(faturas.values(), creditos[id], dia)
-        lista = [
-            Parcel(
-                merchant=t.merchant_norm or t.description or "Sem descrição",
-                day=t.date,
-                amount=-t.amount,
-                no=t.installment_no or 1,
-                total=t.installment_total or 1,
-                bill_due=faturas[t.bill_id].due if t.bill_id in faturas else None,
-            )
-            for t in parcelas[id]
-        ]
+        vencimentos = {k: f.due for k, f in faturas.items()}
+        lista = [_parcela(t, vencimentos) for t in parcelas[id]]
         saida[id] = proxima, commitments(lista, proxima.month, proxima.open_month)
     return saida
 
