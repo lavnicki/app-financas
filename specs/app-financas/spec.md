@@ -214,7 +214,7 @@ As a user, I want to know what is stored and be able to delete everything.
 
 ### Data quality
 - **NF8 (uniqueness)**: zero duplicate transactions (R4). Each transaction has a stable identifier from the provider.
-- **NF9 (consistency)**: internal movements never enter spending/income (R8). The sum of a purchase's posted installments equals the purchase's total amount; the projection of the ones still to come (R12) may differ by cents.
+- **NF9 (consistency)**: internal movements never enter spending/income (R8). Once all the installments of a purchase are posted, their sum equals the purchase's total amount. While some are missing, only the posted amounts are exact: the projection of the rest (R12) may differ by cents.
 - **NF10 (reconciliation)**: for each closed card bill, the sum of the postings in the app equals the bill total reported by the provider; a divergence raises a warning.
 - **NF11 (completeness)**: every transaction has account, date, amount, description and category (even if it is "Outros").
 - **NF12 (traceability)**: the app keeps the original data received from the provider, separate from the user's corrections, so it can reprocess without losing edits.
