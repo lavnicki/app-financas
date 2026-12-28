@@ -1,4 +1,4 @@
-# fabrica: v0.2.2 (copied from templates/policy.toml of v0.2.0; no change in content up to v0.2.2)
+# fabrica: v0.2.3 (copied from templates/policy.toml of v0.2.0; no change in content up to v0.2.3)
 # Policy read by `fabrica merge-check` (FR12), always from the default branch.
 # Changes only by the owner's decision, in the same PR as `.fabrica/levels.md`.
 # Strict format: only these keys; `level` equals "Current level" in levels.md.

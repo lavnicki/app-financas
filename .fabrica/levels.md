@@ -1,4 +1,4 @@
-<!-- fabrica: v0.2.2 -->
+<!-- fabrica: v0.2.3 -->
 # Autonomy level of this product
 
 Current level: 2

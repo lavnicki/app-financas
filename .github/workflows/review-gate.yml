@@ -1,4 +1,4 @@
-# fabrica: v0.2.2 (copied from templates/review-gate.yml)
+# fabrica: v0.2.3 (copied from templates/review-gate.yml)
 # Gate G3 (cross review), only on the report: no `review` check
 # is created when the PR opens or on each push (FR12: `merge-check` requires all runs
 # on the commit to pass). The reviewer publishes the verdict as a PR review
@@ -17,7 +17,7 @@ jobs:
   review:
     runs-on: ubuntu-latest
     steps:
-      - uses: lavnicki/fabrica/actions/review-gate@v0.2.2
+      - uses: lavnicki/fabrica/actions/review-gate@v0.2.3
         with:
           repo: ${{ github.repository }}
           pr: ${{ github.event.pull_request.number }}

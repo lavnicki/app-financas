@@ -3,7 +3,7 @@
 > SDD Phase 4. **E1 (core) is detailed**; E2 and E3 are epics, to be detailed after the first closed month.
 > Each task must be executable by an agent **without access to the conversation** that produced the specs. Before any task, read `AGENTS.md` and the sections of `spec.md`/`design.md` it cites.
 > Prerequisite: the factory's **F-T10** (thin layer in the repository) finished.
-> **Status on 2026-12-28:** the tasks marked `[x]` are merged. Open: A-T35, A-T36, A-T8 (`finapp dump-shape` exists; the owner still has to run it with the real account), A-T26 and, from A-T25, only the validation of the backup restore (#258). The next step is in `HANDOFF.md`.
+> **Status on 2026-12-28:** the tasks marked `[x]` are merged. Open: A-T8 (`finapp dump-shape` exists; the owner still has to run it with the real account), A-T26 and, from A-T25, only the validation of the backup restore (#258). The next step is in `HANDOFF.md`.
 > Tiers: `light`, `standard`, `strong` (main session), `human` (owner + main session; the factory's exception FF2-7).
 > Conventions: package `finapp` in `src/finapp/`; Python 3.12; money in `decimal.Decimal` (never `float`); dates as `datetime.date`; tests in `tests/` mirroring `src/`. A test file name is unique in the whole repository (the test folders have no `__init__.py`). A test that needs Postgres goes in `tests/db/` (it uses the disposable database fixtures and runs in CI's `db` job); the unit tests go in the mirror folder.
 
@@ -612,7 +612,7 @@ A-T4 → A-T30;  A-T13d + A-T15b + A-T16 + A-T30 → A-T29
 
 ## Follow-ups after going live (2026-12-28)
 
-- [ ] **A-T35 Competence month of a card purchase without a bill (#293)** — covers [R9, M2, NF10, ADR-07] — tier: strong — (depends on A-T13d, A-T34a)
+- [x] **A-T35 Competence month of a card purchase without a bill (#293)** — covers [R9, M2, NF10, ADR-07] — tier: strong — (depends on A-T13d, A-T34a)
   - Reason: `derive.py` treats a purchase without a bill as a checking account's, so it falls in its own month and the report adds it to the bill due in that month. Pluggy's API now has `billClosingDate` in the bill, which the mapping still ignores.
   - files: edit `src/finapp/rules/installments.py`, `src/finapp/sync/derive.py`, `src/finapp/sync/runner.py`, `src/finapp/db/repos/transactions.py`, `src/finapp/providers/pluggy_mapping.py`, `tests/rules/test_installments.py`, `tests/providers/test_pluggy_contract.py`, `tests/fixtures/pluggy/bills.json` and the sync tests whose expectation was the old month; create `tests/db/test_sync_unbilled.py`
   - inputs/outputs:
@@ -621,8 +621,8 @@ A-T4 → A-T30;  A-T13d + A-T15b + A-T16 + A-T30 → A-T29
     - After writing the account's bills and before `flush`, the run redoes the active transactions without a bill (or in a bill without `due_date`) whose estimate differs from the stored month, by the same path as a bill whose dates changed; so the category follows A-T13b's rule and `user` and `installment` sources never change.
   - do not touch: the screens; `purchase_key`; `rules/commitments.py` (only its `FECHA_ANTES` is reused)
   - done when: pure cases: before, on and after the closing day, year change, closing in the month before the due date and in the same month, reference older or newer than the purchase, due day 31 in a short month, without a closing date and with one after the due date; with Postgres: a purchase without a bill gets the estimated month in its first run, also when the bill arrives in that same run; one already stored outside the window is corrected by the next run, both without a bill and linked to a reserved bill without `due_date` next to another bill of the card that has one; the arrival of the real bill beats the estimate; a card without bills keeps the month of `date`; a checking account does not change; a second identical run changes nothing; a `user` category survives; a purchase that is already in the open bill stays out of the current month's report — test: `python scripts/check.py` with Postgres
-- [ ] **A-T36 Minor findings of the bootstrap and the screens (#282)** — covers [R5, R13, R14, NF22] — tier: standard — [parallel with A-T35]
-  - files: edit `.github/workflows/ci.yml`, `src/finapp/cli.py`, `src/finapp/providers/shape.py`, `src/finapp/rules/spending.py`, `src/finapp/db/repos/transactions.py` (only docstrings), `src/finapp/sync/seed.py`, `src/finapp/web/routes/spending.py`, `src/finapp/web/templates/spending.html`, `src/finapp/web/templates/home.html`, `src/finapp/web/templates/connections.html`, `tests/test_smoke.py`, `tests/providers/test_shape.py`, `tests/web/test_health.py`, `tests/web/test_connections.py`, `tests/web/test_spending_page.py`, `tests/web/test_home.py`
+- [x] **A-T36 Minor findings of the bootstrap and the screens (#282)** — covers [R5, R13, R14, NF22] — tier: standard — [parallel with A-T35]
+  - files: edit `.github/workflows/ci.yml`, `src/finapp/cli.py`, `src/finapp/providers/shape.py`, `src/finapp/rules/spending.py`, `src/finapp/db/repos/transactions.py` (only docstrings), `src/finapp/sync/seed.py`, `src/finapp/web/routes/spending.py`, `src/finapp/web/templates/spending.html`, `src/finapp/web/templates/home.html`, `src/finapp/web/templates/connections.html`, `tests/test_smoke.py`, `tests/providers/test_shape.py`, `tests/db/test_sync_new_defaults.py`, `tests/web/test_health.py`, `tests/web/test_connections.py`, `tests/web/test_spending_page.py`, `tests/web/test_home.py`
   - inputs/outputs:
     - CI: the `db` job also runs `tests/web`, whose integration tests were skipped.
     - Gastos: each series of the chart shows its own last day ("até o dia 28" for February seen on March 31); `comparar` has `min="1900-01"` and `max="2099-12"`.
