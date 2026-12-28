@@ -28,8 +28,8 @@ Today there is no control over personal finances: only the card bill and the sta
 
 | Stage | Contents | Users | Requirements |
 |---|---|---|---|
-| **E1 — Core** | Connection and sync, transactions, categorization with learning, internal movements, installments, consolidated view | Owner only | R1–R9, R13, R14, R22 |
-| **E2 — Planning** | Budget by category, e-mail alerts, views of the future | Owner only | R10–R12, R15–R17 |
+| **E1 — Core** | Connection and sync, transactions, categorization with learning, internal movements, installments, consolidated view | Owner only | R1–R9, R12–R14, R22 |
+| **E2 — Planning** | Budget by category, e-mail alerts, views of the future | Owner only | R10, R11, R15–R17 |
 | **E3 — Users** | User accounts for the fiancée and others (5–10), "household" group, privacy/LGPD | 5–10 | R18–R21 |
 
 **Status on 2026-12-24:** E1 is live, with R12 brought forward from E2; measuring M1 and M2 over a full month is still missing (A-T26).
@@ -214,7 +214,7 @@ As a user, I want to know what is stored and be able to delete everything.
 
 ### Data quality
 - **NF8 (uniqueness)**: zero duplicate transactions (R4). Each transaction has a stable identifier from the provider.
-- **NF9 (consistency)**: internal movements never enter spending/income (R8). The sum of a purchase's installments equals the purchase's total amount.
+- **NF9 (consistency)**: internal movements never enter spending/income (R8). Once all the installments of a purchase are posted, their sum equals the purchase's total amount. While some are missing, only the posted amounts are exact: the projection of the rest (R12) may differ by cents.
 - **NF10 (reconciliation)**: for each closed card bill, the sum of the postings in the app equals the bill total reported by the provider; a divergence raises a warning.
 - **NF11 (completeness)**: every transaction has account, date, amount, description and category (even if it is "Outros").
 - **NF12 (traceability)**: the app keeps the original data received from the provider, separate from the user's corrections, so it can reprocess without losing edits.

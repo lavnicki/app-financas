@@ -34,6 +34,7 @@
 | `db/migrations/*.sql` | Versioned schema in plain, numbered SQL, with RLS on every table | NF17 |
 | `providers/base.py` | `DataProvider` interface (Protocol) and neutral Pydantic models (`ProviderAccount`, `ProviderTransaction`, `ProviderBill`, `ProviderLoan`) | NF1 |
 | `providers/pluggy.py` | **Only** module that talks to Pluggy (httpx). Converts Pluggy JSON → neutral models | R1–R4, NF1 |
+| `providers/shape.py` | Shape of the provider's data, without values (A-T8) | RK2 |
 | `providers/fake.py` | Fictitious provider with JSON fixtures (`tests/fixtures/pluggy/`). Used in tests and in local mode | G2, NF18 |
 | `sync/runner.py` | Orchestrates a run: users → connections → fetch → write raw → normalize → rules → alerts | R2–R5, NF6 |
 | `sync/accounts.py`, `derive.py`, `internal.py`, `purchases.py`, `seed.py` | Steps of the run: bills and loans; derived fields and category; internal movements; installment purchases; default categories | R2, R4, R6–R9, R14 |

@@ -3,7 +3,7 @@
 > SDD Phase 4. **E1 (core) is detailed**; E2 and E3 are epics, to be detailed after the first closed month.
 > Each task must be executable by an agent **without access to the conversation** that produced the specs. Before any task, read `AGENTS.md` and the sections of `spec.md`/`design.md` it cites.
 > Prerequisite: the factory's **F-T10** (thin layer in the repository) finished.
-> **Status on 2026-12-24:** the tasks marked `[x]` are merged. Open: A-T8 (`finapp dump-shape` exists; the owner still has to run it with the real account), A-T26 and, from A-T25, only the validation of the backup restore (#258). The next step is in `HANDOFF.md`.
+> **Status on 2026-12-28:** the tasks marked `[x]` are merged. Open: A-T35, A-T36, A-T8 (`finapp dump-shape` exists; the owner still has to run it with the real account), A-T26 and, from A-T25, only the validation of the backup restore (#258). The next step is in `HANDOFF.md`.
 > Tiers: `light`, `standard`, `strong` (main session), `human` (owner + main session; the factory's exception FF2-7).
 > Conventions: package `finapp` in `src/finapp/`; Python 3.12; money in `decimal.Decimal` (never `float`); dates as `datetime.date`; tests in `tests/` mirroring `src/`. A test file name is unique in the whole repository (the test folders have no `__init__.py`). A test that needs Postgres goes in `tests/db/` (it uses the disposable database fixtures and runs in CI's `db` job); the unit tests go in the mirror folder.
 
@@ -610,6 +610,30 @@ A-T4 → A-T30;  A-T13d + A-T15b + A-T16 + A-T30 → A-T29
   - decision: a negative checking account and a card credit balance enter "Tenho nas contas" with their sign
   - done when: with an account of 5,000, a card of 14,000 and a listed bill of 3,200, it shows 1,800 highlighted, 10,800 in the following bills and −9,000 of net balance; without a listed bill, or with one without a total, the estimate deducts the installments after the next one and appears as estimated; a bill paid before the due date (credit on the card) is not deducted again, and the next one becomes the following bill, with its amount if already listed; a pending or future-dated payment deducts nothing, and deducts once when posted; a partial payment deducts only what remains; with two consecutive bills of the same amount, the late payment of the first does not settle the second; with the first without a total and the second listed, a credit equal to the second's total settles neither, and the next is the first, estimated; only the debit in the checking account does not settle the bill, also with two cards with equal bills; installments above the debt do not zero the bill; a credit balance of 100 without other accounts gives 100 left and a net balance of 100 and nothing in the following bills; two cards; a card without `balance` leaves the total partial; in all cases left − following − loans = net balance — test: `python scripts/check.py`
 
+## Follow-ups after going live (2026-12-28)
+
+- [ ] **A-T35 Competence month of a card purchase without a bill (#293)** — covers [R9, M2, NF10, ADR-07] — tier: strong — (depends on A-T13d, A-T34a)
+  - Reason: `derive.py` treats a purchase without a bill as a checking account's, so it falls in its own month and the report adds it to the bill due in that month. Pluggy's API now has `billClosingDate` in the bill, which the mapping still ignores.
+  - files: edit `src/finapp/rules/installments.py`, `src/finapp/sync/derive.py`, `src/finapp/sync/runner.py`, `src/finapp/db/repos/transactions.py`, `src/finapp/providers/pluggy_mapping.py`, `tests/rules/test_installments.py`, `tests/providers/test_pluggy_contract.py`, `tests/fixtures/pluggy/bills.json` and the sync tests whose expectation was the old month; create `tests/db/test_sync_unbilled.py`
+  - inputs/outputs:
+    - `expected_due(tx_date, ref_due, ref_close) -> date` in `rules/installments.py` (pure), with the rule in `design.md`, "Installments and competence month". `competence_month` does not change: it receives the estimate as `bill_due`.
+    - `to_bill` fills `close_date` from `billClosingDate`, when present.
+    - After writing the account's bills and before `flush`, the run redoes the active transactions without a bill (or in a bill without `due_date`) whose estimate differs from the stored month, by the same path as a bill whose dates changed; so the category follows A-T13b's rule and `user` and `installment` sources never change.
+  - do not touch: the screens; `purchase_key`; `rules/commitments.py` (only its `FECHA_ANTES` is reused)
+  - done when: pure cases: before, on and after the closing day, year change, closing in the month before the due date and in the same month, reference older or newer than the purchase, due day 31 in a short month, without a closing date and with one after the due date; with Postgres: a purchase without a bill gets the estimated month in its first run, also when the bill arrives in that same run; one already stored outside the window is corrected by the next run, both without a bill and linked to a reserved bill without `due_date` next to another bill of the card that has one; the arrival of the real bill beats the estimate; a card without bills keeps the month of `date`; a checking account does not change; a second identical run changes nothing; a `user` category survives; a purchase that is already in the open bill stays out of the current month's report — test: `python scripts/check.py` with Postgres
+- [ ] **A-T36 Minor findings of the bootstrap and the screens (#282)** — covers [R5, R13, R14, NF22] — tier: standard — [parallel with A-T35]
+  - files: edit `.github/workflows/ci.yml`, `src/finapp/cli.py`, `src/finapp/providers/shape.py`, `src/finapp/rules/spending.py`, `src/finapp/db/repos/transactions.py` (only docstrings), `src/finapp/sync/seed.py`, `src/finapp/web/routes/spending.py`, `src/finapp/web/templates/spending.html`, `src/finapp/web/templates/home.html`, `src/finapp/web/templates/connections.html`, `tests/test_smoke.py`, `tests/providers/test_shape.py`, `tests/web/test_health.py`, `tests/web/test_connections.py`, `tests/web/test_spending_page.py`, `tests/web/test_home.py`
+  - inputs/outputs:
+    - CI: the `db` job also runs `tests/web`, whose integration tests were skipped.
+    - Gastos: each series of the chart shows its own last day ("até o dia 28" for February seen on March 31); `comparar` has `min="1900-01"` and `max="2099-12"`.
+    - Início: the second block of the summary does not appear when it would be empty; the out-of-date warning names the net balance only when it is on the screen.
+    - Conexões: the bank's name in the map is cut at 12 characters.
+    - `dump-shape`: on an error, it says which reading failed, by its fixed name, never an id or URL.
+    - `seed.move_from_outros` resolves only the default categories, without reading the user's rules and map.
+    - Tests: no route ends in `z`, included routers too; width and height of the Pluggy window; `dump-shape` without `FINAPP_DB_URL` and with the five files not empty.
+  - do not touch: business rules
+  - done when: each behavior above has a test that fails on the previous code, except the docstrings and the CI job — test: `python scripts/check.py` with Postgres
+
 ## Epics E2 and E3 (to be detailed after E1 is accepted)
 
 - [ ] **E2-1 Budget by category** — [R10] — migration `budgets`, `rules/budget.py`, Orçamento screen
@@ -625,8 +649,8 @@ A-T4 → A-T30;  A-T13d + A-T15b + A-T16 + A-T30 → A-T29
 
 ## Count by tier (E1)
 - light: 3 (A-T1, A-T22, A-T31)
-- standard: 30 (A-T5, A-T6, A-T7b, A-T7c, A-T9, A-T12, A-T13q, A-T14, A-T16, A-T17, A-T18, A-T19, A-T20a, A-T20b, A-T21a, A-T21b, A-T24, A-T27a, A-T27b, A-T29, A-T32a, A-T32b, A-T32c, A-T32d, A-T32e, A-T32f, A-T33, A-T34a, A-T34b, A-T34c)
-- strong: 34 (A-T0, A-T2a, A-T2b, A-T2c, A-T2d, A-T3a, A-T3b, A-T3b2, A-T3c, A-T3d, A-T3e, A-T3e2, A-T3f, A-T3g, A-T3g2, A-T4, A-T10, A-T11, A-T13a, A-T13a1, A-T13a2, A-T13b, A-T13b2, A-T13i, A-T13c, A-T13c2, A-T13d, A-T15a, A-T15b, A-T23a, A-T23b, A-T23c, A-T28c, A-T30)
+- standard: 31 (A-T5, A-T6, A-T7b, A-T7c, A-T9, A-T12, A-T13q, A-T14, A-T16, A-T17, A-T18, A-T19, A-T20a, A-T20b, A-T21a, A-T21b, A-T24, A-T27a, A-T27b, A-T29, A-T32a, A-T32b, A-T32c, A-T32d, A-T32e, A-T32f, A-T33, A-T34a, A-T34b, A-T34c, A-T36)
+- strong: 35 (A-T0, A-T2a, A-T2b, A-T2c, A-T2d, A-T3a, A-T3b, A-T3b2, A-T3c, A-T3d, A-T3e, A-T3e2, A-T3f, A-T3g, A-T3g2, A-T4, A-T10, A-T11, A-T13a, A-T13a1, A-T13a2, A-T13b, A-T13b2, A-T13i, A-T13c, A-T13c2, A-T13d, A-T15a, A-T15b, A-T23a, A-T23b, A-T23c, A-T28c, A-T30, A-T35)
 - human: 3 (A-T8 execution, A-T25, A-T26)
 
 > Note: A-T8 has a `standard` code part (function `shape`) and its execution is `human`.

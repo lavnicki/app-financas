@@ -119,8 +119,18 @@ never in the production one.
 
 R$ 6/month, about US$ 1 (the billing account is in BRL; the budget uses the account's currency), e-mail at 50/90/100% and at the 100% forecast. It lives in the billing account,
 outside the roles of `tf-apply`. **Default:** `TF_BILLING_ACCOUNT_ID` empty and the owner creates it once with
-`gcloud billing budgets create --billing-project=<project>` (same thresholds, `--filter-projects=projects/<project>`). **Through
-Terraform:** `roles/billing.costsManager` (`tf-apply`) and `roles/billing.viewer` (`tf-plan`) on the account.
+the command below. **Through Terraform:** `roles/billing.costsManager` (`tf-apply`) and `roles/billing.viewer` (`tf-plan`) on the account.
+
+`<project>` is the id of the project that pays for the API call; the filter takes the project's number
+(`gcloud projects describe <project> --format='value(projectNumber)'`), as in `budget.tf`.
+
+```
+gcloud billing budgets create --billing-project=<project> \
+  --billing-account=<billing-account-id> --display-name=finapp --budget-amount=6BRL \
+  --filter-projects=projects/<project-number> \
+  --threshold-rule=percent=0.5 --threshold-rule=percent=0.9 --threshold-rule=percent=1.0 \
+  --threshold-rule=percent=1.0,basis=forecasted-spend
+```
 
 ## Local check (no credentials)
 
