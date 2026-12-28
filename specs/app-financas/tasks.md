@@ -657,7 +657,7 @@ A-T4 → A-T30;  A-T13d + A-T15b + A-T16 + A-T30 → A-T29
   - why: the API returns "Loans and financing" and "Accomodation", and the map has "Loans and Financing" and "Accommodation"; both fell in `Outros`
   - files: edit `config/provider_category_map.yaml`, `src/finapp/rules/categorize.py`, `src/finapp/sync/seed.py`, `src/finapp/db/repos/transactions.py`, `tests/rules/test_categorize.py`, `tests/db/test_sync_new_defaults.py`
   - inputs/outputs:
-    - `decide`: the provider category matches the user's map and the global one ignoring case; the exact text comes first
+    - `decide`: the provider category matches the user's map and the global one ignoring case, in this order: the user's map (exact text, then any case), the global map (exact text, then any case). Two rows of the user's map that differ only in case: the first one listed (accepted)
     - map: one more line, `Accomodation: viagem`
     - `transactions.move_mapped`: also ignores case, also when it looks for the category in the user's map; it receives the sources it moves. `seed.move_from_outros` moves, as today, source `map` to the four categories of A-T33 and, now, source `default` to any category of the map except the fallback; the source becomes `map`
   - do not touch: the detection of internal movements, the user's rules
