@@ -11,6 +11,7 @@ import pytest
 from finapp.rules.installments import (
     InstallmentRef,
     competence_month,
+    expected_due,
     project_future,
     purchase_key,
 )
@@ -248,3 +249,27 @@ def test_project_future_desempata_pela_maior_competencia_de_n() -> None:
             date(2026, 4, 1): Decimal("0"),
             date(2026, 5, 1): Decimal("-200"),
         }
+
+
+NOV10, NOV3 = date(2026, 11, 10), date(2026, 11, 3)
+
+
+@pytest.mark.parametrize(
+    ("tx_date", "due", "close", "expected"),
+    [
+        (date(2026, 11, 2), NOV10, NOV3, NOV10),
+        (NOV3, NOV10, NOV3, NOV10),  # on the closing day: the bill that closes
+        (date(2026, 11, 4), NOV10, NOV3, date(2026, 12, 10)),
+        (date(2026, 12, 4), NOV10, NOV3, date(2027, 1, 10)),  # year change
+        (date(2026, 9, 20), NOV10, NOV3, date(2026, 10, 10)),  # reference newer than the purchase
+        (date(2027, 3, 20), NOV10, NOV3, date(2027, 4, 10)),  # reference much older
+        (date(2026, 10, 25), date(2026, 11, 5), date(2026, 10, 25), date(2026, 11, 5)),
+        (date(2026, 10, 26), date(2026, 11, 5), date(2026, 10, 25), date(2026, 12, 5)),
+        (date(2027, 2, 10), date(2027, 1, 31), date(2027, 1, 21), date(2027, 2, 28)),
+        (date(2026, 11, 15), date(2026, 11, 25), None, date(2026, 11, 25)),  # 10 days before
+        (date(2026, 11, 16), date(2026, 11, 25), None, date(2026, 12, 25)),
+        (date(2026, 11, 16), date(2026, 11, 25), date(2026, 11, 26), date(2026, 12, 25)),
+    ],
+)
+def test_expected_due(tx_date: date, due: date, close: date | None, expected: date) -> None:
+    assert expected_due(tx_date, due, close) == expected

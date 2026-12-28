@@ -4,6 +4,8 @@
   transação. Sem a fatura, o cartão é estimado pelo dia de fechamento (decisão registrada na issue
   da A-T10): fecha no mês da compra se o dia da compra for <= `card_close_day`, senão no seguinte, e
   vence no mês seguinte ao do fechamento. `bill_due` sempre prevalece sobre a estimativa.
+- `expected_due`: due date estimated from a known bill, passed on as `bill_due` while the purchase
+  has no bill of its own (A-T35).
 - `purchase_key`: agrupa as parcelas de uma compra (sha256 truncado). A data estimada da 1ª parcela
   tem o dia limitado a 28, para que 31/01 e 28/02 da mesma compra caiam na mesma chave.
 - `project_future`: parcelas futuras projetadas por mês; não são gravadas (ADR-07). As compras de
@@ -21,6 +23,8 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from typing import Literal
+
+from finapp.rules.commitments import FECHA_ANTES
 
 CENTAVOS = Decimal("0.01")
 TAMANHO_CHAVE = 32
@@ -77,6 +81,17 @@ def competence_month(
     if tx_date.day > fechamento_no_mes:
         mes_fechamento = _soma_meses(mes_fechamento, 1)
     return _soma_meses(mes_fechamento, 1)
+
+
+def expected_due(tx_date: date, ref_due: date, ref_close: date | None) -> date:
+    """Due date of the bill that will charge the purchase: the reference bill's, shifted by whole
+    months to the first one that closes on or after `tx_date`."""
+    lag = FECHA_ANTES if ref_close is None or ref_close > ref_due else ref_due - ref_close
+    # Due the month before the purchase is always too early: from there, the first in time.
+    shift = (tx_date.year - ref_due.year) * 12 + tx_date.month - ref_due.month - 1
+    while _soma_meses(ref_due, shift) - lag < tx_date:
+        shift += 1
+    return _soma_meses(ref_due, shift)
 
 
 def purchase_key(

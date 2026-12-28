@@ -95,11 +95,13 @@ def to_transaction(raw: Json) -> ProviderTransaction:
 
 
 def to_bill(raw: Json, account_id: str) -> ProviderBill:
-    """A fatura da Pluggy não traz a conta (vem da consulta) nem a data de fechamento."""
+    """Pluggy's bill does not carry the account (it comes from the query); the closing date is
+    optional."""
+    fechamento = raw.get("billClosingDate")
     return ProviderBill(
         id=raw["id"],
         account_id=account_id,
-        close_date=None,
+        close_date=_data(fechamento) if fechamento else None,
         due_date=_data(raw["dueDate"]),
         total=Decimal(str(raw["totalAmount"])),
         raw=raw,

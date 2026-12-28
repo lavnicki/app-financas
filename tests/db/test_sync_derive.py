@@ -179,7 +179,7 @@ def test_janeiro_correcao_antes_ou_depois_da_efetivacao(
     p = Prov()
     p.bill("fev", dt.date(2025, 2, 10))
     p.tx("ref", dt.date(2025, 1, 5), desc=REST)
-    p.tx("dez", dt.date(2024, 12, 20), desc=REST)  # mês anterior
+    p.tx("dez", dt.date(2024, 11, 20), desc=REST)  # in the previous month's bill
     p.tx("inst", dt.date(2025, 1, 6), desc=REST, status="pending", bill="fev")
     p.tx("p", dt.date(2025, 1, 8), status="pending", bill="fev")
     p.tx("q", dt.date(2025, 1, 9), status="pending")  # do mês, descrição genérica
@@ -198,7 +198,7 @@ def test_janeiro_correcao_antes_ou_depois_da_efetivacao(
     for d in (hoje, dt.date(2025, 2, 3)):
         _sync(p, d)
         assert _cat(adm, "p") == (pid, "Restaurante", "rule", dt.date(2025, 2, 1))
-        assert _cat(adm, "q") == (qid, "Restaurante", "rule", dt.date(2025, 1, 1))
+        assert _cat(adm, "q") == (qid, "Restaurante", "rule", dt.date(2025, 2, 1))
         assert _cat(adm, "dez")[1:3] == ("Outros", "default")
         assert _cat(adm, "inst")[1:3] == ("Lazer", "installment")
 
