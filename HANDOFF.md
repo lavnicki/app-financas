@@ -16,7 +16,7 @@ Updated on 2026-12-28. The next session (human or agent) reads this file first.
 | 1 | Check on screen the new categories ("Outros" keeps what has no user rule and no mapping, plus what was chosen by hand), the Parcelas tab and what is left after the card bill | Owner | A-T33, A-T34 |
 | 2 | A-T8: the owner runs `finapp dump-shape --item <id>` on their own machine and exports only the structure of the real account, to check time zone, category list, installments and loan | Owner, then main session | A-T8, #96, #98, Q2 in `spec.md` |
 | 3 | Validate the backup restore in a disposable Supabase project | Owner + main session | #258, `docs/backup.md` |
-| 4 | Approve the pending `deploy` (A-T35, A-T36) and check `/relatorio`: the current month no longer includes purchases still without a bill | Owner | Actions, `prod` environment |
+| 4 | Approve the pending `deploy` (A-T35, A-T36) and check `/relatorio`: a purchase without a bill now counts in the month of the bill expected to charge it, so one already in the open bill, due next month, is no longer in the current month | Owner | Actions, `prod` environment |
 | 5 | A-T26: use the app for a full month and record M1, M2 and NF7, only as percentages and differences | Owner | `tasks.md` |
 
 E2 (budget, alerts, recurring, forecast) is only detailed after E1 is accepted.
