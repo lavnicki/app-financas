@@ -60,6 +60,7 @@ def _curva(conn: Any, month: date, antes: date) -> dict[str, Any] | None:
     linha_agora, linha_antes = graficos.curvas(agora[:ate], passado[:ate])
     return {
         "ate": ate,
+        "ate_antes": len(passado[:ate]),  # the previous month may be shorter
         "agora": linha_agora,
         "antes": linha_antes,
         "soma_agora": sum(agora[:ate], Decimal(0)),

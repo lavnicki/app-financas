@@ -74,6 +74,11 @@ def test_css_do_modal_so_em_conexoes_e_casa_com_o_bundle(client: TestClient) -> 
     assert sufixos >= {"modal", "modal-overlay", "container", "prerender-frame", "visible"}
     for nome in sufixos:
         assert f"}}_{nome}" in bundle or f"containerCssClassName('{nome}')" in bundle, nome
+    janela, celular = re.findall(r'\[id\$="_modal"\] \{([^}]*)\}', css.text)
+    assert "width: 400px" in janela
+    assert "height: 600px" in janela
+    assert "@media (max-width: 500px)" in css.text.split(celular)[0]
+    assert "width: 100%; height: 100%" in celular
 
 
 def test_csp_com_nonce_novo_e_sem_inseguros(client: TestClient) -> None:
@@ -157,3 +162,14 @@ def test_mapa_marca_a_conexao_com_falha_e_a_lista_diz_em_texto(
     assert "detalhe interno" not in html
     assert "<Verde>" not in html
     assert "<table" not in html
+
+
+def test_nome_longo_e_cortado_so_no_mapa(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(repo, "list_connections", lambda conn: [_conexao("W" * 15)])
+    html = client.get("/conexoes").text
+    mapa = html.split('class="mapa"')[1].split("</svg>")[0]
+    assert "W" * 11 + "…" in mapa
+    assert "W" * 12 not in mapa
+    assert f"<h3>{'W' * 15}</h3>" in html

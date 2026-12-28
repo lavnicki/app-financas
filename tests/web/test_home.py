@@ -240,6 +240,19 @@ def test_sem_divida_em_cartao_o_destaque_e_o_que_tenho(mundo: Mundo) -> None:
     assert ">-R$ 400,00</dd>" in _resumo(mundo)
 
 
+def test_bloco_vazio_some_e_o_aviso_so_cita_o_que_esta_na_tela(mundo: Mundo) -> None:
+    mundo.conta("cc", "checking", "Corrente", "100.00")
+    mundo.conexao("Banco Ruim", erro=True)
+    mundo.ver("o total inclui dado desatualizado", nao=("saldo líquido inclui",))
+    a = mundo.conta("cartao", "credit_card", "Cartão", "100.00")
+    bill = (date(2026, 12, 28), date(2027, 1, 10), D("100.00"))
+    mundo.db(lambda c: accounts.upsert_bill(c, a, "f1", *bill))
+    # The bill takes everything: nothing for later and a net balance of zero.
+    mundo.ver("Sobra depois da fatura", "o total inclui", nao=("resumo depois",))
+    mundo.conta("cc", "checking", "Corrente", "150.00")
+    mundo.ver("resumo depois", "o saldo líquido inclui dado desatualizado")
+
+
 def test_sobra_menos_o_resto_e_sempre_o_saldo_liquido(mundo: Mundo) -> None:
     mundo.conta("cc", "checking", "Corrente", "-50.00")
     mundo.emprestimo(mundo.conta("fin", "loan", "Casa", None), "L1", "400.00")
