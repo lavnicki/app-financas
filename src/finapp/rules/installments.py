@@ -8,7 +8,8 @@
   has no bill of its own (A-T35).
 - `spending_dates`: the day on which each installment counts on the screens, one per month from the
   purchase on, whatever date the bank gives it (A-T38).
-- `purchase_key`: agrupa as parcelas de uma compra (sha256 truncado). A data estimada da 1ª parcela
+- `purchase_key`: agrupa as parcelas de uma compra (sha256 truncado). The run gives all of a
+  purchase the key of its lowest-numbered installment (A-T39). A data estimada da 1ª parcela
   tem o dia limitado a 28, para que 31/01 e 28/02 da mesma compra caiam na mesma chave.
 - `project_future`: parcelas futuras projetadas por mês; não são gravadas (ADR-07). As compras de
   uma chave têm o mesmo calendário; uma chave com parcelas de mesmo número é ambígua (várias

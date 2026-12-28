@@ -241,6 +241,16 @@ def list_installments(conn: Connection[Any]) -> list[Transaction]:
         ).fetchall()
 
 
+def list_reversed_installments(conn: Connection[Any], account_id: UUID) -> list[Transaction]:
+    """The account's reversed installments that still have a purchase key (A-T39)."""
+    with conn.cursor(row_factory=class_row(Transaction)) as cur:
+        return cur.execute(
+            "select * from transactions where account_id = %s and removed_at is not null"
+            " and purchase_key is not null order by date, id",
+            (account_id,),
+        ).fetchall()
+
+
 def list_by_purchase_key(conn: Connection[Any], key: str) -> list[Transaction]:
     with conn.cursor(row_factory=class_row(Transaction)) as cur:
         return cur.execute(

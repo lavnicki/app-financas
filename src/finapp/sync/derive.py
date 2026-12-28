@@ -7,10 +7,11 @@ from datetime import date
 from typing import Any
 from uuid import UUID
 
-from finapp.db.repos import transactions
+from finapp.db.repos import accounts, transactions
 from finapp.db.repos.accounts import Bill
 from finapp.db.repos.transactions import Transaction
 from finapp.rules.categorize import PROTECTED, CategoryState, decide
+from finapp.rules.commitments import Parcel, purchases
 from finapp.rules.installments import competence_month, expected_due, purchase_key
 from finapp.sync import seed
 from finapp.sync.purchases import Purchases
@@ -82,6 +83,42 @@ class Deriver:
             if tx.competence_month != due.replace(day=1):
                 self.compras.note(tx.id, tx)
                 self.transaction(tx.id, due, updated=False)
+
+    def group(self, account_id: UUID) -> None:
+        """Card, after its bills: every active installment, in the window or not, gets the key
+        of its purchase's lowest-numbered one (A-T39); the category is reconciled in `flush`.
+        A reversed one leaves: pending (the bank posted it with another id), without a key; posted,
+        with its own."""
+        due = {b.id: b.due_date for b in accounts.list_bills(self.conn, account_id)}
+        txs = {
+            t.id: t
+            for t in transactions.list_installments(self.conn)
+            if t.account_id == account_id and t.purchase_key is not None
+        }
+        for g in purchases(
+            Parcel(
+                merchant=t.merchant_norm or "",
+                day=t.date,
+                amount=-t.amount,
+                no=t.installment_no or 1,
+                total=t.installment_total or 1,
+                bill_due=due.get(t.bill_id) if t.bill_id else None,
+                id=t.id,
+            )
+            for t in txs.values()
+        ):
+            membros = [txs[p.id] for p in g if p.id is not None]
+            chave = _key(membros[0], membros[0].merchant_norm)
+            for tx in membros:
+                self._rekey(tx, chave)
+        for tx in transactions.list_reversed_installments(self.conn, account_id):
+            self._rekey(tx, None if tx.status == "pending" else _key(tx, tx.merchant_norm))
+
+    def _rekey(self, tx: Transaction, chave: str | None) -> None:
+        if tx.purchase_key != chave:
+            self.compras.note(tx.id, tx)
+            args = (tx.merchant_norm, tx.competence_month, chave)
+            transactions.set_derived(self.conn, tx.id, *args)
 
     def _decide(self, tx: Transaction) -> None:
         try:
