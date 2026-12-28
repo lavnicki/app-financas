@@ -1,6 +1,6 @@
 # Pluggy category (text of `transaction.category`) → key in default_categories.yaml.
 # Source: category tree of the public guide "Transaction Categorization" (docs.pluggy.ai).
-# Without an equivalent → outros.
+# Without an equivalent → outros. Upper and lower case do not matter (A-T40).
 
 # Income
 Income: outras_receitas
@@ -105,6 +105,7 @@ Food delivery: delivery
 Travel: viagem
 Airport and airlines: viagem
 Accommodation: viagem
+Accomodation: viagem  # as the API writes it (A-T40)
 Mileage programs: viagem
 Bus tickets: viagem
 

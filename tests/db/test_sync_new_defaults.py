@@ -112,7 +112,7 @@ def test_ja_importadas_mudam_com_a_conexao_pulada(adm: psycopg.Connection) -> No
     assert _estado(adm, "i1") == ESPERADO  # mês fechado e conexão pulada
 
 
-@pytest.mark.parametrize("origem", ["user", "rule", "installment", "default"])
+@pytest.mark.parametrize("origem", ["user", "rule", "installment"])
 def test_outras_origens_nao_mudam(adm: psycopg.Connection, origem: str) -> None:
     _usuario(adm, "i1")
     _rodada()
@@ -120,6 +120,33 @@ def test_outras_origens_nao_mudam(adm: psycopg.Connection, origem: str) -> None:
     adm.execute("update transactions set category_source = %s", (origem,))
     _rodada()
     assert {e[:2] for e in _estado(adm, "i1").values()} == {("Outros", origem)}
+
+
+def test_sem_mapa_antes_muda_quando_o_mapa_passa_a_cobrir(adm: psycopg.Connection) -> None:
+    """A-T40: the bank writes the category in another case, or in a way the map did not have."""
+    a, _ = _usuario(adm, "i1"), _usuario(adm, "i2")
+    _rodada()
+    sql = "update transactions set provider_category = %s where description = %s"
+    escritas = {"emprestimo": "Loans and financing", "servico": "Accomodation", "nada": None}
+    escritas |= {"boleto": "BANK SLIP", "doacao": "donations", "pix": "Unknown to the map"}
+    for descricao, categoria in escritas.items():
+        adm.execute(sql, (categoria, descricao))
+    _como_antes(adm)
+    adm.execute("update transactions set category_source = 'default'")
+    with user_session(a) as conn:
+        minha = categories.create_category(conn, "Minha").id
+        categories.upsert_provider_map(conn, "Bank Slip", minha)  # in the user's map: stays
+        [conexao] = connections.list_connections(conn)
+    assert _rodada(conexao.id) == (0, 1)  # closed month and skipped connection
+    fica = ("Outros", "default")
+    assert {d: e[:2] for d, e in _estado(adm, "i1").items()} == {
+        "emprestimo": ("Financiamentos", "map"), "servico": ("Viagem", "map"),
+        "proprio": ("Pix e transferências", "map"),
+        "boleto": fica, "doacao": fica, "pix": fica, "nada": fica,
+    }  # fmt: skip
+    assert {e[:2] for e in _estado(adm, "i2").values()} == {fica}
+    with user_session(a) as conn:
+        assert seed.move_from_outros(conn) == 0
 
 
 def test_propria_com_categoria_corrigida_vira_interna(adm: psycopg.Connection) -> None:

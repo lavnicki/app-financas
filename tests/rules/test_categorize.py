@@ -60,6 +60,21 @@ def test_ordem_de_decisao(
     assert _decide(CategoryState(ATUAL, source), merchant, provider) == esperado
 
 
+def test_categoria_do_banco_sem_diferenca_de_caixa() -> None:
+    sem_escolha = CategoryState(None, None)
+
+    def decidida(do_usuario: dict[str, UUID], do_app: dict[str, UUID]) -> Decision:
+        nome = "Loans and financing"
+        return decide(sem_escolha, "LOJA", nome, {}, do_usuario, do_app, ATUAL)
+
+    outra_caixa = "Loans and Financing"
+    a, b = UUID(int=71), UUID(int=72)
+    assert decidida({}, {outra_caixa: a}) == Decision(a, "map")
+    assert decidida({outra_caixa: b}, {"Loans and financing": a}) == Decision(b, "map")
+    assert decidida({}, {outra_caixa: a, "Loans and financing": b}) == Decision(b, "map")
+    assert decidida({}, {"Loans": a}) == Decision(ATUAL, "default")
+
+
 @dataclass
 class Tx:
     id: UUID
@@ -111,7 +126,9 @@ def test_categorias_padrao() -> None:
 def test_mapa_do_provedor_aponta_para_chaves_padrao() -> None:
     mapa = _yaml("provider_category_map.yaml")
     assert set(mapa.values()) <= set(_yaml("default_categories.yaml"))
-    assert len(mapa) == 129  # toda a árvore publicada pela Pluggy
+    assert len(mapa) == 130  # toda a árvore publicada pela Pluggy e uma grafia da API (A-T40)
+    assert len({p.casefold() for p in mapa}) == len(mapa)  # the case does not matter
+    assert mapa["Accomodation"] == mapa["Accommodation"] == "viagem"
     assert mapa["Groceries"] == "mercado"
     assert mapa["Gas stations"] == "combustivel"
     assert mapa["Food delivery"] == "delivery"
