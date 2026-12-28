@@ -189,6 +189,61 @@ def test_compras_iguais_em_meses_seguidos_nao_trocam_parcelas(
         assert sorted(purchases(lista), key=lambda g: g[0].day) == [a, b]
 
 
+def test_pendente_que_pula_um_mes_volta_para_a_sua_compra() -> None:
+    def compra(mes: date, dia: int) -> list[Parcel]:  # billed 1 and 2; pending 3 skips a month
+        datas = [add_months(mes, n).replace(day=dia) for n in (0, 1, 3)]
+        dues = [add_months(mes, n).replace(day=10) for n in (1, 2)]
+        return [p(n + 1, datas[n], due, 5) for n, due in enumerate([*dues, None])]
+
+    a, b = compra(NOV, 5), compra(DEZ, 20)
+    for ordem in permutations(a + b):
+        assert sorted(purchases(ordem), key=lambda g: g[0].day) == [a, b]
+
+
+NOV10, DEZ10, JAN10, FEV10 = (add_months(NOV, n).replace(day=10) for n in range(4))
+
+
+@pytest.mark.parametrize(
+    "compras",
+    [
+        # The bill comes before the date, and the date before the slack of one month.
+        [
+            [
+                p(1, date(2026, 11, 5), DEZ10),
+                p(2, date(2026, 12, 28), JAN10),
+                p(3, date(2027, 2, 5)),
+            ],
+            [p(2, date(2026, 10, 5), DEZ10), p(3, date(2026, 12, 5))],
+        ],
+        [
+            [p(2, date(2026, 11, 5), DEZ10), p(3, date(2027, 1, 28))],
+            [
+                p(1, date(2026, 11, 5), DEZ10),
+                p(2, date(2026, 11, 28), JAN10),
+                p(3, date(2027, 1, 5)),
+            ],
+        ],
+        # What the bill placed does not leave to make room for a weaker link.
+        [
+            [p(1, date(2026, 10, 28), NOV10), p(2, date(2026, 10, 28), DEZ10)],
+            [p(1, date(2026, 11, 28), DEZ10)],
+            [p(2, date(2026, 9, 28), NOV10)],
+        ],
+        # Posted late: the bills are one month apart and the dates are not.
+        [[p(1, date(2026, 11, 5), DEZ10), p(2, date(2027, 2, 2), FEV10)]],
+        # The bank repeats the date and the history lacks the ones in between.
+        [[p(1, date(2026, 11, 5), DEZ10), p(4, date(2026, 11, 5))]],
+    ],
+)
+def test_a_fatura_vale_mais_que_a_data_e_a_data_mais_que_a_folga(
+    compras: list[list[Parcel]],
+) -> None:
+    for ordem in permutations([x for c in compras for x in c]):
+        achadas = purchases(ordem)
+        assert len(achadas) == len(compras)
+        assert all(c in achadas for c in compras)
+
+
 def test_compras_iguais_no_mesmo_dia_com_o_calendario_real() -> None:
     a = _real(date(2026, 10, 28), date(2026, 11, 1), 3, total=3)
     for ordem in permutations(a + a):
@@ -201,8 +256,7 @@ def test_soma_por_mes_na_virada_do_ano_sem_pular_mes() -> None:
     assert by_month([]) == {}
 
 
-DEZ10, DEZ24 = date(2026, 12, 10), date(2026, 12, 24)
-JAN10, FEV10 = date(2027, 1, 10), date(2027, 2, 10)
+DEZ24 = date(2026, 12, 24)
 
 
 def _f(due: date, total: str | None = "300", close: date | None = None) -> Bill:

@@ -190,7 +190,8 @@ def _match(
 
 def purchases(parcels: Iterable[Parcel]) -> list[list[Parcel]]:
     """One card's installments by purchase, in order of number. A repeated number is another equal
-    purchase. The weaker links only place what the stronger ones left out."""
+    purchase. The weaker links only place what the stronger ones left out; one placed by the bill
+    never gives its place for a weaker link."""
     grupos: list[list[Parcel]] = []
     ordem = sorted(parcels, key=lambda p: (p.no, p.bill_due is None, p.day, p.amount))
     for no in sorted({p.no for p in ordem}):
@@ -200,7 +201,11 @@ def purchases(parcels: Iterable[Parcel]) -> list[list[Parcel]]:
             for p in nivel
         ]
         for fraco in (1, 2, 3):
-            links = [{n: d for n, d in t.items() if d[0] <= fraco} for t in todos]
+            fixas = {i for n, i in dono.items() if todos[i][n][0] == 1}
+            links = [
+                {n: d for n, d in t.items() if d[0] <= (1 if i in fixas else fraco)}
+                for i, t in enumerate(todos)
+            ]
             for i in range(len(nivel)):
                 if i not in dono.values():
                     _match(i, links, dono, set())
