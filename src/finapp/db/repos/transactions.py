@@ -258,6 +258,17 @@ def list_by_bill(conn: Connection[Any], account_id: UUID, bill_id: UUID) -> list
         ).fetchall()
 
 
+def list_unbilled(conn: Connection[Any], account_id: UUID) -> list[Transaction]:
+    """The account's active transactions without a bill, or in a bill without a due date (A-T35)."""
+    with conn.cursor(row_factory=class_row(Transaction)) as cur:
+        return cur.execute(
+            "select t.* from transactions t left join bills b on b.id = t.bill_id"
+            " where t.account_id = %s and t.removed_at is null and b.due_date is null"
+            " order by t.date, t.id",
+            (account_id,),
+        ).fetchall()
+
+
 def list_by_merchant_from(
     conn: Connection[Any], merchant_norm: str, from_month: date
 ) -> list[Transaction]:

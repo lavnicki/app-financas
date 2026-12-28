@@ -13,6 +13,7 @@
     {
       "id": "bill-exemplo-2026-11",
       "dueDate": "2026-11-10T00:00:00.000Z",
+      "billClosingDate": "2026-10-31T00:00:00.000Z",
       "totalAmount": 559.8,
       "totalAmountCurrencyCode": "BRL",
       "minimumPaymentAmount": null
