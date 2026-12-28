@@ -126,11 +126,12 @@ def test_comando_grava_so_a_forma_mesmo_fora_do_mapeamento(
 ) -> None:
     monkeypatch.setenv("FINAPP_PLUGGY_CLIENT_ID", "cid")
     monkeypatch.setenv("FINAPP_PLUGGY_CLIENT_SECRET", "csecret")
-    monkeypatch.setenv("FINAPP_DB_URL", "")
+    monkeypatch.delenv("FINAPP_DB_URL", raising=False)  # the command does without the database
     saida = tmp_path / "saida"
     assert main(["dump-shape", "--item", "item-exemplo-1", "--out", str(saida)]) == 0
     textos = {p.stem: p.read_text(encoding="utf-8") for p in saida.iterdir()}
     assert set(textos) == ENDPOINTS
+    assert all(json.loads(t) for t in textos.values())  # every reading was made
     tela = capsys.readouterr()
     for texto in (*textos.values(), tela.out, tela.err):
         assert not re.search("exemplo|cid|csecret|conta-outra", texto, re.IGNORECASE)
@@ -138,3 +139,20 @@ def test_comando_grava_so_a_forma_mesmo_fora_do_mapeamento(
     assert cartao["id"] == "int|str"
     assert cartao["date"] == "str|str:instante com fuso"
     assert CHAVE_OMITIDA in textos["transactions_card"]
+
+
+def test_erro_diz_qual_leitura_falhou_sem_o_id(
+    pluggy: respx.MockRouter,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("FINAPP_PLUGGY_CLIENT_ID", "cid")
+    monkeypatch.setenv("FINAPP_PLUGGY_CLIENT_SECRET", "csecret")
+    pluggy.get("/loans").respond(status_code=500)
+    argv = ["dump-shape", "--item", "item-exemplo-1", "--out", str(tmp_path / "saida")]
+    assert main(argv) == 1
+    erro = capsys.readouterr().err
+    assert "(loans)" in erro
+    assert "exemplo" not in erro
+    assert not (tmp_path / "saida").exists()

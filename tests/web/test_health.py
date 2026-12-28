@@ -40,11 +40,20 @@ def test_health_cabecalhos_e_raiz() -> None:
         assert novo.status_code == 304
 
 
+def _paths(rotas: list[Any]) -> Iterator[str]:
+    """Paths of the routes, included routers too (FastAPI keeps each one as a nested router)."""
+    for r in rotas:
+        if (router := getattr(r, "original_router", None)) is not None:
+            yield from _paths(router.routes)
+        else:
+            yield str(r.path)
+
+
 def test_nenhuma_rota_termina_em_z() -> None:
     # O Cloud Run reserva caminhos terminados em `z`: `/healthz` recebia 404 do Google, sem
     # chegar ao app, e o smoke do deploy falhava.
-    caminhos = [str(getattr(r, "path", "")) for r in main.app.routes]
-    assert {"/health", "/ready"} <= set(caminhos)
+    caminhos = list(_paths(main.app.routes))
+    assert {"/health", "/ready", "/inicio", "/gastos/transacoes", "/relatorio"} <= set(caminhos)
     assert [c for c in caminhos if c.rstrip("/").endswith("z")] == []
 
 

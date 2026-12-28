@@ -33,14 +33,15 @@
     {% if r.faturas and r.tenho %}<div><dt>Tenho nas contas</dt><dd>{{ r.tenho | brl }}</dd></div>{% endif %}
     {% for f in r.faturas if f.valor %}<div><dt>Fatura {{ f.nome }}<small>{% if f.due %}vence {{ f.due.strftime("%d/%m") }}{% endif %}{% if f.due and f.est %} · {% endif %}{% if f.est %}estimada{% endif %}</small></dt><dd class="negativo">{{ (-f.valor) | brl_sinal }}</dd></div>{% endfor %}
   </dl>
-  {% if r.faturas or r.financiamentos %}
+  {% set liquido = nw.total and (r.faturas or r.financiamentos) %}
+  {% if r.seguintes or r.financiamentos or liquido %}
   <dl class="resumo depois">
     {% if r.seguintes %}<div><dt>Faturas seguintes<small><a href="/parcelas">ver parcelas</a></small></dt><dd>{{ (-r.seguintes) | brl_sinal }}</dd></div>{% endif %}
     {% if r.financiamentos %}<div><dt>Financiamentos</dt><dd>{{ (-r.financiamentos) | brl_sinal }}</dd></div>{% endif %}
-    {% if nw.total %}<div><dt>Saldo líquido<small>com toda a dívida</small></dt><dd>{{ nw.total | brl }}</dd></div>{% endif %}
+    {% if liquido %}<div><dt>Saldo líquido<small>com toda a dívida</small></dt><dd>{{ nw.total | brl }}</dd></div>{% endif %}
   </dl>
   {% endif %}
-  {% if stale %}<p role="alert"><small><strong>Atenção:</strong> o saldo líquido inclui dado desatualizado.</small></p>{% endif %}
+  {% if stale %}<p role="alert"><small><strong>Atenção:</strong> o {% if liquido %}saldo líquido{% else %}total{% endif %} inclui dado desatualizado.</small></p>{% endif %}
   {% if nw.partial %}<div role="alert"><p>Total parcial; falta:</p><ul>{% for m in nw.missing %}<li>{{ m }}</li>{% endfor %}</ul></div>{% endif %}
 </section>
 <div class="colunas">

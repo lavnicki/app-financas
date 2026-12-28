@@ -219,7 +219,7 @@ def list_month(conn: Connection[Any], month: date) -> list[Transaction]:
 
 
 def list_by_date(conn: Connection[Any], month: date) -> list[Transaction]:
-    """Transações com data no mês, qualquer que seja a competência (gráficos por dia, A-T32)."""
+    """Transactions dated in the month, whatever the competence month (Início, Gastos; A-T32f)."""
     with conn.cursor(row_factory=class_row(Transaction)) as cur:
         return cur.execute(
             "select * from transactions"
