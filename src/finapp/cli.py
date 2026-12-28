@@ -241,7 +241,7 @@ def _dump_shape(args: argparse.Namespace) -> int:
         with PluggyProvider(settings.pluggy_client_id, settings.pluggy_client_secret) as pluggy:
             desde = hoje - timedelta(days=DUMP_SHAPE_DIAS)
             brutos = collect(pluggy, args.item, desde, lendo.append)
-    except PluggyError as exc:  # mensagem fixa e nome fixo da leitura, sem dados (NF3)
+    except PluggyError as exc:  # fixed message and reading name, no data (NF3)
         print(f"finapp dump-shape: {exc} ({lendo[-1]})", file=sys.stderr)
         return 1
     try:

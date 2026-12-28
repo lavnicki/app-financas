@@ -216,7 +216,8 @@ def test_setas_param_nos_limites_do_calendario(client: TestClient) -> None:
         r = client.get(f"/gastos?mes={mes}")
         assert r.status_code == 200
         assert f'href="/gastos?mes={vizinho}"' in r.text
-        assert f'min="1900-01" max="2099-12" value="{vizinho}"' in r.text
+        campo = 'name="comparar" required min="1900-01" max="2099-12"'
+        assert f'<input type="month" {campo} value="{vizinho}"' in r.text
         assert fora not in r.text
 
 
