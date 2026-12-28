@@ -23,15 +23,15 @@
 </section>
 <div class="colunas">
 {% if curva %}
-{% set ate = " até o dia %d"|format(curva.ate) if curva.ate else "" %}
+{% macro ate(dia) %}{% if curva.ate %} até o dia {{ dia }}{% endif %}{% endmacro %}
 <section class="painel" id="acumulado">
   <h2>Compras acumuladas</h2>
   <svg class="curva" viewBox="0 0 310 80" role="img" aria-label="Compras acumuladas por dia, {{ mes | mes_nome }} e {{ antes | mes_nome }}">
     <polyline class="antes" points="{{ curva.antes }}"/>
     <polyline class="agora" points="{{ curva.agora }}"/>
   </svg>
-  <p class="legenda"><span class="chave agora">{{ mes | mes_nome }}{{ ate }} <b>{{ curva.soma_agora | brl }}</b></span>
-    <span class="chave antes">{{ antes | mes_nome }}{{ ate }} <b>{{ curva.soma_antes | brl }}</b></span></p>
+  <p class="legenda"><span class="chave agora">{{ mes | mes_nome }}{{ ate(curva.ate) }} <b>{{ curva.soma_agora | brl }}</b></span>
+    <span class="chave antes">{{ antes | mes_nome }}{{ ate(curva.ate_antes) }} <b>{{ curva.soma_antes | brl }}</b></span></p>
   {% if depois_de_hoje %}<p class="nota">Mais {{ depois_de_hoje | brl }} com data depois de hoje.</p>{% endif %}
 </section>
 {% endif %}
@@ -52,7 +52,7 @@
   <h2>Comparar meses</h2>
   <form method="get" action="/gastos" class="comparar">
     <input type="hidden" name="mes" value="{{ aaaamm(mes) }}">
-    <input type="month" name="comparar" required value="{{ aaaamm(comparar or (antes if tem_antes else depois)) }}" aria-label="Comparar com">
+    <input type="month" name="comparar" required min="1900-01" max="2099-12" value="{{ aaaamm(comparar or (antes if tem_antes else depois)) }}" aria-label="Comparar com">
     <button type="submit">Comparar</button>
   </form>
   {% if comparar %}

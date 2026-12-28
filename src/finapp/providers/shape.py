@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import Any, Protocol
 
 # Uma chave fora desta lista pode ser um dado (id, nome) usado como chave, então não é gravada.
@@ -112,12 +112,19 @@ class RawReader(Protocol):
 
 
 def collect(
-    reader: RawReader, item_ids: Iterable[str], since: dt.date
+    reader: RawReader,
+    item_ids: Iterable[str],
+    since: dt.date,
+    on_read: Callable[[str], None] = lambda nome: None,
 ) -> dict[str, list[Registro]]:
-    """Registros brutos por endpoint. Contêm dados reais: servem só de entrada para `shape`."""
+    """Registros brutos por endpoint. Contêm dados reais: servem só de entrada para `shape`.
+
+    `on_read` receives the fixed name of each reading before it starts, to name the one that fails.
+    """
     nomes = ("accounts", "transactions_checking", "transactions_card", "bills", "loans")
     brutos: dict[str, list[Registro]] = {nome: [] for nome in nomes}
     for item_id in item_ids:
+        on_read("accounts")
         contas = reader.raw_accounts(item_id)
         brutos["accounts"] += contas
         for conta in contas:
@@ -125,8 +132,11 @@ def collect(
             if not isinstance(conta_id, str) or tipo not in ("BANK", "CREDIT"):
                 continue  # outro tipo de conta não tem fixture para comparar
             destino = "transactions_card" if tipo == "CREDIT" else "transactions_checking"
+            on_read(destino)
             brutos[destino] += reader.raw_transactions(conta_id, since)
             if tipo == "CREDIT":
+                on_read("bills")
                 brutos["bills"] += reader.raw_bills(conta_id)
+        on_read("loans")
         brutos["loans"] += reader.raw_loans(item_id)
     return brutos

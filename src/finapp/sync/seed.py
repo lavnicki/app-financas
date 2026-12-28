@@ -36,16 +36,22 @@ class Seed:
     fallback: UUID
 
 
-def load(conn: Any) -> Seed:
-    """Garante as categorias padrão (1ª conexão) e lê regras, mapas e o fallback ativos."""
+def _defaults(conn: Any) -> tuple[dict[str, UUID], dict[str, UUID]]:
+    """Ensures the default categories: (key → active id, provider category → active id)."""
     padrao = {str(k): str(v) for k, v in _yaml("default_categories.yaml").items()}
     categories.ensure_defaults(conn, padrao)
     ids = categories.default_ids(conn)
     mapa = _yaml("provider_category_map.yaml").items()
+    return ids, {str(p): ids[k] for p, k in mapa if k in ids}
+
+
+def load(conn: Any) -> Seed:
+    """Garante as categorias padrão (1ª conexão) e lê regras, mapas e o fallback ativos."""
+    ids, global_map = _defaults(conn)
     return Seed(
         rules={r.merchant_norm: r.category_id for r in rules.list_rules(conn)},
         user_map=categories.user_provider_map(conn),
-        global_map={str(p): ids[k] for p, k in mapa if k in ids},
+        global_map=global_map,
         fallback=ids[categories.FALLBACK_KEY],
     )
 
@@ -53,6 +59,7 @@ def load(conn: Any) -> Seed:
 def move_from_outros(conn: Any) -> int:
     """Leva às categorias `NOVAS` o que o app tinha posto em Outros (A-T33), menos o que resolve
     para o fallback (chave arquivada ou juntada nele)."""
-    s, mapa = load(conn), _yaml("provider_category_map.yaml").items()
-    destinos = {p: s.global_map[p] for p, k in mapa if k in NOVAS and p in s.global_map}
-    return transactions.move_mapped(conn, {p: c for p, c in destinos.items() if c != s.fallback})
+    (ids, global_map), mapa = _defaults(conn), _yaml("provider_category_map.yaml").items()
+    destinos = {p: global_map[p] for p, k in mapa if k in NOVAS and p in global_map}
+    fallback = ids[categories.FALLBACK_KEY]
+    return transactions.move_mapped(conn, {p: c for p, c in destinos.items() if c != fallback})

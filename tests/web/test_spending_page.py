@@ -216,7 +216,7 @@ def test_setas_param_nos_limites_do_calendario(client: TestClient) -> None:
         r = client.get(f"/gastos?mes={mes}")
         assert r.status_code == 200
         assert f'href="/gastos?mes={vizinho}"' in r.text
-        assert f'name="comparar" required value="{vizinho}"' in r.text
+        assert f'min="1900-01" max="2099-12" value="{vizinho}"' in r.text
         assert fora not in r.text
 
 
@@ -233,3 +233,12 @@ def test_acumulado_para_em_hoje_e_some_no_mes_futuro(
     passado = client.get("/gastos?mes=2026-11").text
     assert "novembro <b>R$ 172,00</b>" in passado  # mês fechado: soma inteira
     assert 'id="acumulado"' not in client.get("/gastos?mes=2027-01").text
+
+
+def test_cada_serie_mostra_o_seu_ultimo_dia(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fmt, "agora", lambda: datetime(2027, 3, 31, 15, 0, tzinfo=UTC))
+    r = client.get("/gastos?mes=2027-03").text
+    assert "março até o dia 31 <b>" in r
+    assert "fevereiro até o dia 28 <b>" in r

@@ -71,7 +71,8 @@ def by_day(txs: Iterable[SpendTx], month: dt.date) -> list[Decimal]:
     """Gasto de cada dia do mês pela data da compra (o dia 1 é o índice 0).
 
     Não usa a competência: a do cartão é o mês do vencimento da fatura e juntaria no dia 1 as
-    compras do mês anterior. Por isso a soma pode diferir do total de `by_category`.
+    compras do mês anterior. A soma só difere do total de `by_category` quando este recebe a
+    competência; as telas não a passam (A-T32f).
     """
     inicio = month.replace(day=1)
     dias = [Decimal(0)] * monthrange(inicio.year, inicio.month)[1]

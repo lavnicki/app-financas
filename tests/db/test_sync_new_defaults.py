@@ -173,3 +173,19 @@ def test_outros_juntada_em_outra_nao_perde_nada(adm: psycopg.Connection) -> None
         categories.merge_categories(conn, ids["outros"], ids["lazer"])
         assert seed.move_from_outros(conn) == 0
     assert {e[0] for e in _estado(adm, "i1").values()} == {"Lazer"}
+
+
+def test_etapa_nao_le_as_regras_nem_o_mapa_do_usuario(
+    adm: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    u = _usuario(adm, "i1")
+    _rodada()
+    _como_antes(adm)
+
+    def nao_deve_ler(conn: Any) -> None:
+        raise AssertionError("read the user's choices")
+
+    monkeypatch.setattr(seed.rules, "list_rules", nao_deve_ler)
+    monkeypatch.setattr(seed.categories, "user_provider_map", nao_deve_ler)
+    with user_session(u) as conn:
+        assert seed.move_from_outros(conn) > 0
