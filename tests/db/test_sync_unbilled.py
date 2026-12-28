@@ -103,6 +103,16 @@ def test_without_a_closing_date_uses_ten_days_before(bank: Bank) -> None:
     assert (bank.month("on"), bank.month("after")) == (NOV, DEC)
 
 
+@pytest.mark.parametrize("order", [("oct", "nov"), ("nov", "oct")])
+def test_reference_is_the_latest_bill_in_any_order(bank: Bank, order: tuple[str, str]) -> None:
+    dates = {"oct": ("2026-10-10", "2026-10-01"), "nov": ("2026-11-10", "2026-11-06")}
+    for id in order:
+        bank.bill(id, *dates[id])
+    bank.tx("open", "2026-11-05")  # October's interval would send it to December
+    bank.sync()
+    assert bank.month("open") == NOV
+
+
 def test_card_without_bills_keeps_the_purchase_month(bank: Bank) -> None:
     bank.tx("open", "2026-11-15")
     bank.sync()
