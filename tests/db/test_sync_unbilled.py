@@ -124,6 +124,17 @@ def test_withdrawn_bill_is_no_longer_the_reference(bank: Bank) -> None:
     assert bank.month("open") == DEC
 
 
+def test_last_bill_withdrawn_undoes_the_estimate_outside_the_window(bank: Bank) -> None:
+    bank.bill("nov", "2026-11-10", "2026-11-03")
+    bank.tx("open", "2026-11-04")
+    bank.sync()
+    assert bank.month("open") == DEC
+    bank.bills.clear()
+    bank.txs.clear()
+    bank.sync(dt.date(2026, 11, 30))
+    assert bank.month("open") == NOV
+
+
 def test_card_without_bills_keeps_the_purchase_month(bank: Bank) -> None:
     bank.tx("open", "2026-11-15")
     bank.sync()

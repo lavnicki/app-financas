@@ -75,10 +75,10 @@ class Deriver:
         ref = max(
             (b for b in bills if b.due_date), key=lambda b: b.due_date or date.min, default=None
         )
-        if ref is None or ref.due_date is None:
-            return
         for tx in transactions.list_unbilled(self.conn, account_id):
-            due = expected_due(tx.date, ref.due_date, ref.close_date)
+            due = tx.date  # without a reference, the month of the posting
+            if ref is not None and ref.due_date is not None:
+                due = expected_due(tx.date, ref.due_date, ref.close_date)
             if tx.competence_month != due.replace(day=1):
                 self.compras.note(tx.id, tx)
                 self.transaction(tx.id, due, updated=False)
