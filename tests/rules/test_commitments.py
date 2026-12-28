@@ -244,6 +244,12 @@ def test_a_fatura_vale_mais_que_a_data_e_a_data_mais_que_a_folga(
         assert all(c in achadas for c in compras)
 
 
+def test_a_ordem_da_lista_nao_muda_as_compras() -> None:
+    dia = date(2026, 9, 5)
+    lista = [p(1, dia, date(2026, 9, 10)), p(1, dia, date(2026, 10, 10)), p(2, dia)]
+    assert all(purchases(o) == purchases(lista) for o in permutations(lista))
+
+
 def test_compras_iguais_no_mesmo_dia_com_o_calendario_real() -> None:
     a = _real(date(2026, 10, 28), date(2026, 11, 1), 3, total=3)
     for ordem in permutations(a + a):

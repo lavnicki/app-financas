@@ -193,7 +193,10 @@ def purchases(parcels: Iterable[Parcel]) -> list[list[Parcel]]:
     purchase. The weaker links only place what the stronger ones left out; one placed by the bill
     never gives its place for a weaker link."""
     grupos: list[list[Parcel]] = []
-    ordem = sorted(parcels, key=lambda p: (p.no, p.bill_due is None, p.day, p.amount))
+    ordem = sorted(
+        parcels,
+        key=lambda p: (p.no, p.bill_due is None, p.day, p.amount, p.bill_due or date.max),
+    )
     for no in sorted({p.no for p in ordem}):
         nivel, dono = [p for p in ordem if p.no == no], dict[int, int]()
         todos = [
