@@ -1,4 +1,4 @@
-# Fictitious strings allowed in G2 (scan-sensitive). One per line; the line that contains the string is ignored.
+# Fictitious strings allowed in G2 (scan-sensitive). One per line; only the string is ignored, not the rest of its line. `@domain` allows that exact domain.
 # Domain reserved for tests (RFC 2606), in the letter-case variations used by the e-mail tests.
 @exemplo.test
 @Exemplo.test

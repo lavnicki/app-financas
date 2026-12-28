@@ -1,4 +1,4 @@
-# fabrica: v0.2.2 (copied from templates/pr-gates.yml)
+# fabrica: v0.2.3 (copied from templates/pr-gates.yml)
 # G3 (`review`) lives in a separate
 # workflow, `review-gate.yml`, which only runs on the report: a job skipped here would leave
 # a `review` check with `skipped` on the commit, and `fabrica merge-check` (FR12) requires all
@@ -21,7 +21,7 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha }}
-      - uses: lavnicki/fabrica/actions/pr-size@v0.2.2
+      - uses: lavnicki/fabrica/actions/pr-size@v0.2.3
         with:
           base: origin/${{ github.event.pull_request.base.ref }}
           # A-T31: only the official Pluggy Connect bundle, exact path and unmodified (its
