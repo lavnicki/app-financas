@@ -633,6 +633,26 @@ A-T4 → A-T30;  A-T13d + A-T15b + A-T16 + A-T30 → A-T29
     - Tests: no route ends in `z`, included routers too; width and height of the Pluggy window; `dump-shape` without `FINAPP_DB_URL` and with the five files not empty.
   - do not touch: business rules
   - done when: each behavior above has a test that fails on the previous code, except the docstrings and the CI job — test: `python scripts/check.py` with Postgres
+- [ ] **A-T37 One purchase per purchase in Parcelas** — covers [R12, ADR-07] — tier: strong — (depends on A-T34a)
+  - why: with real data, a single purchase whose 1st and 2nd installments have a date in the same month appears twice, and so does one whose pending installments skip a month
+  - files: edit `src/finapp/rules/commitments.py`, `tests/rules/test_commitments.py`
+  - inputs/outputs:
+    - `purchases(parcels) -> list[list[Parcel]]` in `rules/commitments.py` (pure, public; it replaces `_group`), each purchase in order of installment number, with the three links of `design.md`, "Grouping into purchases"
+    - `Parcel` gains an optional `id`, which the grouping does not read, to find the posting again (A-T38, A-T39)
+  - do not touch: the purchase calendar, the next bill and its amount
+  - done when: pure cases, with fictitious data: 1st and 2nd installments dated in the same month and billed in consecutive months are one purchase; so are posted ones followed by pending ones that skip a month, and ones with two installments in the same bill; two equal purchases one month apart, each with those calendars, also with pending ones that skip a month, stay two, each with its own bills, in any order of the list; two equal ones of the same day stay two; two equal ones whose history starts in the middle stay two; the cases that already exist do not change — test: `python scripts/check.py`
+- [ ] **A-T38 Installments one per month in Gastos and Início** — covers [R9, R13] — tier: standard — (depends on A-T37)
+  - files: edit `src/finapp/rules/installments.py`, `src/finapp/web/routes/installments.py`, `src/finapp/web/routes/spending.py`, `src/finapp/web/routes/home.py`, `tests/rules/test_installments.py`, `tests/web/test_spending_page.py`, `tests/web/test_home.py`, `tests/web/test_installments_page.py`
+  - inputs/outputs:
+    - `spending_dates(parcels) -> dict[UUID, date]` in `rules/installments.py` (pure), with the rule in `design.md`, "Spending date of an installment"
+    - Gastos (total, categories, list of a category, comparison and daily chart) and "Gasto do mês" in Início count each installment in that month and on that day; the row keeps the bank's date; every card counts, also one the bank stopped listing
+  - do not touch: the report (competence month), the review of internal movements, what is stored
+  - done when: pure cases: two installments dated in the same month count in consecutive months; a pending one that skips a month leaves no gap; purchase on day 31; change of year; history without the 1st installment; on the screens: the installment leaves the month of its `date` and enters its own, in the total, the category list, the comparison and the chart, and Início shows the same total as Gastos; a one-off purchase and a checking account do not change — test: `python scripts/check.py`
+- [ ] **A-T39 Same category in all the installments** — covers [R9, R7] — tier: strong — (depends on A-T37)
+  - files: edit `src/finapp/sync/derive.py`, `src/finapp/sync/runner.py`, `src/finapp/rules/installments.py` (only docstrings), `src/finapp/db/repos/transactions.py` (list of the reversed installments), the sync tests whose expectation was the old key; create `tests/db/test_sync_purchase_group.py`
+  - inputs/outputs: after the account's bills and before `flush`, the run groups the card's active installments with `purchases` and writes in each the key of the purchase's lowest-numbered one, only where it changes, as described in `design.md`, "`purchase_key`"; the category follows A-T13c's reconciliation; a reversed pending installment is left without a key and a reversed posted one goes back to its own
+  - do not touch: the calculation of `purchase_key`, `db/repos/purchases.py`, the screens
+  - done when: with Postgres: 1st and 2nd installments dated in the same month and pending ones that skip a month share a key, and correcting one changes all; installments already stored with different keys, one of them corrected by the user, are joined in the next run, also outside the fetch window; the latest direct edit wins; a corrected category survives the bank replacing a pending installment with a posted one of another id, with the same date or another, also when the pending one had been reversed before this task; two equal purchases of the same day stay ambiguous and nothing propagates; two equal ones one month apart do not mix; another card and another user do not change; a second identical run changes nothing — test: `python scripts/check.py` with Postgres
 
 ## Epics E2 and E3 (to be detailed after E1 is accepted)
 
@@ -649,8 +669,8 @@ A-T4 → A-T30;  A-T13d + A-T15b + A-T16 + A-T30 → A-T29
 
 ## Count by tier (E1)
 - light: 3 (A-T1, A-T22, A-T31)
-- standard: 31 (A-T5, A-T6, A-T7b, A-T7c, A-T9, A-T12, A-T13q, A-T14, A-T16, A-T17, A-T18, A-T19, A-T20a, A-T20b, A-T21a, A-T21b, A-T24, A-T27a, A-T27b, A-T29, A-T32a, A-T32b, A-T32c, A-T32d, A-T32e, A-T32f, A-T33, A-T34a, A-T34b, A-T34c, A-T36)
-- strong: 35 (A-T0, A-T2a, A-T2b, A-T2c, A-T2d, A-T3a, A-T3b, A-T3b2, A-T3c, A-T3d, A-T3e, A-T3e2, A-T3f, A-T3g, A-T3g2, A-T4, A-T10, A-T11, A-T13a, A-T13a1, A-T13a2, A-T13b, A-T13b2, A-T13i, A-T13c, A-T13c2, A-T13d, A-T15a, A-T15b, A-T23a, A-T23b, A-T23c, A-T28c, A-T30, A-T35)
+- standard: 32 (A-T5, A-T6, A-T7b, A-T7c, A-T9, A-T12, A-T13q, A-T14, A-T16, A-T17, A-T18, A-T19, A-T20a, A-T20b, A-T21a, A-T21b, A-T24, A-T27a, A-T27b, A-T29, A-T32a, A-T32b, A-T32c, A-T32d, A-T32e, A-T32f, A-T33, A-T34a, A-T34b, A-T34c, A-T36, A-T38)
+- strong: 37 (A-T0, A-T2a, A-T2b, A-T2c, A-T2d, A-T3a, A-T3b, A-T3b2, A-T3c, A-T3d, A-T3e, A-T3e2, A-T3f, A-T3g, A-T3g2, A-T4, A-T10, A-T11, A-T13a, A-T13a1, A-T13a2, A-T13b, A-T13b2, A-T13i, A-T13c, A-T13c2, A-T13d, A-T15a, A-T15b, A-T23a, A-T23b, A-T23c, A-T28c, A-T30, A-T35, A-T37, A-T39)
 - human: 3 (A-T8 execution, A-T25, A-T26)
 
 > Note: A-T8 has a `standard` code part (function `shape`) and its execution is `human`.
