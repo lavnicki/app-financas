@@ -199,3 +199,36 @@ def test_equal_purchases_apart_and_another_card_do_not_mix(bank: Bank) -> None:
     bank.correct("a4", "Lazer")
     assert bank.found("a") == ["Lazer"] * 4
     assert "Lazer" not in bank.found("b") + bank.found("c")
+
+
+def test_another_user_does_not_change(bank: Bank) -> None:
+    bank.purchase("a", REAL)
+    bank.sync()
+    other = uuid.uuid4()
+    bank.adm.execute(
+        "insert into users (id, email) values (%s, %s)", (other, f"{other.hex}@example.com")
+    )
+    sql = "insert into connections (user_id, provider_item_id, status) values (%s, 'other', 'ok')"
+    bank.adm.execute(sql + " returning id", (other,))
+    # The same purchase, stored for the other user with different keys.
+    sql = "insert into accounts (user_id, connection_id, provider_account_id, kind)"
+    sql += " select user_id, id, %s, 'credit_card' from connections where user_id = %s"
+    bank.adm.execute(sql, (CARD, other))
+    sql = "insert into transactions (user_id, account_id, provider_tx_id, date, amount, status,"
+    sql += " merchant_norm, installment_no, installment_total, purchase_key)"
+    sql += " select a.user_id, a.id, 'other' || t.provider_tx_id, t.date, t.amount, t.status,"
+    sql += " t.merchant_norm, t.installment_no, t.installment_total, 'key' || t.installment_no"
+    sql += " from transactions t, accounts a where a.user_id = %s and t.user_id = %s"
+    bank.adm.execute(sql, (other, bank.user))
+    before = {i: r for i, r in bank.rows().items() if i.startswith("other")}
+    with user_session(bank.user) as conn:
+        row = conn.execute("select id from accounts where provider_account_id = %s", (CARD,))
+        account = row.fetchone()
+        assert account is not None
+        deriver = Deriver(conn, TODAY)
+        deriver.group(account[0])
+        deriver.flush()
+    bank.correct("a1", "Lazer")
+    assert len(before) == 4
+    assert {i: r for i, r in bank.rows().items() if i.startswith("other")} == before
+    assert bank.found("a") == ["Lazer"] * 4
