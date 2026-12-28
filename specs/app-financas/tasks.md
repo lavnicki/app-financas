@@ -3,7 +3,7 @@
 > SDD Phase 4. **E1 (core) is detailed**; E2 and E3 are epics, to be detailed after the first closed month.
 > Each task must be executable by an agent **without access to the conversation** that produced the specs. Before any task, read `AGENTS.md` and the sections of `spec.md`/`design.md` it cites.
 > Prerequisite: the factory's **F-T10** (thin layer in the repository) finished.
-> **Status on 2026-12-28:** the tasks marked `[x]` are merged. Open: A-T8 (`finapp dump-shape` exists; the owner still has to run it with the real account), A-T26 and, from A-T25, only the validation of the backup restore (#258). The next step is in `HANDOFF.md`.
+> **Status on 2026-12-28:** the tasks marked `[x]` are merged. Open: A-T8 (the owner ran `finapp dump-shape` on 2026-12-28; its answers still have to go into the spec), A-T26 and, from A-T25, only the validation of the backup restore (#258). The next step is in `HANDOFF.md`.
 > Tiers: `light`, `standard`, `strong` (main session), `human` (owner + main session; the factory's exception FF2-7).
 > Conventions: package `finapp` in `src/finapp/`; Python 3.12; money in `decimal.Decimal` (never `float`); dates as `datetime.date`; tests in `tests/` mirroring `src/`. A test file name is unique in the whole repository (the test folders have no `__init__.py`). A test that needs Postgres goes in `tests/db/` (it uses the disposable database fixtures and runs in CI's `db` job); the unit tests go in the mirror folder.
 
@@ -633,7 +633,7 @@ A-T4 → A-T30;  A-T13d + A-T15b + A-T16 + A-T30 → A-T29
     - Tests: no route ends in `z`, included routers too; width and height of the Pluggy window; `dump-shape` without `FINAPP_DB_URL` and with the five files not empty.
   - do not touch: business rules
   - done when: each behavior above has a test that fails on the previous code, except the docstrings and the CI job — test: `python scripts/check.py` with Postgres
-- [ ] **A-T37 One purchase per purchase in Parcelas** — covers [R12, ADR-07] — tier: strong — (depends on A-T34a)
+- [x] **A-T37 One purchase per purchase in Parcelas** — covers [R12, ADR-07] — tier: strong — (depends on A-T34a)
   - why: with real data, a single purchase whose 1st and 2nd installments have a date in the same month appears twice, and so does one whose pending installments skip a month
   - files: edit `src/finapp/rules/commitments.py`, `tests/rules/test_commitments.py`
   - inputs/outputs:
@@ -641,14 +641,14 @@ A-T4 → A-T30;  A-T13d + A-T15b + A-T16 + A-T30 → A-T29
     - `Parcel` gains an optional `id`, which the grouping does not read, to find the posting again (A-T38, A-T39)
   - do not touch: the purchase calendar, the next bill and its amount
   - done when: pure cases, with fictitious data: 1st and 2nd installments dated in the same month and billed in consecutive months are one purchase; so are posted ones followed by pending ones that skip a month, and ones with two installments in the same bill; two equal purchases one month apart, each with those calendars, also with pending ones that skip a month, stay two, each with its own bills, in any order of the list; two equal ones of the same day stay two; two equal ones whose history starts in the middle stay two; the cases that already exist do not change — test: `python scripts/check.py`
-- [ ] **A-T38 Installments one per month in Gastos and Início** — covers [R9, R13] — tier: standard — (depends on A-T37)
+- [x] **A-T38 Installments one per month in Gastos and Início** — covers [R9, R13] — tier: standard — (depends on A-T37)
   - files: edit `src/finapp/rules/installments.py`, `src/finapp/web/routes/installments.py`, `src/finapp/web/routes/spending.py`, `src/finapp/web/routes/home.py`, `tests/rules/test_installments.py`, `tests/web/test_spending_page.py`, `tests/web/test_home.py`, `tests/web/test_installments_page.py`
   - inputs/outputs:
     - `spending_dates(parcels) -> dict[UUID, date]` in `rules/installments.py` (pure), with the rule in `design.md`, "Spending date of an installment"
     - Gastos (total, categories, list of a category, comparison and daily chart) and "Gasto do mês" in Início count each installment in that month and on that day; the row keeps the bank's date; every card counts, also one the bank stopped listing
   - do not touch: the report (competence month), the review of internal movements, what is stored
   - done when: pure cases: two installments dated in the same month count in consecutive months; a pending one that skips a month leaves no gap; purchase on day 31; change of year; history without the 1st installment; on the screens: the installment leaves the month of its `date` and enters its own, in the total, the category list, the comparison and the chart, and Início shows the same total as Gastos; a one-off purchase and a checking account do not change — test: `python scripts/check.py`
-- [ ] **A-T39 Same category in all the installments** — covers [R9, R7] — tier: strong — (depends on A-T37)
+- [x] **A-T39 Same category in all the installments** — covers [R9, R7] — tier: strong — (depends on A-T37)
   - files: edit `src/finapp/sync/derive.py`, `src/finapp/sync/runner.py`, `src/finapp/rules/installments.py` (only docstrings), `src/finapp/db/repos/transactions.py` (list of the reversed installments), the sync tests whose expectation was the old key; create `tests/db/test_sync_purchase_group.py`
   - inputs/outputs: after the account's bills and before `flush`, the run groups the card's active installments with `purchases` and writes in each the key of the purchase's lowest-numbered one, only where it changes, as described in `design.md`, "`purchase_key`"; the category follows A-T13c's reconciliation; a reversed pending installment is left without a key and a reversed posted one goes back to its own
   - do not touch: the calculation of `purchase_key`, `db/repos/purchases.py`, the screens
