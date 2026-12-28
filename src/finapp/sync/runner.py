@@ -16,7 +16,7 @@ from uuid import UUID
 
 from finapp.db import system_session, user_session
 from finapp.db.repos import accounts, categories, connections, raw, sync_runs, transactions, users
-from finapp.db.repos.accounts import AccountKind
+from finapp.db.repos.accounts import AccountKind, Bill
 from finapp.db.repos.connections import Connection
 from finapp.db.repos.transactions import TxIn
 from finapp.notify import alerts
@@ -193,8 +193,8 @@ def _sync_connection(ctx: Ctx, c: Connection) -> bool:
             account_id = locais[acc.id] = _sync_account(ctx, c, acc, kind)
             _sync_transactions(ctx, c, account_id, acc.id)
             if kind == "credit_card":
-                _sync_bills(ctx, c, account_id, acc.id)
-                ctx.derive.unbilled(account_id)
+                faturas = _sync_bills(ctx, c, account_id, acc.id)
+                ctx.derive.unbilled(account_id, faturas)
             ctx.derive.flush()  # categoria com a competência final (depois das faturas)
         else:
             ignoradas.add(acc.id)
@@ -221,12 +221,16 @@ def _sync_account(ctx: Ctx, c: Connection, acc: ProviderAccount, kind: AccountKi
     return local.id
 
 
-def _sync_bills(ctx: Ctx, c: Connection, account_id: UUID, provider_account_id: str) -> None:
-    """Uma chamada de `sync_bill` por fatura; com datas novas, refaz as transações vinculadas."""
+def _sync_bills(ctx: Ctx, c: Connection, account_id: UUID, provider_account_id: str) -> list[Bill]:
+    """One `sync_bill` call per bill; with new dates, redoes the linked transactions. Returns the
+    bills listed in this run."""
+    gravadas: list[Bill] = []
     locais = {b.provider_bill_id: b for b in accounts.list_bills(ctx.conn, account_id)}
     for bill in ctx.provider.list_bills(provider_account_id):
         gravada = etapas.sync_bill(ctx.conn, c.id, account_id, bill)
         ctx.derive.bill(locais.get(bill.id), gravada)
+        gravadas.append(gravada)
+    return gravadas
 
 
 def _sync_transactions(ctx: Ctx, c: Connection, account_id: UUID, provider_account_id: str) -> None:

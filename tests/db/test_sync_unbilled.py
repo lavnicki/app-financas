@@ -113,6 +113,17 @@ def test_reference_is_the_latest_bill_in_any_order(bank: Bank, order: tuple[str,
     assert bank.month("open") == NOV
 
 
+def test_withdrawn_bill_is_no_longer_the_reference(bank: Bank) -> None:
+    bank.bill("wrong", "2026-11-28", "2026-11-20")
+    bank.tx("open", "2026-11-15")
+    bank.sync()
+    assert bank.month("open") == NOV
+    bank.bills.clear()
+    bank.bill("right", "2026-11-10", "2026-11-03")
+    bank.sync()
+    assert bank.month("open") == DEC
+
+
 def test_card_without_bills_keeps_the_purchase_month(bank: Bank) -> None:
     bank.tx("open", "2026-11-15")
     bank.sync()

@@ -179,7 +179,7 @@ def test_janeiro_correcao_antes_ou_depois_da_efetivacao(
     p = Prov()
     p.bill("fev", dt.date(2025, 2, 10))
     p.tx("ref", dt.date(2025, 1, 5), desc=REST)
-    p.tx("dez", dt.date(2024, 11, 20), desc=REST)  # fatura do mês anterior
+    p.tx("dez", dt.date(2024, 11, 20), desc=REST)  # in the previous month's bill
     p.tx("inst", dt.date(2025, 1, 6), desc=REST, status="pending", bill="fev")
     p.tx("p", dt.date(2025, 1, 8), status="pending", bill="fev")
     p.tx("q", dt.date(2025, 1, 9), status="pending")  # do mês, descrição genérica
