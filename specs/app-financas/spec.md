@@ -99,7 +99,7 @@ As the owner, I want to know when a connection has stopped updating so I do not 
 **R6 — Default and editable categories**
 As the owner, I want to start with a ready-made list of categories and be able to adjust it to my way.
 - **Given** a new user, **when** they enter for the first time, **then** there is a default list of categories (in the app: Mercado, Restaurante, Transporte, Moradia, Saúde, Lazer, Assinaturas, Educação, Pix e transferências, Boletos, Financiamentos, Serviços, Outros).
-- **Given** that the app gains a new default category, **when** the next sync runs, **then** it appears for those who already use the app, and the already imported transactions that the app had put in Outros and that the bank classifies in it move to it, in any month. What I corrected by hand does not change.
+- **Given** that the app gains a new default category, **when** the next sync runs, **then** it appears for those who already use the app, and the already imported transactions that the app had put in Outros and that the bank classifies in it move to it, in any month. What I corrected by hand does not change. The same applies to a category of the bank that the app starts to recognize.
 - **Given** the list of categories, **when** I create, rename or delete a category, **then** the change applies to all my screens and reports.
 - **Given** that I merge category A into category B, **when** I confirm, **then** all of A's transactions and rules move to B.
 
