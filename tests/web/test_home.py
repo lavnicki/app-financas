@@ -185,6 +185,20 @@ def test_fatura_estimada_desconta_as_parcelas_seguintes(mundo: Mundo) -> None:
     assert ">-R$ 600,00</dd>" in html  # seis parcelas depois da próxima
 
 
+def test_gasto_do_mes_conta_a_parcela_da_vez_como_em_gastos(
+    mundo: Mundo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fmt, "agora", lambda: NOW)
+    cartao = mundo.conta("cartao", "credit_card", "Cartão", "100.00")
+    for no, dia in ((1, date(2026, 11, 5)), (2, date(2026, 11, 28)), (3, date(2027, 1, 28))):
+        _parcelas(mundo, cartao, -100, installment_no=no, installment_total=3, date=dia)
+    _parcelas(mundo, cartao, -7)
+    # A card the bank stopped listing still has its spending.
+    mundo.db(lambda conn: accounts.mark_missing_accounts(conn, mundo.c, {"cc"}))
+    mundo.ver("R$ 107,00")
+    assert 'id="total">R$ 107,00<' in mundo.client.get("/gastos?mes=2026-12").text
+
+
 def test_fatura_paga_no_cartao_sai_e_o_debito_na_conta_nao_basta(mundo: Mundo) -> None:
     cartao = mundo.conta("cartao", "credit_card", "Cartão", "500.00")
     outro = mundo.conta("cartao2", "credit_card", "Outro", "500.00")

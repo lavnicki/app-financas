@@ -5,16 +5,66 @@ from __future__ import annotations
 import itertools
 from datetime import date
 from decimal import Decimal
+from uuid import UUID
 
 import pytest
 
+from finapp.rules.commitments import Parcel
 from finapp.rules.installments import (
     InstallmentRef,
     competence_month,
     expected_due,
     project_future,
     purchase_key,
+    spending_dates,
 )
+
+
+def _dias(*parcelas: tuple[int, date]) -> list[date]:
+    """Counted dates of a single purchase, in the order given."""
+    lista = [Parcel("LOJA", d, Decimal(10), no, 12, None, UUID(int=no)) for no, d in parcelas]
+    dias = spending_dates(lista)
+    return [dias[UUID(int=no)] for no, _ in parcelas]
+
+
+@pytest.mark.parametrize(
+    ("parcelas", "esperadas"),
+    [
+        # The 2nd dated in the month of the 1st, and a pending one that skips a month.
+        (
+            [(1, date(2026, 10, 5)), (2, date(2026, 10, 28)), (3, date(2026, 12, 28))],
+            [date(2026, 10, 5), date(2026, 11, 5), date(2026, 12, 5)],
+        ),
+        # The bank repeats the purchase date; the order of the list does not matter.
+        (
+            [(3, date(2026, 11, 9)), (1, date(2026, 11, 9)), (2, date(2026, 11, 9))],
+            [date(2027, 1, 9), date(2026, 11, 9), date(2026, 12, 9)],
+        ),
+        # Day 31: the short month does not move the following ones.
+        (
+            [(1, date(2027, 1, 31)), (2, date(2027, 2, 28)), (3, date(2027, 3, 28))],
+            [date(2027, 1, 31), date(2027, 2, 28), date(2027, 3, 31)],
+        ),
+        # Without the 1st in the history: counts from the first one that is.
+        (
+            [(7, date(2026, 12, 20)), (8, date(2027, 1, 22))],
+            [date(2026, 12, 20), date(2027, 1, 20)],
+        ),
+    ],
+)
+def test_spending_dates_uma_por_mes(
+    parcelas: list[tuple[int, date]], esperadas: list[date]
+) -> None:
+    assert _dias(*parcelas) == esperadas
+
+
+def test_spending_dates_de_compras_iguais_no_mesmo_dia() -> None:
+    dia = date(2026, 10, 5)
+    lista = [
+        Parcel("LOJA", dia, Decimal(10), no, 2, None, UUID(int=n))
+        for n, no in enumerate((1, 1, 2, 2))
+    ]
+    assert sorted(spending_dates(lista).values()) == [dia, dia, *[date(2026, 11, 5)] * 2]
 
 
 @pytest.mark.parametrize(

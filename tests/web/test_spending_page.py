@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 import finapp.web.main as main
 from finapp.config import Settings
+from finapp.db.repos import accounts
 from finapp.db.repos.categories import Category
 from finapp.db.repos.transactions import Transaction
 from finapp.web import deps
@@ -73,13 +74,24 @@ DADOS = [
 ]  # fmt: skip
 
 
-@pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+def _troca(monkeypatch: pytest.MonkeyPatch, dados: list[Transaction]) -> None:
+    """The repositories answer with `dados`; read again on each request."""
     monkeypatch.setattr(
         spending.transactions,
         "list_by_date",
-        lambda conn, m: [t for t in DADOS if t.date.replace(day=1) == m],
+        lambda conn, m: [t for t in dados if t.date.replace(day=1) == m],
     )
+    monkeypatch.setattr(
+        spending.transactions,
+        "list_installments",
+        lambda conn: [t for t in dados if t.installment_no and t.amount < 0],
+    )
+
+
+@pytest.fixture
+def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    _troca(monkeypatch, DADOS)
+    monkeypatch.setattr(accounts, "list_bills", lambda conn, conta: [])
     monkeypatch.setattr(
         spending.categories,
         "list_categories",
@@ -177,8 +189,7 @@ def test_mes_e_o_da_compra_e_nao_o_da_fatura(
         _tx("-8", date(2026, 12, 2), description="SEM FATURA"),  # cartão, fatura ainda aberta
         _tx("-5", date(2026, 12, 28), description="PARCELA ADIANTE"),
     ]
-    monkeypatch.setattr(spending.transactions, "list_by_date",
-        lambda conn, m: [t for t in dados if t.date.replace(day=1) == m])  # fmt: skip
+    _troca(monkeypatch, dados)
     monkeypatch.setattr(fmt, "agora", lambda: datetime(2026, 12, 23, 15, 0, tzinfo=UTC))
     dez = client.get("/gastos?mes=2026-12&comparar=2026-11").text
     assert 'id="total">R$ 13,00<' in dez  # antes: 83, com a fatura de novembro junto
@@ -200,6 +211,32 @@ def test_mes_e_o_da_compra_e_nao_o_da_fatura(
     url = f"/gastos/transacoes?categoria={MERCADO}&mes="
     assert "NA FATURA" in client.get(url + "2026-11").text
     assert "NA FATURA" not in client.get(url + "2026-12").text
+
+
+def test_parcelas_contam_uma_por_mes_a_partir_da_compra(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conta = uuid4()
+
+    def parcela(no: int, dia: date) -> Transaction:
+        return _tx("-10", dia, description=f"TV {no}/3", installment_no=no, installment_total=3,
+                   category_id=LAZER, account_id=conta, merchant_norm="tv")  # fmt: skip
+
+    # The bank dates the 2nd in the month of the purchase and skips a month before the 3rd.
+    dados = [parcela(1, date(2026, 11, 5)), parcela(2, date(2026, 11, 28))]
+    dados += [parcela(3, date(2027, 1, 28)), _tx("-100", date(2026, 11, 20))]
+    _troca(monkeypatch, dados)
+    monkeypatch.setattr(fmt, "agora", lambda: datetime(2026, 12, 23, 15, 0, tzinfo=UTC))
+    for mes, total, no in (("2026-11", "110", 1), ("2026-12", "10", 2), ("2027-01", "10", 3)):
+        assert f'id="total">R$ {total},00<' in client.get(f"/gastos?mes={mes}").text
+        lista = client.get(f"/gastos/transacoes?mes={mes}&categoria={LAZER}").text
+        assert [n for n in (1, 2, 3) if f"TV {n}/3" in lista] == [no]
+    assert "28/11/2026" in client.get(f"/gastos/transacoes?mes=2026-12&categoria={LAZER}").text
+    dez = client.get("/gastos?mes=2026-12&comparar=2026-11").text
+    assert "R$ 10,00 → R$ 10,00" in dez  # one in each month, not two and none
+    assert "dezembro até o dia 23 <b>R$ 10,00</b>" in dez  # counts on the 5th
+    assert "novembro até o dia 23 <b>R$ 110,00</b>" in dez
+    assert "depois de hoje" not in dez
 
 
 def test_setas_de_mes_viram_o_ano_e_mantem_a_revisao(client: TestClient) -> None:

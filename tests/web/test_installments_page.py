@@ -26,8 +26,9 @@ def _novo(cls: Any, **campos: Any) -> Any:
 
 def _tx(conta: uuid.UUID, loja: str, no: int, total: int, valor: str, bill: Any = None) -> Any:
     return _novo(
-        transactions.Transaction, account_id=conta, merchant_norm=loja, date=date(2026, 12, 5),
-        amount=D(valor), installment_no=no, installment_total=total, bill_id=bill,
+        transactions.Transaction, id=uuid.uuid4(), account_id=conta, merchant_norm=loja,
+        date=date(2026, 12, 5), amount=D(valor), installment_no=no, installment_total=total,
+        bill_id=bill,
     )  # fmt: skip
 
 
