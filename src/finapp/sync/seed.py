@@ -58,8 +58,11 @@ def load(conn: Any) -> Seed:
 
 def move_from_outros(conn: Any) -> int:
     """Leva às categorias `NOVAS` o que o app tinha posto em Outros (A-T33), menos o que resolve
-    para o fallback (chave arquivada ou juntada nele)."""
+    para o fallback (chave arquivada ou juntada nele). What no map covered before (source
+    `default`) goes to any category that the map covers now (A-T40)."""
     (ids, global_map), mapa = _defaults(conn), _yaml("provider_category_map.yaml").items()
-    destinos = {p: global_map[p] for p, k in mapa if k in NOVAS and p in global_map}
     fallback = ids[categories.FALLBACK_KEY]
-    return transactions.move_mapped(conn, {p: c for p, c in destinos.items() if c != fallback})
+    destinos = {p: c for p, c in global_map.items() if c != fallback}
+    novos = {p: destinos[p] for p, k in mapa if k in NOVAS and p in destinos}
+    movidas = transactions.move_mapped(conn, novos)
+    return movidas + transactions.move_mapped(conn, destinos, "default")

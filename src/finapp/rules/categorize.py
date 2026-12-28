@@ -45,6 +45,14 @@ class TxView(Protocol):
     def competence_month(self) -> dt.date | None: ...
 
 
+def _lookup(mapa: Mapping[str, UUID], provider_category: str) -> UUID | None:
+    """The bank does not always write a category in the case of the map (A-T40)."""
+    if provider_category in mapa:
+        return mapa[provider_category]
+    nome = provider_category.casefold()
+    return next((c for p, c in mapa.items() if p.casefold() == nome), None)
+
+
 def decide(
     current: CategoryState,
     merchant_norm: str,
@@ -62,8 +70,8 @@ def decide(
         return Decision(user_rules[merchant_norm], "rule")
     if provider_category is not None:
         for mapa in (user_map, global_map):
-            if provider_category in mapa:
-                return Decision(mapa[provider_category], "map")
+            if (destino := _lookup(mapa, provider_category)) is not None:
+                return Decision(destino, "map")
     return Decision(fallback, "default")
 
 
