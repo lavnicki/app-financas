@@ -195,6 +195,7 @@ def _sync_connection(ctx: Ctx, c: Connection) -> bool:
             if kind == "credit_card":
                 faturas = _sync_bills(ctx, c, account_id, acc.id)
                 ctx.derive.unbilled(account_id, faturas)
+                ctx.derive.group(account_id)
             ctx.derive.flush()  # categoria com a competência final (depois das faturas)
         else:
             ignoradas.add(acc.id)
